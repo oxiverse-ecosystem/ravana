@@ -1,0 +1,11 @@
+REPLAY m123
+REPLAY arb
+REPLAY sham
+WROTE C:\Users\Likhith\Documents\projects\ravana_m123_f5_classify\scratch\trak_m123_f5_classify\classification.json
+REPLAY {'m123': (120, 3), 'arb': (120, 0), 'sham': (120, 0)}
+m123 tra_k_0180 pick= quartz reason= admitted_graded_probe_winner scores= {'quartz': 0.7385} margin= 0.7385
+arb tra_k_0180 pick= None reason= no_admitted_subject_evidence scores= {} margin= None
+m123 tra_k_0193 pick= fountain reason= admitted_graded_probe_winner scores= {'fountain': 1.0} margin= 1.0
+arb tra_k_0193 pick= None reason= no_admitted_subject_evidence scores= {} margin= None
+m123 tra_k_0025 pick= quartz reason= admitted_graded_probe_winner scores= {'quartz': 0.7385} margin= 0.7385
+arb tra_k_0025 pick= None reason= no_admitted_subject_evidence scores= {} margin= None
