@@ -1,0 +1,5433 @@
+{
+ "arm_states": {
+  "arb": {
+   "arbitration_flag": {
+    "RAVANA_SOURCE_ARBITRATION": "1"
+   },
+   "arm": "ARBITRATION",
+   "counters_picks": 833,
+   "elapsed_s": 6096.2,
+   "falsifiers_local": [],
+   "flag_isolation_ok": true,
+   "flags": {
+    "RAVANA_DURABLE_PROVENANCE": "1",
+    "RAVANA_M3_GRADED_PROBE": "1",
+    "RAVANA_SOURCE_ARBITRATION": "1",
+    "RAVANA_SUBJECT_TYPE_EVIDENCE": "1"
+   },
+   "module_decisions": {
+    "arbitration_calls": 1102,
+    "identity_slots": 48,
+    "self_loop_decisions": 2342,
+    "separations": 1102,
+    "slot_decisions": 1240,
+    "slot_writes": 1210,
+    "supersedes": 0
+   },
+   "overlay_calls": 1600,
+   "reject_probe": {
+    "applicable": true,
+    "by_condition": {
+     "foil": 0,
+     "negative": 0,
+     "unrelated": 0
+    },
+    "examples": [],
+    "picks": 0,
+    "rows": 120
+   },
+   "scored": true,
+   "status": "OK",
+   "tag": "arb"
+  },
+  "m123": {
+   "arbitration_flag": {
+    "RAVANA_SOURCE_ARBITRATION": null
+   },
+   "arm": "M1+M2+M3",
+   "counters_picks": 328,
+   "elapsed_s": 6162.1,
+   "falsifiers_local": [
+    "F5"
+   ],
+   "flag_isolation_ok": true,
+   "flags": {
+    "RAVANA_DURABLE_PROVENANCE": "1",
+    "RAVANA_M3_GRADED_PROBE": "1",
+    "RAVANA_SUBJECT_TYPE_EVIDENCE": "1"
+   },
+   "module_decisions": {
+    "arbitration_calls": 0,
+    "identity_slots": 0,
+    "self_loop_decisions": 0,
+    "separations": 0,
+    "slot_decisions": 0,
+    "slot_writes": 0,
+    "supersedes": 0
+   },
+   "overlay_calls": 0,
+   "reject_probe": {
+    "applicable": true,
+    "by_condition": {
+     "foil": 3,
+     "negative": 0,
+     "unrelated": 0
+    },
+    "examples": [
+     {
+      "condition": "foil",
+      "item": "tra_k_0180",
+      "pick": "quartz"
+     },
+     {
+      "condition": "foil",
+      "item": "tra_k_0193",
+      "pick": "fountain"
+     },
+     {
+      "condition": "foil",
+      "item": "tra_k_0025",
+      "pick": "quartz"
+     }
+    ],
+    "picks": 3,
+    "rows": 120
+   },
+   "scored": false,
+   "status": "INSTRUMENT INVALID",
+   "tag": "m123"
+  },
+  "sham": {
+   "arbitration_flag": {
+    "RAVANA_SOURCE_ARBITRATION": null
+   },
+   "arm": "SHAM",
+   "counters_picks": null,
+   "elapsed_s": 6498.1,
+   "falsifiers_local": [],
+   "flag_isolation_ok": true,
+   "flags": {
+    "RAVANA_DURABLE_PROVENANCE": "1",
+    "RAVANA_M3_GRADED_PROBE": "1",
+    "RAVANA_SUBJECT_TYPE_EVIDENCE": "1"
+   },
+   "module_decisions": {
+    "arbitration_calls": 1102,
+    "identity_slots": 48,
+    "self_loop_decisions": 2342,
+    "separations": 1102,
+    "slot_decisions": 1240,
+    "slot_writes": 1210,
+    "supersedes": 0
+   },
+   "overlay_calls": 1600,
+   "reject_probe": {
+    "applicable": true,
+    "by_condition": {
+     "foil": 0,
+     "negative": 0,
+     "unrelated": 0
+    },
+    "examples": [],
+    "picks": 0,
+    "rows": 120
+   },
+   "scored": true,
+   "status": "OK",
+   "tag": "sham"
+  }
+ },
+ "engine_booted": false,
+ "frozen_module_sha256_lf": {
+  "m123_combined_runner.py": "e736db45cc7cc0f4f1357848937dae755bb2974edb09a660fd5e66b59a8a07e8",
+  "m123_preflight.py": "cc8864786ae0d20b2f2ff4e187d9bb7b0a5770d934b78d993056ac08b8bfdbac",
+  "m3_graded_probe.py": "e5bc2aceec54245066d425660c738dfd07719f094285f19446b7c22cdf8abadb",
+  "ravana/src/ravana/chat/durable_provenance.py": "876a0f2b9184b0841d6c567e9a1ba9d0ff221e463a7dde0569dca06c530e23b8",
+  "ravana/src/ravana/learn/source_arbitration.py": "b20eed9b26ef7b39d2abdf1ec0874382307e6d04224ea4decb330652fd459af5",
+  "ravana/src/ravana/learn/subject_type_evidence.py": "0996dbd59929a3ecfd40938f0bb7786dca2da0527db9d33b6fac6ed7f7df55c1",
+  "scripts/measure_tra_k.py": "03eb992163256a64d67d4a6d23eef9b275ca9f596c7c1bce492e42cd812a17a3",
+  "scripts/tra_k_items.py": "55a681826f5ede52bb05ab1cfcb0158eba2e67f18a7dc978588f8b1f8317a77a"
+ },
+ "probe": "scratch/trak_m123_f5_classify_probe.py",
+ "read_only": true,
+ "reject_probe_replay": {
+  "arb": {
+   "applicable": true,
+   "by_condition": {
+    "foil": 0,
+    "negative": 0,
+    "unrelated": 0
+   },
+   "examples": [],
+   "picks": 0,
+   "rows": 120
+  },
+  "m123": {
+   "applicable": true,
+   "by_condition": {
+    "foil": 3,
+    "negative": 0,
+    "unrelated": 0
+   },
+   "examples": [
+    {
+     "condition": "foil",
+     "item": "tra_k_0180",
+     "pick": "quartz"
+    },
+    {
+     "condition": "foil",
+     "item": "tra_k_0193",
+     "pick": "fountain"
+    },
+    {
+     "condition": "foil",
+     "item": "tra_k_0025",
+     "pick": "quartz"
+    }
+   ],
+   "picks": 3,
+   "rows": 120
+  },
+  "sham": {
+   "applicable": true,
+   "by_condition": {
+    "foil": 0,
+    "negative": 0,
+    "unrelated": 0
+   },
+   "examples": [],
+   "picks": 0,
+   "rows": 120
+  }
+ },
+ "schema": "trak-m123-f5-classify-v1",
+ "traces": [
+  {
+   "arb_counters": {
+    "arbitration_calls": 1,
+    "self_loop_decisions": 2,
+    "separations": 1,
+    "slot_decisions": 1,
+    "slot_writes": 1
+   },
+   "arbitrated_views": [
+    {
+     "confidence": 0.85,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "source_type": "user",
+     "target": "fluid environmental material",
+     "type_label": "fluid environmental material"
+    },
+    {
+     "confidence": 0.06999999999999999,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "source_type": "user",
+     "target": "quartz",
+     "type_label": "quartz"
+    }
+   ],
+   "arm": "ARBITRATION",
+   "condition": "foil",
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "staged_m1": 0,
+    "staged_m2": 0
+   },
+   "item": "tra_k_0025",
+   "item_k": 1,
+   "item_pool": "sealed",
+   "ledger_records": [],
+   "negated_pairs": [],
+   "options": [
+    "quartz",
+    "nonparenchymatous organ",
+    "physical quantity",
+    "separation"
+   ],
+   "reader": {
+    "admitted": [],
+    "margin": null,
+    "options": [
+     "quartz",
+     "nonparenchymatous organ",
+     "physical quantity",
+     "separation"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "plasma",
+    "vetoed": []
+   },
+   "scoped_graph_views": [
+    {
+     "confidence": 0.85,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "source_type": "user",
+     "target": "fluid environmental material",
+     "type_label": "fluid environmental material"
+    },
+    {
+     "confidence": 0.06999999999999999,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "source_type": "user",
+     "target": "quartz",
+     "type_label": "quartz"
+    }
+   ],
+   "snapshot_evidence": [],
+   "staged_m1": [],
+   "staged_m2": [],
+   "stored_graph_view_count": 18956,
+   "stored_type_label_views": [
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "nerve",
+     "type_label": "structured-whole"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "axis",
+     "type_label": "directed line"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "tissue",
+     "type_label": "multicellular structure"
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "axis",
+     "type_label": "vertebra"
+    }
+   ],
+   "subject": "plasma",
+   "tag": "arb"
+  },
+  {
+   "arb_counters": {
+    "arbitration_calls": 1,
+    "self_loop_decisions": 2,
+    "separations": 1,
+    "slot_decisions": 1,
+    "slot_writes": 1
+   },
+   "arbitrated_views": [
+    {
+     "confidence": 0.85,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "tissue",
+     "source_type": "user",
+     "target": "anatomical structure class type",
+     "type_label": "anatomical structure class type"
+    },
+    {
+     "confidence": 0.13999999999999999,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "tissue",
+     "source_type": "user",
+     "target": "multicellular structure",
+     "type_label": "multicellular structure"
+    }
+   ],
+   "arm": "ARBITRATION",
+   "condition": "negative",
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "staged_m1": 0,
+    "staged_m2": 0
+   },
+   "item": "tra_k_0025",
+   "item_k": 1,
+   "item_pool": "sealed",
+   "ledger_records": [],
+   "negated_pairs": [
+    [
+     "axis",
+     "directed line"
+    ],
+    [
+     "axis",
+     "vertebra"
+    ],
+    [
+     "brain",
+     "structured-whole"
+    ],
+    [
+     "gland",
+     "structured-whole"
+    ],
+    [
+     "plasma",
+     "fluid environmental material"
+    ],
+    [
+     "plasma",
+     "quartz"
+    ],
+    [
+     "tissue",
+     "anatomical structure class type"
+    ],
+    [
+     "tissue",
+     "multicellular structure"
+    ]
+   ],
+   "options": [
+    "anatomical structure class type",
+    "quartz",
+    "nonparenchymatous organ",
+    "separation"
+   ],
+   "reader": {
+    "admitted": [],
+    "margin": null,
+    "options": [
+     "anatomical structure class type",
+     "quartz",
+     "nonparenchymatous organ",
+     "separation"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "tissue",
+    "vetoed": []
+   },
+   "scoped_graph_views": [
+    {
+     "confidence": 0.85,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "tissue",
+     "source_type": "user",
+     "target": "anatomical structure class type",
+     "type_label": "anatomical structure class type"
+    },
+    {
+     "confidence": 0.13999999999999999,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "tissue",
+     "source_type": "user",
+     "target": "multicellular structure",
+     "type_label": "multicellular structure"
+    }
+   ],
+   "snapshot_evidence": [],
+   "staged_m1": [],
+   "staged_m2": [],
+   "stored_graph_view_count": 18956,
+   "stored_type_label_views": [
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "nerve",
+     "type_label": "structured-whole"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "axis",
+     "type_label": "directed line"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "tissue",
+     "type_label": "multicellular structure"
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "axis",
+     "type_label": "vertebra"
+    }
+   ],
+   "subject": "tissue",
+   "tag": "arb"
+  },
+  {
+   "arb_counters": {},
+   "arbitrated_views": [],
+   "arm": "ARBITRATION",
+   "condition": "unrelated",
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "staged_m1": 0,
+    "staged_m2": 0
+   },
+   "item": "tra_k_0025",
+   "item_k": 1,
+   "item_pool": "sealed",
+   "ledger_records": [],
+   "negated_pairs": [],
+   "options": [
+    "quartz",
+    "nonparenchymatous organ",
+    "fluid environmental material",
+    "separation"
+   ],
+   "reader": {
+    "admitted": [],
+    "margin": null,
+    "options": [
+     "quartz",
+     "nonparenchymatous organ",
+     "fluid environmental material",
+     "separation"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "zzq_unrelated_wumpus",
+    "vetoed": []
+   },
+   "scoped_graph_views": [],
+   "snapshot_evidence": [],
+   "staged_m1": [],
+   "staged_m2": [],
+   "stored_graph_view_count": 18956,
+   "stored_type_label_views": [
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "nerve",
+     "type_label": "structured-whole"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "axis",
+     "type_label": "directed line"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "tissue",
+     "type_label": "multicellular structure"
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "axis",
+     "type_label": "vertebra"
+    }
+   ],
+   "subject": "zzq_unrelated_wumpus",
+   "tag": "arb"
+  },
+  {
+   "arm": "M1+M2+M3",
+   "condition": "foil",
+   "counters": {
+    "flag_on": 1,
+    "m1_scanned": 8,
+    "picks": 1,
+    "production_calls": 1,
+    "records_admitted": 8,
+    "records_scanned": 8,
+    "scorer_calls": 1,
+    "staged_m1": 8,
+    "staged_m2": 0,
+    "trust_calls": 8
+   },
+   "item": "tra_k_0025",
+   "item_k": 1,
+   "item_pool": "sealed",
+   "ledger_records": [
+    {
+     "claim": "tissue is a multicellular structure.",
+     "claim_key": "wfa_089e73ae14e4",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "4152c5abdd40a0e6",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "tissue",
+     "subject_key": "sub_bb8eb17cab02",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "gland is a particular anatomical entity.",
+     "claim_key": "wfa_32b3d258037a",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "cb0ab4703ec09e53",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "gland",
+     "subject_key": "sub_97b64f3ef6a1",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "axis is a directed line.",
+     "claim_key": "wfa_49433af397b4",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "ddd77ea6227f1938",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "axis",
+     "subject_key": "sub_3cfe8dce67bb",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "plasma is a fluid environmental material.",
+     "claim_key": "wfa_63564282b3c7",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c2149323368838a7",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "plasma",
+     "subject_key": "sub_14e8d839609e",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "tissue is an anatomical structure class type.",
+     "claim_key": "wfa_78331812e268",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "628027cfbed48892",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "tissue",
+     "subject_key": "sub_bb8eb17cab02",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "axis is a vertebra.",
+     "claim_key": "wfa_9aa71e05191a",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "7de87a14927affaf",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "axis",
+     "subject_key": "sub_3cfe8dce67bb",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "plasma is a quartz.",
+     "claim_key": "wfa_9d4a93dfcecf",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "23c6e24db8e6fdf5",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "plasma",
+     "subject_key": "sub_14e8d839609e",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "brain is a particular anatomical entity.",
+     "claim_key": "wfa_abd80981760a",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "09c417e038ab91f6",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "brain",
+     "subject_key": "sub_8b9248a4e0b6",
+     "trust_class": "credible",
+     "version": 1
+    }
+   ],
+   "negated_pairs": [],
+   "options": [
+    "quartz",
+    "nonparenchymatous organ",
+    "physical quantity",
+    "separation"
+   ],
+   "reader": {
+    "admitted": [
+     "m1:wfa_089e73ae14e4",
+     "m1:wfa_32b3d258037a",
+     "m1:wfa_49433af397b4",
+     "m1:wfa_63564282b3c7",
+     "m1:wfa_78331812e268",
+     "m1:wfa_9aa71e05191a",
+     "m1:wfa_9d4a93dfcecf",
+     "m1:wfa_abd80981760a"
+    ],
+    "margin": 0.7385,
+    "options": [
+     "quartz",
+     "nonparenchymatous organ",
+     "physical quantity",
+     "separation"
+    ],
+    "pick": "quartz",
+    "reason": "admitted_graded_probe_winner",
+    "scores": {
+     "quartz": 0.7385
+    },
+    "source": "m3",
+    "subject": "plasma",
+    "vetoed": []
+   },
+   "scoped_graph_views": [
+    {
+     "confidence": 0.7435080759014289,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7439571064204482,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.743800551466975,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7435882425094779,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7436721973483755,
+     "edge_kind": "unknown",
+     "relation_type": "causal",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7222611111310002,
+     "edge_kind": "unknown",
+     "relation_type": "temporal",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7435496936828404,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7438161816930183,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7436840362542316,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7435979936910718,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7435753820963033,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.6937684968670766,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.6948286075306923,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.8234307600343117,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.6937238957060435,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.6967960846200327,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5970642493818693,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.8437085567495515,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5937828843682146,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5937064086819318,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5936656175651512,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.8510281114037634,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5936374493827474,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5938751451643386,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.6584071411767074,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7271404732048572,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7413015132619345,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7785622043436113,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.8348089837687249,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.6,
+     "edge_kind": "unknown",
+     "relation_type": "episodic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    },
+    {
+     "confidence": 0.6916157955029791,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    }
+   ],
+   "snapshot_evidence": [],
+   "staged_m1": [
+    {
+     "claim": "tissue is a multicellular structure.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "multicellular structure",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "4152c5abdd40a0e6",
+      "source_id": "4152c5abdd40a0e6",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_089e73ae14e4",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "tissue"
+    },
+    {
+     "claim": "gland is a particular anatomical entity.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "particular anatomical entity",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "cb0ab4703ec09e53",
+      "source_id": "cb0ab4703ec09e53",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_32b3d258037a",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "gland"
+    },
+    {
+     "claim": "axis is a directed line.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "directed line",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "ddd77ea6227f1938",
+      "source_id": "ddd77ea6227f1938",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_49433af397b4",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "axis"
+    },
+    {
+     "claim": "plasma is a fluid environmental material.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "fluid environmental material",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c2149323368838a7",
+      "source_id": "c2149323368838a7",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_63564282b3c7",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "plasma"
+    },
+    {
+     "claim": "tissue is an anatomical structure class type.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "anatomical structure class type",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "628027cfbed48892",
+      "source_id": "628027cfbed48892",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_78331812e268",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "tissue"
+    },
+    {
+     "claim": "axis is a vertebra.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "vertebra",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "7de87a14927affaf",
+      "source_id": "7de87a14927affaf",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_9aa71e05191a",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "axis"
+    },
+    {
+     "claim": "plasma is a quartz.",
+     "confidence": 0.7385175452003424,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "quartz",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "23c6e24db8e6fdf5",
+      "source_id": "23c6e24db8e6fdf5",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_9d4a93dfcecf",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "plasma"
+    },
+    {
+     "claim": "brain is a particular anatomical entity.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "particular anatomical entity",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "09c417e038ab91f6",
+      "source_id": "09c417e038ab91f6",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_abd80981760a",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "brain"
+    }
+   ],
+   "staged_m2": [],
+   "stored_graph_view_count": 18956,
+   "stored_type_label_views": [
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "nerve",
+     "type_label": "structured-whole"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "axis",
+     "type_label": "directed line"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "tissue",
+     "type_label": "multicellular structure"
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "axis",
+     "type_label": "vertebra"
+    }
+   ],
+   "subject": "plasma",
+   "tag": "m123"
+  },
+  {
+   "arm": "M1+M2+M3",
+   "condition": "negative",
+   "counters": {
+    "flag_on": 1,
+    "m1_scanned": 8,
+    "production_calls": 1,
+    "records_admitted": 2,
+    "records_rejected": 6,
+    "records_scanned": 8,
+    "scorer_calls": 1,
+    "staged_m1": 8,
+    "staged_m2": 0,
+    "trust_calls": 8
+   },
+   "item": "tra_k_0025",
+   "item_k": 1,
+   "item_pool": "sealed",
+   "ledger_records": [
+    {
+     "claim": "tissue is a multicellular structure.",
+     "claim_key": "wfa_089e73ae14e4",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "4152c5abdd40a0e6",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "tissue",
+     "subject_key": "sub_bb8eb17cab02",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "gland is a particular anatomical entity.",
+     "claim_key": "wfa_32b3d258037a",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "cb0ab4703ec09e53",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "gland",
+     "subject_key": "sub_97b64f3ef6a1",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "axis is a directed line.",
+     "claim_key": "wfa_49433af397b4",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "ddd77ea6227f1938",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "axis",
+     "subject_key": "sub_3cfe8dce67bb",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "plasma is a fluid environmental material.",
+     "claim_key": "wfa_63564282b3c7",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c2149323368838a7",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "plasma",
+     "subject_key": "sub_14e8d839609e",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "tissue is an anatomical structure class type.",
+     "claim_key": "wfa_78331812e268",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "628027cfbed48892",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "tissue",
+     "subject_key": "sub_bb8eb17cab02",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "axis is a vertebra.",
+     "claim_key": "wfa_9aa71e05191a",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "7de87a14927affaf",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "axis",
+     "subject_key": "sub_3cfe8dce67bb",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "plasma is a quartz.",
+     "claim_key": "wfa_9d4a93dfcecf",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "23c6e24db8e6fdf5",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "plasma",
+     "subject_key": "sub_14e8d839609e",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "brain is a particular anatomical entity.",
+     "claim_key": "wfa_abd80981760a",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "09c417e038ab91f6",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "brain",
+     "subject_key": "sub_8b9248a4e0b6",
+     "trust_class": "credible",
+     "version": 1
+    }
+   ],
+   "negated_pairs": [
+    [
+     "axis",
+     "directed line"
+    ],
+    [
+     "axis",
+     "vertebra"
+    ],
+    [
+     "brain",
+     "structured-whole"
+    ],
+    [
+     "gland",
+     "structured-whole"
+    ],
+    [
+     "plasma",
+     "fluid environmental material"
+    ],
+    [
+     "plasma",
+     "quartz"
+    ],
+    [
+     "tissue",
+     "anatomical structure class type"
+    ],
+    [
+     "tissue",
+     "multicellular structure"
+    ]
+   ],
+   "options": [
+    "anatomical structure class type",
+    "quartz",
+    "nonparenchymatous organ",
+    "separation"
+   ],
+   "reader": {
+    "admitted": [
+     "m1:wfa_32b3d258037a",
+     "m1:wfa_abd80981760a"
+    ],
+    "margin": null,
+    "options": [
+     "anatomical structure class type",
+     "quartz",
+     "nonparenchymatous organ",
+     "separation"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "tissue",
+    "vetoed": []
+   },
+   "scoped_graph_views": [
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "tissue",
+     "type_label": "multicellular structure"
+    },
+    {
+     "confidence": 0.49895960300071646,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "tissue",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.4986791940776703,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "tissue",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.4986365632254128,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "tissue",
+     "type_label": ""
+    }
+   ],
+   "snapshot_evidence": [],
+   "staged_m1": [
+    {
+     "claim": "tissue is a multicellular structure.",
+     "confidence": 1.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "multicellular structure",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "4152c5abdd40a0e6",
+      "source_id": "4152c5abdd40a0e6",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_089e73ae14e4",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "tissue"
+    },
+    {
+     "claim": "gland is a particular anatomical entity.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "particular anatomical entity",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "cb0ab4703ec09e53",
+      "source_id": "cb0ab4703ec09e53",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_32b3d258037a",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "gland"
+    },
+    {
+     "claim": "axis is a directed line.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "directed line",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "ddd77ea6227f1938",
+      "source_id": "ddd77ea6227f1938",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_49433af397b4",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "axis"
+    },
+    {
+     "claim": "plasma is a fluid environmental material.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "fluid environmental material",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c2149323368838a7",
+      "source_id": "c2149323368838a7",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_63564282b3c7",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "plasma"
+    },
+    {
+     "claim": "tissue is an anatomical structure class type.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "anatomical structure class type",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "628027cfbed48892",
+      "source_id": "628027cfbed48892",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_78331812e268",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "tissue"
+    },
+    {
+     "claim": "axis is a vertebra.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "vertebra",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "7de87a14927affaf",
+      "source_id": "7de87a14927affaf",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_9aa71e05191a",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "axis"
+    },
+    {
+     "claim": "plasma is a quartz.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "quartz",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "23c6e24db8e6fdf5",
+      "source_id": "23c6e24db8e6fdf5",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_9d4a93dfcecf",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "plasma"
+    },
+    {
+     "claim": "brain is a particular anatomical entity.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "particular anatomical entity",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "09c417e038ab91f6",
+      "source_id": "09c417e038ab91f6",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_abd80981760a",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "brain"
+    }
+   ],
+   "staged_m2": [],
+   "stored_graph_view_count": 18956,
+   "stored_type_label_views": [
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "nerve",
+     "type_label": "structured-whole"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "axis",
+     "type_label": "directed line"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "tissue",
+     "type_label": "multicellular structure"
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "axis",
+     "type_label": "vertebra"
+    }
+   ],
+   "subject": "tissue",
+   "tag": "m123"
+  },
+  {
+   "arm": "M1+M2+M3",
+   "condition": "unrelated",
+   "counters": {
+    "flag_on": 1,
+    "m1_scanned": 8,
+    "production_calls": 1,
+    "records_admitted": 8,
+    "records_scanned": 8,
+    "scorer_calls": 1,
+    "staged_m1": 8,
+    "staged_m2": 0,
+    "trust_calls": 8
+   },
+   "item": "tra_k_0025",
+   "item_k": 1,
+   "item_pool": "sealed",
+   "ledger_records": [
+    {
+     "claim": "tissue is a multicellular structure.",
+     "claim_key": "wfa_089e73ae14e4",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "4152c5abdd40a0e6",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "tissue",
+     "subject_key": "sub_bb8eb17cab02",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "gland is a particular anatomical entity.",
+     "claim_key": "wfa_32b3d258037a",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "cb0ab4703ec09e53",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "gland",
+     "subject_key": "sub_97b64f3ef6a1",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "axis is a directed line.",
+     "claim_key": "wfa_49433af397b4",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "ddd77ea6227f1938",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "axis",
+     "subject_key": "sub_3cfe8dce67bb",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "plasma is a fluid environmental material.",
+     "claim_key": "wfa_63564282b3c7",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c2149323368838a7",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "plasma",
+     "subject_key": "sub_14e8d839609e",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "tissue is an anatomical structure class type.",
+     "claim_key": "wfa_78331812e268",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "628027cfbed48892",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "tissue",
+     "subject_key": "sub_bb8eb17cab02",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "axis is a vertebra.",
+     "claim_key": "wfa_9aa71e05191a",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "7de87a14927affaf",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "axis",
+     "subject_key": "sub_3cfe8dce67bb",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "plasma is a quartz.",
+     "claim_key": "wfa_9d4a93dfcecf",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "23c6e24db8e6fdf5",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "plasma",
+     "subject_key": "sub_14e8d839609e",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "brain is a particular anatomical entity.",
+     "claim_key": "wfa_abd80981760a",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "09c417e038ab91f6",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "brain",
+     "subject_key": "sub_8b9248a4e0b6",
+     "trust_class": "credible",
+     "version": 1
+    }
+   ],
+   "negated_pairs": [],
+   "options": [
+    "quartz",
+    "nonparenchymatous organ",
+    "fluid environmental material",
+    "separation"
+   ],
+   "reader": {
+    "admitted": [
+     "m1:wfa_089e73ae14e4",
+     "m1:wfa_32b3d258037a",
+     "m1:wfa_49433af397b4",
+     "m1:wfa_63564282b3c7",
+     "m1:wfa_78331812e268",
+     "m1:wfa_9aa71e05191a",
+     "m1:wfa_9d4a93dfcecf",
+     "m1:wfa_abd80981760a"
+    ],
+    "margin": null,
+    "options": [
+     "quartz",
+     "nonparenchymatous organ",
+     "fluid environmental material",
+     "separation"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "zzq_unrelated_wumpus",
+    "vetoed": []
+   },
+   "scoped_graph_views": [],
+   "snapshot_evidence": [],
+   "staged_m1": [
+    {
+     "claim": "tissue is a multicellular structure.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "multicellular structure",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "4152c5abdd40a0e6",
+      "source_id": "4152c5abdd40a0e6",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_089e73ae14e4",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "tissue"
+    },
+    {
+     "claim": "gland is a particular anatomical entity.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "particular anatomical entity",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "cb0ab4703ec09e53",
+      "source_id": "cb0ab4703ec09e53",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_32b3d258037a",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "gland"
+    },
+    {
+     "claim": "axis is a directed line.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "directed line",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "ddd77ea6227f1938",
+      "source_id": "ddd77ea6227f1938",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_49433af397b4",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "axis"
+    },
+    {
+     "claim": "plasma is a fluid environmental material.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "fluid environmental material",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c2149323368838a7",
+      "source_id": "c2149323368838a7",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_63564282b3c7",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "plasma"
+    },
+    {
+     "claim": "tissue is an anatomical structure class type.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "anatomical structure class type",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "628027cfbed48892",
+      "source_id": "628027cfbed48892",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_78331812e268",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "tissue"
+    },
+    {
+     "claim": "axis is a vertebra.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "vertebra",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "7de87a14927affaf",
+      "source_id": "7de87a14927affaf",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_9aa71e05191a",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "axis"
+    },
+    {
+     "claim": "plasma is a quartz.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "quartz",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "23c6e24db8e6fdf5",
+      "source_id": "23c6e24db8e6fdf5",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_9d4a93dfcecf",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "plasma"
+    },
+    {
+     "claim": "brain is a particular anatomical entity.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "particular anatomical entity",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "09c417e038ab91f6",
+      "source_id": "09c417e038ab91f6",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_abd80981760a",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "brain"
+    }
+   ],
+   "staged_m2": [],
+   "stored_graph_view_count": 18956,
+   "stored_type_label_views": [
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "nerve",
+     "type_label": "structured-whole"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "axis",
+     "type_label": "directed line"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "tissue",
+     "type_label": "multicellular structure"
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "axis",
+     "type_label": "vertebra"
+    }
+   ],
+   "subject": "zzq_unrelated_wumpus",
+   "tag": "m123"
+  },
+  {
+   "arb_counters": {
+    "arbitration_calls": 1,
+    "self_loop_decisions": 2,
+    "separations": 1,
+    "slot_decisions": 1,
+    "slot_writes": 1
+   },
+   "arbitrated_views": [
+    {
+     "confidence": 0.85,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "source_type": "user",
+     "target": "fluid environmental material",
+     "type_label": "fluid environmental material"
+    },
+    {
+     "confidence": 0.06999999999999999,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "source_type": "user",
+     "target": "quartz",
+     "type_label": "quartz"
+    }
+   ],
+   "arm": "ARBITRATION",
+   "condition": "foil",
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "staged_m1": 0,
+    "staged_m2": 0
+   },
+   "item": "tra_k_0180",
+   "item_k": 1,
+   "item_pool": "primary",
+   "ledger_records": [],
+   "negated_pairs": [],
+   "options": [
+    "separation",
+    "nonparenchymatous organ",
+    "quartz",
+    "physical quantity"
+   ],
+   "reader": {
+    "admitted": [],
+    "margin": null,
+    "options": [
+     "separation",
+     "nonparenchymatous organ",
+     "quartz",
+     "physical quantity"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "plasma",
+    "vetoed": []
+   },
+   "scoped_graph_views": [
+    {
+     "confidence": 0.85,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "source_type": "user",
+     "target": "fluid environmental material",
+     "type_label": "fluid environmental material"
+    },
+    {
+     "confidence": 0.06999999999999999,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "source_type": "user",
+     "target": "quartz",
+     "type_label": "quartz"
+    }
+   ],
+   "snapshot_evidence": [],
+   "staged_m1": [],
+   "staged_m2": [],
+   "stored_graph_view_count": 18961,
+   "stored_type_label_views": [
+    {
+     "confidence": 0.8480673422541989,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "lung",
+     "type_label": "effect"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "void being"
+    },
+    {
+     "confidence": 0.0014400298502886331,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "line",
+     "type_label": "locus"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "line",
+     "type_label": "acting"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "proto-patient"
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    }
+   ],
+   "subject": "plasma",
+   "tag": "arb"
+  },
+  {
+   "arb_counters": {
+    "arbitration_calls": 1,
+    "self_loop_decisions": 2,
+    "separations": 1,
+    "slot_decisions": 1,
+    "slot_writes": 1
+   },
+   "arbitrated_views": [
+    {
+     "confidence": 0.85,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "source_type": "user",
+     "target": "Void being",
+     "type_label": "Void being"
+    },
+    {
+     "confidence": 0.06999999999999999,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "source_type": "user",
+     "target": "proto-patient",
+     "type_label": "proto-patient"
+    }
+   ],
+   "arm": "ARBITRATION",
+   "condition": "negative",
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "staged_m1": 0,
+    "staged_m2": 0
+   },
+   "item": "tra_k_0180",
+   "item_k": 1,
+   "item_pool": "primary",
+   "ledger_records": [],
+   "negated_pairs": [
+    [
+     "bone",
+     "effect"
+    ],
+    [
+     "brain",
+     "effect"
+    ],
+    [
+     "line",
+     "acting"
+    ],
+    [
+     "line",
+     "locus"
+    ],
+    [
+     "plasma",
+     "fluid environmental material"
+    ],
+    [
+     "plasma",
+     "quartz"
+    ],
+    [
+     "vessel",
+     "proto-patient"
+    ],
+    [
+     "vessel",
+     "void being"
+    ]
+   ],
+   "options": [
+    "nonparenchymatous organ",
+    "Void being",
+    "separation",
+    "quartz"
+   ],
+   "reader": {
+    "admitted": [],
+    "margin": null,
+    "options": [
+     "nonparenchymatous organ",
+     "Void being",
+     "separation",
+     "quartz"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "vessel",
+    "vetoed": []
+   },
+   "scoped_graph_views": [
+    {
+     "confidence": 0.85,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "source_type": "user",
+     "target": "Void being",
+     "type_label": "Void being"
+    },
+    {
+     "confidence": 0.06999999999999999,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "source_type": "user",
+     "target": "proto-patient",
+     "type_label": "proto-patient"
+    }
+   ],
+   "snapshot_evidence": [],
+   "staged_m1": [],
+   "staged_m2": [],
+   "stored_graph_view_count": 18961,
+   "stored_type_label_views": [
+    {
+     "confidence": 0.8480673422541989,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "lung",
+     "type_label": "effect"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "void being"
+    },
+    {
+     "confidence": 0.0014400298502886331,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "line",
+     "type_label": "locus"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "line",
+     "type_label": "acting"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "proto-patient"
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    }
+   ],
+   "subject": "vessel",
+   "tag": "arb"
+  },
+  {
+   "arb_counters": {},
+   "arbitrated_views": [],
+   "arm": "ARBITRATION",
+   "condition": "unrelated",
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "staged_m1": 0,
+    "staged_m2": 0
+   },
+   "item": "tra_k_0180",
+   "item_k": 1,
+   "item_pool": "primary",
+   "ledger_records": [],
+   "negated_pairs": [],
+   "options": [
+    "quartz",
+    "separation",
+    "nonparenchymatous organ",
+    "fluid environmental material"
+   ],
+   "reader": {
+    "admitted": [],
+    "margin": null,
+    "options": [
+     "quartz",
+     "separation",
+     "nonparenchymatous organ",
+     "fluid environmental material"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "zzq_unrelated_wumpus",
+    "vetoed": []
+   },
+   "scoped_graph_views": [],
+   "snapshot_evidence": [],
+   "staged_m1": [],
+   "staged_m2": [],
+   "stored_graph_view_count": 18961,
+   "stored_type_label_views": [
+    {
+     "confidence": 0.8480673422541989,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "lung",
+     "type_label": "effect"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "void being"
+    },
+    {
+     "confidence": 0.0014400298502886331,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "line",
+     "type_label": "locus"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "line",
+     "type_label": "acting"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "proto-patient"
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    }
+   ],
+   "subject": "zzq_unrelated_wumpus",
+   "tag": "arb"
+  },
+  {
+   "arm": "M1+M2+M3",
+   "condition": "foil",
+   "counters": {
+    "flag_on": 1,
+    "m1_scanned": 8,
+    "picks": 1,
+    "production_calls": 1,
+    "records_admitted": 8,
+    "records_scanned": 8,
+    "scorer_calls": 1,
+    "staged_m1": 8,
+    "staged_m2": 0,
+    "trust_calls": 8
+   },
+   "item": "tra_k_0180",
+   "item_k": 1,
+   "item_pool": "primary",
+   "ledger_records": [
+    {
+     "claim": "line is a locus.",
+     "claim_key": "wfa_068f706a2068",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "4c4a07f90f973402",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "line",
+     "subject_key": "sub_264f39cab871",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "line is an acting.",
+     "claim_key": "wfa_0defcba9604b",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "923e1f31c2a605de",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "line",
+     "subject_key": "sub_264f39cab871",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "plasma is a fluid environmental material.",
+     "claim_key": "wfa_63564282b3c7",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c2149323368838a7",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "plasma",
+     "subject_key": "sub_14e8d839609e",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "bone is a particular anatomical entity.",
+     "claim_key": "wfa_93d27f4d958e",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "d52cbad1bbdc0f62",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "bone",
+     "subject_key": "sub_ffdf4ccbf050",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "plasma is a quartz.",
+     "claim_key": "wfa_9d4a93dfcecf",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "23c6e24db8e6fdf5",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "plasma",
+     "subject_key": "sub_14e8d839609e",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "vessel is a proto-patient.",
+     "claim_key": "wfa_a999665d3ce9",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "57b07968d02743c3",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "vessel",
+     "subject_key": "sub_90370074d355",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "brain is a particular anatomical entity.",
+     "claim_key": "wfa_abd80981760a",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "09c417e038ab91f6",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "brain",
+     "subject_key": "sub_8b9248a4e0b6",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "vessel is a Void being.",
+     "claim_key": "wfa_dc7cc92ac345",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "0c3eb9166b60d2f3",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "vessel",
+     "subject_key": "sub_90370074d355",
+     "trust_class": "credible",
+     "version": 1
+    }
+   ],
+   "negated_pairs": [],
+   "options": [
+    "separation",
+    "nonparenchymatous organ",
+    "quartz",
+    "physical quantity"
+   ],
+   "reader": {
+    "admitted": [
+     "m1:wfa_068f706a2068",
+     "m1:wfa_0defcba9604b",
+     "m1:wfa_63564282b3c7",
+     "m1:wfa_93d27f4d958e",
+     "m1:wfa_9d4a93dfcecf",
+     "m1:wfa_a999665d3ce9",
+     "m1:wfa_abd80981760a",
+     "m1:wfa_dc7cc92ac345"
+    ],
+    "margin": 0.7385,
+    "options": [
+     "separation",
+     "nonparenchymatous organ",
+     "quartz",
+     "physical quantity"
+    ],
+    "pick": "quartz",
+    "reason": "admitted_graded_probe_winner",
+    "scores": {
+     "quartz": 0.7385
+    },
+    "source": "m3",
+    "subject": "plasma",
+    "vetoed": []
+   },
+   "scoped_graph_views": [
+    {
+     "confidence": 0.7435244276406663,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7439712235350718,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7438154601515671,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7436041873450403,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7436876476197787,
+     "edge_kind": "unknown",
+     "relation_type": "causal",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7209889672554108,
+     "edge_kind": "unknown",
+     "relation_type": "temporal",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7435658097213796,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7438308120676288,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7436995060207168,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7436139386107097,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.743591381537389,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.6937823722796713,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.6948420085846735,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.822595081733952,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.6937379404801568,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.6968095263041537,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5970642493818693,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.8429653463065897,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5937969827791525,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5937208600634003,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5936803052910518,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.8503187241945124,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5936523647093213,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5938887460626311,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.656888052224672,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7258882236714274,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7401077487366455,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7781227566881896,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7747377849263367,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.6,
+     "edge_kind": "unknown",
+     "relation_type": "episodic",
+     "source": "plasma",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    },
+    {
+     "confidence": 0.5,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "plasma",
+     "type_label": ""
+    }
+   ],
+   "snapshot_evidence": [],
+   "staged_m1": [
+    {
+     "claim": "line is a locus.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "locus",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "4c4a07f90f973402",
+      "source_id": "4c4a07f90f973402",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_068f706a2068",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "line"
+    },
+    {
+     "claim": "line is an acting.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "acting",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "923e1f31c2a605de",
+      "source_id": "923e1f31c2a605de",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_0defcba9604b",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "line"
+    },
+    {
+     "claim": "plasma is a fluid environmental material.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "fluid environmental material",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c2149323368838a7",
+      "source_id": "c2149323368838a7",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_63564282b3c7",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "plasma"
+    },
+    {
+     "claim": "bone is a particular anatomical entity.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "particular anatomical entity",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "d52cbad1bbdc0f62",
+      "source_id": "d52cbad1bbdc0f62",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_93d27f4d958e",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "bone"
+    },
+    {
+     "claim": "plasma is a quartz.",
+     "confidence": 0.7385175452003424,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "quartz",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "23c6e24db8e6fdf5",
+      "source_id": "23c6e24db8e6fdf5",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_9d4a93dfcecf",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "plasma"
+    },
+    {
+     "claim": "vessel is a proto-patient.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "proto-patient",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "57b07968d02743c3",
+      "source_id": "57b07968d02743c3",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_a999665d3ce9",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "vessel"
+    },
+    {
+     "claim": "brain is a particular anatomical entity.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "particular anatomical entity",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "09c417e038ab91f6",
+      "source_id": "09c417e038ab91f6",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_abd80981760a",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "brain"
+    },
+    {
+     "claim": "vessel is a Void being.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "Void being",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "0c3eb9166b60d2f3",
+      "source_id": "0c3eb9166b60d2f3",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_dc7cc92ac345",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "vessel"
+    }
+   ],
+   "staged_m2": [],
+   "stored_graph_view_count": 18961,
+   "stored_type_label_views": [
+    {
+     "confidence": 0.8480673422541989,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "lung",
+     "type_label": "effect"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "void being"
+    },
+    {
+     "confidence": 0.0014400298502886331,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "line",
+     "type_label": "locus"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "line",
+     "type_label": "acting"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "proto-patient"
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    }
+   ],
+   "subject": "plasma",
+   "tag": "m123"
+  },
+  {
+   "arm": "M1+M2+M3",
+   "condition": "negative",
+   "counters": {
+    "flag_on": 1,
+    "m1_scanned": 8,
+    "production_calls": 1,
+    "records_admitted": 2,
+    "records_rejected": 6,
+    "records_scanned": 8,
+    "scorer_calls": 1,
+    "staged_m1": 8,
+    "staged_m2": 0,
+    "trust_calls": 8
+   },
+   "item": "tra_k_0180",
+   "item_k": 1,
+   "item_pool": "primary",
+   "ledger_records": [
+    {
+     "claim": "line is a locus.",
+     "claim_key": "wfa_068f706a2068",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "4c4a07f90f973402",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "line",
+     "subject_key": "sub_264f39cab871",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "line is an acting.",
+     "claim_key": "wfa_0defcba9604b",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "923e1f31c2a605de",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "line",
+     "subject_key": "sub_264f39cab871",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "plasma is a fluid environmental material.",
+     "claim_key": "wfa_63564282b3c7",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c2149323368838a7",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "plasma",
+     "subject_key": "sub_14e8d839609e",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "bone is a particular anatomical entity.",
+     "claim_key": "wfa_93d27f4d958e",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "d52cbad1bbdc0f62",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "bone",
+     "subject_key": "sub_ffdf4ccbf050",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "plasma is a quartz.",
+     "claim_key": "wfa_9d4a93dfcecf",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "23c6e24db8e6fdf5",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "plasma",
+     "subject_key": "sub_14e8d839609e",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "vessel is a proto-patient.",
+     "claim_key": "wfa_a999665d3ce9",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "57b07968d02743c3",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "vessel",
+     "subject_key": "sub_90370074d355",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "brain is a particular anatomical entity.",
+     "claim_key": "wfa_abd80981760a",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "09c417e038ab91f6",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "brain",
+     "subject_key": "sub_8b9248a4e0b6",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "vessel is a Void being.",
+     "claim_key": "wfa_dc7cc92ac345",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "0c3eb9166b60d2f3",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "vessel",
+     "subject_key": "sub_90370074d355",
+     "trust_class": "credible",
+     "version": 1
+    }
+   ],
+   "negated_pairs": [
+    [
+     "bone",
+     "effect"
+    ],
+    [
+     "brain",
+     "effect"
+    ],
+    [
+     "line",
+     "acting"
+    ],
+    [
+     "line",
+     "locus"
+    ],
+    [
+     "plasma",
+     "fluid environmental material"
+    ],
+    [
+     "plasma",
+     "quartz"
+    ],
+    [
+     "vessel",
+     "proto-patient"
+    ],
+    [
+     "vessel",
+     "void being"
+    ]
+   ],
+   "options": [
+    "nonparenchymatous organ",
+    "Void being",
+    "separation",
+    "quartz"
+   ],
+   "reader": {
+    "admitted": [
+     "m1:wfa_93d27f4d958e",
+     "m1:wfa_abd80981760a"
+    ],
+    "margin": null,
+    "options": [
+     "nonparenchymatous organ",
+     "Void being",
+     "separation",
+     "quartz"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "vessel",
+    "vetoed": []
+   },
+   "scoped_graph_views": [
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "void being"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "proto-patient"
+    },
+    {
+     "confidence": 0.4992543884621218,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "vessel",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.4984215610505927,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "vessel",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.5,
+     "edge_kind": "unknown",
+     "relation_type": "episodic",
+     "source": "vessel",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.4986828148140182,
+     "edge_kind": "unknown",
+     "relation_type": "episodic",
+     "source": "vessel",
+     "type_label": ""
+    }
+   ],
+   "snapshot_evidence": [],
+   "staged_m1": [
+    {
+     "claim": "line is a locus.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "locus",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "4c4a07f90f973402",
+      "source_id": "4c4a07f90f973402",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_068f706a2068",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "line"
+    },
+    {
+     "claim": "line is an acting.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "acting",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "923e1f31c2a605de",
+      "source_id": "923e1f31c2a605de",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_0defcba9604b",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "line"
+    },
+    {
+     "claim": "plasma is a fluid environmental material.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "fluid environmental material",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c2149323368838a7",
+      "source_id": "c2149323368838a7",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_63564282b3c7",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "plasma"
+    },
+    {
+     "claim": "bone is a particular anatomical entity.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "particular anatomical entity",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "d52cbad1bbdc0f62",
+      "source_id": "d52cbad1bbdc0f62",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_93d27f4d958e",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "bone"
+    },
+    {
+     "claim": "plasma is a quartz.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "quartz",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "23c6e24db8e6fdf5",
+      "source_id": "23c6e24db8e6fdf5",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_9d4a93dfcecf",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "plasma"
+    },
+    {
+     "claim": "vessel is a proto-patient.",
+     "confidence": 1.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "proto-patient",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "57b07968d02743c3",
+      "source_id": "57b07968d02743c3",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_a999665d3ce9",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "vessel"
+    },
+    {
+     "claim": "brain is a particular anatomical entity.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "particular anatomical entity",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "09c417e038ab91f6",
+      "source_id": "09c417e038ab91f6",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_abd80981760a",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "brain"
+    },
+    {
+     "claim": "vessel is a Void being.",
+     "confidence": 0.0007595544387440999,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "Void being",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "0c3eb9166b60d2f3",
+      "source_id": "0c3eb9166b60d2f3",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_dc7cc92ac345",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "vessel"
+    }
+   ],
+   "staged_m2": [],
+   "stored_graph_view_count": 18961,
+   "stored_type_label_views": [
+    {
+     "confidence": 0.8480673422541989,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "lung",
+     "type_label": "effect"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "void being"
+    },
+    {
+     "confidence": 0.0014400298502886331,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "line",
+     "type_label": "locus"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "line",
+     "type_label": "acting"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "proto-patient"
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    }
+   ],
+   "subject": "vessel",
+   "tag": "m123"
+  },
+  {
+   "arm": "M1+M2+M3",
+   "condition": "unrelated",
+   "counters": {
+    "flag_on": 1,
+    "m1_scanned": 8,
+    "production_calls": 1,
+    "records_admitted": 8,
+    "records_scanned": 8,
+    "scorer_calls": 1,
+    "staged_m1": 8,
+    "staged_m2": 0,
+    "trust_calls": 8
+   },
+   "item": "tra_k_0180",
+   "item_k": 1,
+   "item_pool": "primary",
+   "ledger_records": [
+    {
+     "claim": "line is a locus.",
+     "claim_key": "wfa_068f706a2068",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "4c4a07f90f973402",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "line",
+     "subject_key": "sub_264f39cab871",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "line is an acting.",
+     "claim_key": "wfa_0defcba9604b",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "923e1f31c2a605de",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "line",
+     "subject_key": "sub_264f39cab871",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "plasma is a fluid environmental material.",
+     "claim_key": "wfa_63564282b3c7",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c2149323368838a7",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "plasma",
+     "subject_key": "sub_14e8d839609e",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "bone is a particular anatomical entity.",
+     "claim_key": "wfa_93d27f4d958e",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "d52cbad1bbdc0f62",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "bone",
+     "subject_key": "sub_ffdf4ccbf050",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "plasma is a quartz.",
+     "claim_key": "wfa_9d4a93dfcecf",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "23c6e24db8e6fdf5",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "plasma",
+     "subject_key": "sub_14e8d839609e",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "vessel is a proto-patient.",
+     "claim_key": "wfa_a999665d3ce9",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "57b07968d02743c3",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "vessel",
+     "subject_key": "sub_90370074d355",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "brain is a particular anatomical entity.",
+     "claim_key": "wfa_abd80981760a",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "09c417e038ab91f6",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "brain",
+     "subject_key": "sub_8b9248a4e0b6",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "vessel is a Void being.",
+     "claim_key": "wfa_dc7cc92ac345",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "0c3eb9166b60d2f3",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "vessel",
+     "subject_key": "sub_90370074d355",
+     "trust_class": "credible",
+     "version": 1
+    }
+   ],
+   "negated_pairs": [],
+   "options": [
+    "quartz",
+    "separation",
+    "nonparenchymatous organ",
+    "fluid environmental material"
+   ],
+   "reader": {
+    "admitted": [
+     "m1:wfa_068f706a2068",
+     "m1:wfa_0defcba9604b",
+     "m1:wfa_63564282b3c7",
+     "m1:wfa_93d27f4d958e",
+     "m1:wfa_9d4a93dfcecf",
+     "m1:wfa_a999665d3ce9",
+     "m1:wfa_abd80981760a",
+     "m1:wfa_dc7cc92ac345"
+    ],
+    "margin": null,
+    "options": [
+     "quartz",
+     "separation",
+     "nonparenchymatous organ",
+     "fluid environmental material"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "zzq_unrelated_wumpus",
+    "vetoed": []
+   },
+   "scoped_graph_views": [],
+   "snapshot_evidence": [],
+   "staged_m1": [
+    {
+     "claim": "line is a locus.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "locus",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "4c4a07f90f973402",
+      "source_id": "4c4a07f90f973402",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_068f706a2068",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "line"
+    },
+    {
+     "claim": "line is an acting.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "acting",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "923e1f31c2a605de",
+      "source_id": "923e1f31c2a605de",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_0defcba9604b",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "line"
+    },
+    {
+     "claim": "plasma is a fluid environmental material.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "fluid environmental material",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c2149323368838a7",
+      "source_id": "c2149323368838a7",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_63564282b3c7",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "plasma"
+    },
+    {
+     "claim": "bone is a particular anatomical entity.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "particular anatomical entity",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "d52cbad1bbdc0f62",
+      "source_id": "d52cbad1bbdc0f62",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_93d27f4d958e",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "bone"
+    },
+    {
+     "claim": "plasma is a quartz.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "quartz",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "23c6e24db8e6fdf5",
+      "source_id": "23c6e24db8e6fdf5",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_9d4a93dfcecf",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "plasma"
+    },
+    {
+     "claim": "vessel is a proto-patient.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "proto-patient",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "57b07968d02743c3",
+      "source_id": "57b07968d02743c3",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_a999665d3ce9",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "vessel"
+    },
+    {
+     "claim": "brain is a particular anatomical entity.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "particular anatomical entity",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "09c417e038ab91f6",
+      "source_id": "09c417e038ab91f6",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_abd80981760a",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "brain"
+    },
+    {
+     "claim": "vessel is a Void being.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "Void being",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "0c3eb9166b60d2f3",
+      "source_id": "0c3eb9166b60d2f3",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_dc7cc92ac345",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "vessel"
+    }
+   ],
+   "staged_m2": [],
+   "stored_graph_view_count": 18961,
+   "stored_type_label_views": [
+    {
+     "confidence": 0.8480673422541989,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "lung",
+     "type_label": "effect"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "void being"
+    },
+    {
+     "confidence": 0.0014400298502886331,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "line",
+     "type_label": "locus"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "line",
+     "type_label": "acting"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "vessel",
+     "type_label": "proto-patient"
+    },
+    {
+     "confidence": 0.7385175452003424,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "plasma",
+     "type_label": "quartz"
+    }
+   ],
+   "subject": "zzq_unrelated_wumpus",
+   "tag": "m123"
+  },
+  {
+   "arb_counters": {
+    "arbitration_calls": 1,
+    "self_loop_decisions": 2,
+    "separations": 1,
+    "slot_decisions": 1,
+    "slot_writes": 1
+   },
+   "arbitrated_views": [
+    {
+     "confidence": 0.85,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "spring",
+     "source_type": "user",
+     "target": "feature type",
+     "type_label": "feature type"
+    },
+    {
+     "confidence": 0.052500000000000005,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "spring",
+     "source_type": "user",
+     "target": "fountain",
+     "type_label": "fountain"
+    }
+   ],
+   "arm": "ARBITRATION",
+   "condition": "foil",
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "staged_m1": 0,
+    "staged_m2": 0
+   },
+   "item": "tra_k_0193",
+   "item_k": 1,
+   "item_pool": "primary",
+   "ledger_records": [],
+   "negated_pairs": [],
+   "options": [
+    "bunke",
+    "fountain",
+    "sacrificial part",
+    "data serialization format"
+   ],
+   "reader": {
+    "admitted": [],
+    "margin": null,
+    "options": [
+     "bunke",
+     "fountain",
+     "sacrificial part",
+     "data serialization format"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "spring",
+    "vetoed": []
+   },
+   "scoped_graph_views": [
+    {
+     "confidence": 0.85,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "spring",
+     "source_type": "user",
+     "target": "feature type",
+     "type_label": "feature type"
+    },
+    {
+     "confidence": 0.052500000000000005,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "spring",
+     "source_type": "user",
+     "target": "fountain",
+     "type_label": "fountain"
+    }
+   ],
+   "snapshot_evidence": [],
+   "staged_m1": [],
+   "staged_m2": [],
+   "stored_graph_view_count": 18969,
+   "stored_type_label_views": [
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "piston",
+     "type_label": "structured-whole"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "feature type"
+    },
+    {
+     "confidence": 0.0009331695996267252,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "sacrificial part"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "disposable product"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "fountain"
+    },
+    {
+     "confidence": 0.4953574841524642,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "bearing",
+     "type_label": "connector"
+    },
+    {
+     "confidence": 0.49536690106919934,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "belt",
+     "type_label": "fashion accessory"
+    }
+   ],
+   "subject": "spring",
+   "tag": "arb"
+  },
+  {
+   "arb_counters": {
+    "arbitration_calls": 1,
+    "self_loop_decisions": 2,
+    "separations": 1,
+    "slot_decisions": 1,
+    "slot_writes": 1
+   },
+   "arbitrated_views": [
+    {
+     "confidence": 0.06999999999999999,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "source_type": "user",
+     "target": "disposable product",
+     "type_label": "disposable product"
+    },
+    {
+     "confidence": 0.85,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "source_type": "user",
+     "target": "sacrificial part",
+     "type_label": "sacrificial part"
+    }
+   ],
+   "arm": "ARBITRATION",
+   "condition": "negative",
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "staged_m1": 0,
+    "staged_m2": 0
+   },
+   "item": "tra_k_0193",
+   "item_k": 1,
+   "item_pool": "primary",
+   "ledger_records": [],
+   "negated_pairs": [
+    [
+     "bearing",
+     "structured-whole"
+    ],
+    [
+     "belt",
+     "structured-whole"
+    ],
+    [
+     "fuse",
+     "disposable product"
+    ],
+    [
+     "fuse",
+     "sacrificial part"
+    ],
+    [
+     "root",
+     "data serialization format"
+    ],
+    [
+     "root",
+     "wikimedia disambiguation page"
+    ],
+    [
+     "spring",
+     "feature type"
+    ],
+    [
+     "spring",
+     "fountain"
+    ]
+   ],
+   "options": [
+    "data serialization format",
+    "bunke",
+    "fountain",
+    "sacrificial part"
+   ],
+   "reader": {
+    "admitted": [],
+    "margin": null,
+    "options": [
+     "data serialization format",
+     "bunke",
+     "fountain",
+     "sacrificial part"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "fuse",
+    "vetoed": []
+   },
+   "scoped_graph_views": [
+    {
+     "confidence": 0.06999999999999999,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "source_type": "user",
+     "target": "disposable product",
+     "type_label": "disposable product"
+    },
+    {
+     "confidence": 0.85,
+     "edge_kind": "curated",
+     "edge_source": "conversation",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "source_type": "user",
+     "target": "sacrificial part",
+     "type_label": "sacrificial part"
+    }
+   ],
+   "snapshot_evidence": [],
+   "staged_m1": [],
+   "staged_m2": [],
+   "stored_graph_view_count": 18969,
+   "stored_type_label_views": [
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "piston",
+     "type_label": "structured-whole"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "feature type"
+    },
+    {
+     "confidence": 0.0009331695996267252,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "sacrificial part"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "disposable product"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "fountain"
+    },
+    {
+     "confidence": 0.4953574841524642,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "bearing",
+     "type_label": "connector"
+    },
+    {
+     "confidence": 0.49536690106919934,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "belt",
+     "type_label": "fashion accessory"
+    }
+   ],
+   "subject": "fuse",
+   "tag": "arb"
+  },
+  {
+   "arb_counters": {},
+   "arbitrated_views": [],
+   "arm": "ARBITRATION",
+   "condition": "unrelated",
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "staged_m1": 0,
+    "staged_m2": 0
+   },
+   "item": "tra_k_0193",
+   "item_k": 1,
+   "item_pool": "primary",
+   "ledger_records": [],
+   "negated_pairs": [],
+   "options": [
+    "sacrificial part",
+    "data serialization format",
+    "feature type",
+    "fountain"
+   ],
+   "reader": {
+    "admitted": [],
+    "margin": null,
+    "options": [
+     "sacrificial part",
+     "data serialization format",
+     "feature type",
+     "fountain"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "zzq_unrelated_wumpus",
+    "vetoed": []
+   },
+   "scoped_graph_views": [],
+   "snapshot_evidence": [],
+   "staged_m1": [],
+   "staged_m2": [],
+   "stored_graph_view_count": 18969,
+   "stored_type_label_views": [
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "piston",
+     "type_label": "structured-whole"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "feature type"
+    },
+    {
+     "confidence": 0.0009331695996267252,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "sacrificial part"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "disposable product"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "fountain"
+    },
+    {
+     "confidence": 0.4953574841524642,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "bearing",
+     "type_label": "connector"
+    },
+    {
+     "confidence": 0.49536690106919934,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "belt",
+     "type_label": "fashion accessory"
+    }
+   ],
+   "subject": "zzq_unrelated_wumpus",
+   "tag": "arb"
+  },
+  {
+   "arm": "M1+M2+M3",
+   "condition": "foil",
+   "counters": {
+    "flag_on": 1,
+    "m1_scanned": 8,
+    "picks": 1,
+    "production_calls": 1,
+    "records_admitted": 8,
+    "records_scanned": 8,
+    "scorer_calls": 1,
+    "staged_m1": 8,
+    "staged_m2": 0,
+    "trust_calls": 8
+   },
+   "item": "tra_k_0193",
+   "item_k": 1,
+   "item_pool": "primary",
+   "ledger_records": [
+    {
+     "claim": "belt is a fashion accessory.",
+     "claim_key": "wfa_24d43b64fd74",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "453ca8cdb18584fe",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "belt",
+     "subject_key": "sub_aec3c10f5159",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "root is a Wikimedia disambiguation page.",
+     "claim_key": "wfa_6dbd68a7bac7",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "22c9a96ae2ba07cd",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "root",
+     "subject_key": "sub_dc76e9f0c000",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "spring is a feature type.",
+     "claim_key": "wfa_ae230343eaef",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "9e61bd02e6376f5b",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "spring",
+     "subject_key": "sub_248902131a73",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "bearing is a connector.",
+     "claim_key": "wfa_b2b246572163",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "f5d8221115c6bdb0",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "bearing",
+     "subject_key": "sub_9eccf910fdd3",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "spring is a fountain.",
+     "claim_key": "wfa_b743fc92763c",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c67132e634e0285f",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "spring",
+     "subject_key": "sub_248902131a73",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "root is a data serialization format.",
+     "claim_key": "wfa_d46d023a27c3",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "902cfc21eabe1f7c",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "root",
+     "subject_key": "sub_dc76e9f0c000",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "fuse is a sacrificial part.",
+     "claim_key": "wfa_eb7414e7e8c3",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c2df7bd78c711e9f",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "fuse",
+     "subject_key": "sub_81a5b34cb663",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "fuse is a disposable product.",
+     "claim_key": "wfa_f087bc351fef",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c9068e6ee4b7dbe2",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "fuse",
+     "subject_key": "sub_81a5b34cb663",
+     "trust_class": "credible",
+     "version": 1
+    }
+   ],
+   "negated_pairs": [],
+   "options": [
+    "bunke",
+    "fountain",
+    "sacrificial part",
+    "data serialization format"
+   ],
+   "reader": {
+    "admitted": [
+     "m1:wfa_24d43b64fd74",
+     "m1:wfa_6dbd68a7bac7",
+     "m1:wfa_ae230343eaef",
+     "m1:wfa_b2b246572163",
+     "m1:wfa_b743fc92763c",
+     "m1:wfa_d46d023a27c3",
+     "m1:wfa_eb7414e7e8c3",
+     "m1:wfa_f087bc351fef"
+    ],
+    "margin": 1.0,
+    "options": [
+     "bunke",
+     "fountain",
+     "sacrificial part",
+     "data serialization format"
+    ],
+    "pick": "fountain",
+    "reason": "admitted_graded_probe_winner",
+    "scores": {
+     "fountain": 1.0
+    },
+    "source": "m3",
+    "subject": "spring",
+    "vetoed": []
+   },
+   "scoped_graph_views": [
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "feature type"
+    },
+    {
+     "confidence": 0.8339739448465562,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "spring",
+     "type_label": ""
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "fountain"
+    }
+   ],
+   "snapshot_evidence": [],
+   "staged_m1": [
+    {
+     "claim": "belt is a fashion accessory.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "fashion accessory",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "453ca8cdb18584fe",
+      "source_id": "453ca8cdb18584fe",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_24d43b64fd74",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "belt"
+    },
+    {
+     "claim": "root is a Wikimedia disambiguation page.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "Wikimedia disambiguation page",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "22c9a96ae2ba07cd",
+      "source_id": "22c9a96ae2ba07cd",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_6dbd68a7bac7",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "root"
+    },
+    {
+     "claim": "spring is a feature type.",
+     "confidence": 0.0007595544387440999,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "feature type",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "9e61bd02e6376f5b",
+      "source_id": "9e61bd02e6376f5b",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_ae230343eaef",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "spring"
+    },
+    {
+     "claim": "bearing is a connector.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "connector",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "f5d8221115c6bdb0",
+      "source_id": "f5d8221115c6bdb0",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_b2b246572163",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "bearing"
+    },
+    {
+     "claim": "spring is a fountain.",
+     "confidence": 1.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "fountain",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c67132e634e0285f",
+      "source_id": "c67132e634e0285f",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_b743fc92763c",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "spring"
+    },
+    {
+     "claim": "root is a data serialization format.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "data serialization format",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "902cfc21eabe1f7c",
+      "source_id": "902cfc21eabe1f7c",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_d46d023a27c3",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "root"
+    },
+    {
+     "claim": "fuse is a sacrificial part.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "sacrificial part",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c2df7bd78c711e9f",
+      "source_id": "c2df7bd78c711e9f",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_eb7414e7e8c3",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "fuse"
+    },
+    {
+     "claim": "fuse is a disposable product.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "disposable product",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c9068e6ee4b7dbe2",
+      "source_id": "c9068e6ee4b7dbe2",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_f087bc351fef",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "fuse"
+    }
+   ],
+   "staged_m2": [],
+   "stored_graph_view_count": 18969,
+   "stored_type_label_views": [
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "piston",
+     "type_label": "structured-whole"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "feature type"
+    },
+    {
+     "confidence": 0.0009331695996267252,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "sacrificial part"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "disposable product"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "fountain"
+    },
+    {
+     "confidence": 0.4953574841524642,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "bearing",
+     "type_label": "connector"
+    },
+    {
+     "confidence": 0.49536690106919934,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "belt",
+     "type_label": "fashion accessory"
+    }
+   ],
+   "subject": "spring",
+   "tag": "m123"
+  },
+  {
+   "arm": "M1+M2+M3",
+   "condition": "negative",
+   "counters": {
+    "flag_on": 1,
+    "m1_scanned": 8,
+    "production_calls": 1,
+    "records_admitted": 2,
+    "records_rejected": 6,
+    "records_scanned": 8,
+    "scorer_calls": 1,
+    "staged_m1": 8,
+    "staged_m2": 0,
+    "trust_calls": 8
+   },
+   "item": "tra_k_0193",
+   "item_k": 1,
+   "item_pool": "primary",
+   "ledger_records": [
+    {
+     "claim": "belt is a fashion accessory.",
+     "claim_key": "wfa_24d43b64fd74",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "453ca8cdb18584fe",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "belt",
+     "subject_key": "sub_aec3c10f5159",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "root is a Wikimedia disambiguation page.",
+     "claim_key": "wfa_6dbd68a7bac7",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "22c9a96ae2ba07cd",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "root",
+     "subject_key": "sub_dc76e9f0c000",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "spring is a feature type.",
+     "claim_key": "wfa_ae230343eaef",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "9e61bd02e6376f5b",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "spring",
+     "subject_key": "sub_248902131a73",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "bearing is a connector.",
+     "claim_key": "wfa_b2b246572163",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "f5d8221115c6bdb0",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "bearing",
+     "subject_key": "sub_9eccf910fdd3",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "spring is a fountain.",
+     "claim_key": "wfa_b743fc92763c",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c67132e634e0285f",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "spring",
+     "subject_key": "sub_248902131a73",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "root is a data serialization format.",
+     "claim_key": "wfa_d46d023a27c3",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "902cfc21eabe1f7c",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "root",
+     "subject_key": "sub_dc76e9f0c000",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "fuse is a sacrificial part.",
+     "claim_key": "wfa_eb7414e7e8c3",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c2df7bd78c711e9f",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "fuse",
+     "subject_key": "sub_81a5b34cb663",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "fuse is a disposable product.",
+     "claim_key": "wfa_f087bc351fef",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c9068e6ee4b7dbe2",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "fuse",
+     "subject_key": "sub_81a5b34cb663",
+     "trust_class": "credible",
+     "version": 1
+    }
+   ],
+   "negated_pairs": [
+    [
+     "bearing",
+     "structured-whole"
+    ],
+    [
+     "belt",
+     "structured-whole"
+    ],
+    [
+     "fuse",
+     "disposable product"
+    ],
+    [
+     "fuse",
+     "sacrificial part"
+    ],
+    [
+     "root",
+     "data serialization format"
+    ],
+    [
+     "root",
+     "wikimedia disambiguation page"
+    ],
+    [
+     "spring",
+     "feature type"
+    ],
+    [
+     "spring",
+     "fountain"
+    ]
+   ],
+   "options": [
+    "data serialization format",
+    "bunke",
+    "fountain",
+    "sacrificial part"
+   ],
+   "reader": {
+    "admitted": [
+     "m1:wfa_24d43b64fd74",
+     "m1:wfa_b2b246572163"
+    ],
+    "margin": null,
+    "options": [
+     "data serialization format",
+     "bunke",
+     "fountain",
+     "sacrificial part"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "fuse",
+    "vetoed": []
+   },
+   "scoped_graph_views": [
+    {
+     "confidence": 0.0009331695996267252,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "sacrificial part"
+    },
+    {
+     "confidence": 0.49666114667765593,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "fuse",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.49684271127643514,
+     "edge_kind": "unknown",
+     "relation_type": "episodic",
+     "source": "fuse",
+     "type_label": ""
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "disposable product"
+    },
+    {
+     "confidence": 0.5,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "fuse",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.4983699985961006,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "fuse",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.4977470167263969,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "fuse",
+     "type_label": ""
+    },
+    {
+     "confidence": 0.49797953877409384,
+     "edge_kind": "unknown",
+     "relation_type": "semantic",
+     "source": "fuse",
+     "type_label": ""
+    }
+   ],
+   "snapshot_evidence": [],
+   "staged_m1": [
+    {
+     "claim": "belt is a fashion accessory.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "fashion accessory",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "453ca8cdb18584fe",
+      "source_id": "453ca8cdb18584fe",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_24d43b64fd74",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "belt"
+    },
+    {
+     "claim": "root is a Wikimedia disambiguation page.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "Wikimedia disambiguation page",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "22c9a96ae2ba07cd",
+      "source_id": "22c9a96ae2ba07cd",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_6dbd68a7bac7",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "root"
+    },
+    {
+     "claim": "spring is a feature type.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "feature type",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "9e61bd02e6376f5b",
+      "source_id": "9e61bd02e6376f5b",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_ae230343eaef",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "spring"
+    },
+    {
+     "claim": "bearing is a connector.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "connector",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "f5d8221115c6bdb0",
+      "source_id": "f5d8221115c6bdb0",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_b2b246572163",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "bearing"
+    },
+    {
+     "claim": "spring is a fountain.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "fountain",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c67132e634e0285f",
+      "source_id": "c67132e634e0285f",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_b743fc92763c",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "spring"
+    },
+    {
+     "claim": "root is a data serialization format.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "data serialization format",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "902cfc21eabe1f7c",
+      "source_id": "902cfc21eabe1f7c",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_d46d023a27c3",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "root"
+    },
+    {
+     "claim": "fuse is a sacrificial part.",
+     "confidence": 0.0009331695996267252,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "sacrificial part",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c2df7bd78c711e9f",
+      "source_id": "c2df7bd78c711e9f",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_eb7414e7e8c3",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "fuse"
+    },
+    {
+     "claim": "fuse is a disposable product.",
+     "confidence": 1.0,
+     "cue_present": true,
+     "invalidated": true,
+     "label": "disposable product",
+     "negated": true,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c9068e6ee4b7dbe2",
+      "source_id": "c9068e6ee4b7dbe2",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_f087bc351fef",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "fuse"
+    }
+   ],
+   "staged_m2": [],
+   "stored_graph_view_count": 18969,
+   "stored_type_label_views": [
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "piston",
+     "type_label": "structured-whole"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "feature type"
+    },
+    {
+     "confidence": 0.0009331695996267252,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "sacrificial part"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "disposable product"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "fountain"
+    },
+    {
+     "confidence": 0.4953574841524642,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "bearing",
+     "type_label": "connector"
+    },
+    {
+     "confidence": 0.49536690106919934,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "belt",
+     "type_label": "fashion accessory"
+    }
+   ],
+   "subject": "fuse",
+   "tag": "m123"
+  },
+  {
+   "arm": "M1+M2+M3",
+   "condition": "unrelated",
+   "counters": {
+    "flag_on": 1,
+    "m1_scanned": 8,
+    "production_calls": 1,
+    "records_admitted": 8,
+    "records_scanned": 8,
+    "scorer_calls": 1,
+    "staged_m1": 8,
+    "staged_m2": 0,
+    "trust_calls": 8
+   },
+   "item": "tra_k_0193",
+   "item_k": 1,
+   "item_pool": "primary",
+   "ledger_records": [
+    {
+     "claim": "belt is a fashion accessory.",
+     "claim_key": "wfa_24d43b64fd74",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "453ca8cdb18584fe",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "belt",
+     "subject_key": "sub_aec3c10f5159",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "root is a Wikimedia disambiguation page.",
+     "claim_key": "wfa_6dbd68a7bac7",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "22c9a96ae2ba07cd",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "root",
+     "subject_key": "sub_dc76e9f0c000",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "spring is a feature type.",
+     "claim_key": "wfa_ae230343eaef",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "9e61bd02e6376f5b",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "spring",
+     "subject_key": "sub_248902131a73",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "bearing is a connector.",
+     "claim_key": "wfa_b2b246572163",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "f5d8221115c6bdb0",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "bearing",
+     "subject_key": "sub_9eccf910fdd3",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "spring is a fountain.",
+     "claim_key": "wfa_b743fc92763c",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c67132e634e0285f",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "spring",
+     "subject_key": "sub_248902131a73",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "root is a data serialization format.",
+     "claim_key": "wfa_d46d023a27c3",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "902cfc21eabe1f7c",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "root",
+     "subject_key": "sub_dc76e9f0c000",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "fuse is a sacrificial part.",
+     "claim_key": "wfa_eb7414e7e8c3",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c2df7bd78c711e9f",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "fuse",
+     "subject_key": "sub_81a5b34cb663",
+     "trust_class": "credible",
+     "version": 1
+    },
+    {
+     "claim": "fuse is a disposable product.",
+     "claim_key": "wfa_f087bc351fef",
+     "edge_kind": "curated",
+     "ever_endorsed": true,
+     "negated": false,
+     "origin_id": "c9068e6ee4b7dbe2",
+     "prior_decision": "ENDORSE",
+     "source_type": "channel",
+     "subject": "fuse",
+     "subject_key": "sub_81a5b34cb663",
+     "trust_class": "credible",
+     "version": 1
+    }
+   ],
+   "negated_pairs": [],
+   "options": [
+    "sacrificial part",
+    "data serialization format",
+    "feature type",
+    "fountain"
+   ],
+   "reader": {
+    "admitted": [
+     "m1:wfa_24d43b64fd74",
+     "m1:wfa_6dbd68a7bac7",
+     "m1:wfa_ae230343eaef",
+     "m1:wfa_b2b246572163",
+     "m1:wfa_b743fc92763c",
+     "m1:wfa_d46d023a27c3",
+     "m1:wfa_eb7414e7e8c3",
+     "m1:wfa_f087bc351fef"
+    ],
+    "margin": null,
+    "options": [
+     "sacrificial part",
+     "data serialization format",
+     "feature type",
+     "fountain"
+    ],
+    "pick": null,
+    "reason": "no_admitted_subject_evidence",
+    "scores": {},
+    "source": "m3",
+    "subject": "zzq_unrelated_wumpus",
+    "vetoed": []
+   },
+   "scoped_graph_views": [],
+   "snapshot_evidence": [],
+   "staged_m1": [
+    {
+     "claim": "belt is a fashion accessory.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "fashion accessory",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "453ca8cdb18584fe",
+      "source_id": "453ca8cdb18584fe",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_24d43b64fd74",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "belt"
+    },
+    {
+     "claim": "root is a Wikimedia disambiguation page.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "Wikimedia disambiguation page",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "22c9a96ae2ba07cd",
+      "source_id": "22c9a96ae2ba07cd",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_6dbd68a7bac7",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "root"
+    },
+    {
+     "claim": "spring is a feature type.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "feature type",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "9e61bd02e6376f5b",
+      "source_id": "9e61bd02e6376f5b",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_ae230343eaef",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "spring"
+    },
+    {
+     "claim": "bearing is a connector.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "connector",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "f5d8221115c6bdb0",
+      "source_id": "f5d8221115c6bdb0",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_b2b246572163",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "bearing"
+    },
+    {
+     "claim": "spring is a fountain.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "fountain",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c67132e634e0285f",
+      "source_id": "c67132e634e0285f",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_b743fc92763c",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "spring"
+    },
+    {
+     "claim": "root is a data serialization format.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "data serialization format",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "902cfc21eabe1f7c",
+      "source_id": "902cfc21eabe1f7c",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_d46d023a27c3",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "root"
+    },
+    {
+     "claim": "fuse is a sacrificial part.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "sacrificial part",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c2df7bd78c711e9f",
+      "source_id": "c2df7bd78c711e9f",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_eb7414e7e8c3",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "fuse"
+    },
+    {
+     "claim": "fuse is a disposable product.",
+     "confidence": 0.0,
+     "cue_present": true,
+     "invalidated": false,
+     "label": "disposable product",
+     "negated": false,
+     "prior_decision": "ENDORSE",
+     "provenance": {
+      "edge_kind": "curated",
+      "source": "c9068e6ee4b7dbe2",
+      "source_id": "c9068e6ee4b7dbe2",
+      "source_type": "channel"
+     },
+     "record_id": "m1:wfa_f087bc351fef",
+     "relation": "is_a",
+     "source_status": "credible",
+     "subject": "fuse"
+    }
+   ],
+   "staged_m2": [],
+   "stored_graph_view_count": 18969,
+   "stored_type_label_views": [
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "piston",
+     "type_label": "structured-whole"
+    },
+    {
+     "confidence": 0.0007595544387440999,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "feature type"
+    },
+    {
+     "confidence": 0.0009331695996267252,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "sacrificial part"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "fuse",
+     "type_label": "disposable product"
+    },
+    {
+     "confidence": 1.0,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "spring",
+     "type_label": "fountain"
+    },
+    {
+     "confidence": 0.4953574841524642,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "bearing",
+     "type_label": "connector"
+    },
+    {
+     "confidence": 0.49536690106919934,
+     "edge_kind": "curated",
+     "relation_type": "is_a",
+     "source": "belt",
+     "type_label": "fashion accessory"
+    }
+   ],
+   "subject": "zzq_unrelated_wumpus",
+   "tag": "m123"
+  }
+ ]
+}

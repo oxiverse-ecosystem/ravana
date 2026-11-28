@@ -1,0 +1,68 @@
+{
+ "tra_k_0025": [
+  {
+   "credibility": 0.7,
+   "evidence_kind": "item_description",
+   "label": "fluid environmental material",
+   "role": "<projected away>",
+   "sense": "primary",
+   "separated_confidence": 0.14,
+   "slot_confidence": 0.85,
+   "source_id": "c2149323368838a7"
+  },
+  {
+   "credibility": 0.35,
+   "evidence_kind": "item_description",
+   "label": "quartz",
+   "role": "<projected away>",
+   "sense": "alternate",
+   "separated_confidence": 0.07,
+   "slot_confidence": 0.675,
+   "source_id": "23c6e24db8e6fdf5"
+  }
+ ],
+ "tra_k_0180": [
+  {
+   "credibility": 0.7,
+   "evidence_kind": "item_description",
+   "label": "fluid environmental material",
+   "role": "<projected away>",
+   "sense": "primary",
+   "separated_confidence": 0.14,
+   "slot_confidence": 0.85,
+   "source_id": "c2149323368838a7"
+  },
+  {
+   "credibility": 0.35,
+   "evidence_kind": "item_description",
+   "label": "quartz",
+   "role": "<projected away>",
+   "sense": "alternate",
+   "separated_confidence": 0.07,
+   "slot_confidence": 0.675,
+   "source_id": "23c6e24db8e6fdf5"
+  }
+ ],
+ "tra_k_0193": [
+  {
+   "credibility": 0.7,
+   "evidence_kind": "item_description",
+   "label": "feature type",
+   "role": "<projected away>",
+   "sense": "primary",
+   "separated_confidence": 0.14,
+   "slot_confidence": 0.85,
+   "source_id": "9e61bd02e6376f5b"
+  },
+  {
+   "credibility": 0.2625,
+   "evidence_kind": "type_description",
+   "label": "fountain",
+   "role": "<projected away>",
+   "sense": "alternate",
+   "separated_confidence": 0.0525,
+   "slot_confidence": 0.6312,
+   "source_id": "c67132e634e0285f"
+  }
+ ]
+}
