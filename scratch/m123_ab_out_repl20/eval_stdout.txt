@@ -1,0 +1,28 @@
+VERDICT_REPL20 NO-GO first_fired= L1_instrument_valid
+  L1_instrument_valid                      False
+  L2_ast_anti_leak_clean                   True
+  L3_flag_only_in_arbitration              True
+  L4_off_equals_off2                       True
+  L5_sham_matched_and_flat                 True
+  L6_mechanism_fired                       True
+  L7_far_reach_and_gain                    True
+  L8_near_growth_held_no_regression        True
+  L9_cold_null_and_pins                    True
+  R1_scale_20_per_pool_taught              True
+  R2_no_k0_graded_rows                     True
+  R3_fresh_isolated_stores                 True
+  R4_controls_pins_antifake                False
+  R5_sham_flat_all_endpoints               True
+  R6_off_equals_off2_all_endpoints         True
+  R7_mechanism_endpoints_replicated        True
+  R8_scope_replication_only                True
+  ENDPOINT OFF          primary far=0.15 near=0.55 delayed=0.0 retention=None growth=0 baseline=0.0 n_far=20
+  ENDPOINT OFF          sealed  far=0.25 near=0.7 delayed=0.0 retention=None growth=0 baseline=0.0 n_far=20
+  ENDPOINT OFF2         primary far=0.15 near=0.55 delayed=0.0 retention=None growth=0 baseline=0.0 n_far=20
+  ENDPOINT OFF2         sealed  far=0.25 near=0.7 delayed=0.0 retention=None growth=0 baseline=0.0 n_far=20
+  ENDPOINT M123         primary far=0.15 near=0.6 delayed=0.5 retention=1.0 growth=0.5 baseline=0.0 n_far=20
+  ENDPOINT M123         sealed  far=0.25 near=0.7 delayed=0.5 retention=1.0 growth=0.5 baseline=0.0 n_far=20
+  ENDPOINT ARBITRATION  primary far=1.0 near=1.0 delayed=1.0 retention=1.0 growth=1.0 baseline=0.0 n_far=20
+  ENDPOINT ARBITRATION  sealed  far=0.95 near=0.95 delayed=1.0 retention=1.0 growth=1.0 baseline=0.0 n_far=20
+  ENDPOINT SHAM         primary far=0.15 near=0.55 delayed=0.0 retention=None growth=0 baseline=0.0 n_far=20
+  ENDPOINT SHAM         sealed  far=0.25 near=0.7 delayed=0.0 retention=None growth=0 baseline=0.0 n_far=20
