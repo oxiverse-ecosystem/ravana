@@ -1,6 +1,6 @@
 {
   "experiment": "wfa_graded_credibility_bootfree_probe",
-  "base_commit": "29be954a422d415c254accbab0f9514e313ef095",
+  "base_commit": "ea7499a14c0ea208ae5f64749978c8e21364a47b",
   "manifest_sha256": "119b9d91fe43a06087d001b1fb02a554edd4d08d665b99041528d93533818164",
   "n_per_pool_per_kind": 20,
   "full_bank_verdict": false,
