@@ -1,0 +1,179 @@
+STATUS_START 29 Nov 2026 21:32:41
+PROGRESS 2026-11-29 21:32:41 bytes=131 inputs=0
+0 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 21:37:41 bytes=358479 inputs=124 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 21:42:42 bytes=591702 inputs=208 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 21:47:42 bytes=781527 inputs=281 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 21:52:43 bytes=939892 inputs=342 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 21:57:43 bytes=1061415 inputs=388 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 22:02:44 bytes=1204041 inputs=439 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 22:07:44 bytes=1340830 inputs=489 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 22:12:45 bytes=1420268 inputs=519 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 22:17:45 bytes=1505982 inputs=549 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 22:22:46 bytes=1591682 inputs=579 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 22:27:47 bytes=1689260 inputs=616 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 22:32:47 bytes=1775186 inputs=646 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 22:37:47 bytes=1869737 inputs=690 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 22:42:48 bytes=1954792 inputs=720 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 22:47:48 bytes=2050106 inputs=754 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 22:52:49 bytes=2132757 inputs=793 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 22:57:49 bytes=2228373 inputs=832 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 23:02:50 bytes=2308142 inputs=862 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 23:07:50 bytes=2424219 inputs=902 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 23:12:51 bytes=2510449 inputs=933 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 23:17:54 bytes=2608366 inputs=973 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 23:22:54 bytes=2697993 inputs=1003 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 23:27:55 bytes=2787163 inputs=1040 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 23:32:55 bytes=2936391 inputs=1102 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 23:37:56 bytes=3003341 inputs=1129 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 23:42:56 bytes=3096589 inputs=1152 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 23:47:57 bytes=3198087 inputs=1189 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 23:52:57 bytes=3291496 inputs=1222 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-29 23:57:58 bytes=3345340 inputs=1234 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 00:02:58 bytes=3391658 inputs=1247 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 00:07:59 bytes=3437005 inputs=1259 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 00:13:00 bytes=3483101 inputs=1271 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 00:18:00 bytes=3520109 inputs=1283 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 00:23:00 bytes=3572743 inputs=1295 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 00:28:01 bytes=3619852 inputs=1309 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 00:33:02 bytes=3674496 inputs=1322 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 00:38:02 bytes=3713504 inputs=1335 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 00:43:03 bytes=3766874 inputs=1347 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 00:48:04 bytes=3813529 inputs=1359 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 00:53:04 bytes=3866595 inputs=1371 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 00:58:05 bytes=3920139 inputs=1383 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 01:03:05 bytes=3967090 inputs=1396 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 01:08:06 bytes=4014728 inputs=1410 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 01:13:06 bytes=4068227 inputs=1422 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 01:18:07 bytes=4123683 inputs=1436 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 01:23:08 bytes=4151228 inputs=1443 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 01:28:08 bytes=4196352 inputs=1455 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 01:33:09 bytes=4260796 inputs=1473 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 01:38:09 bytes=4305412 inputs=1485 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 01:43:10 bytes=4324622 inputs=1491 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 01:48:11 bytes=4404515 inputs=1509 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 01:53:12 bytes=4431218 inputs=1515 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 01:58:12 bytes=4469419 inputs=1527 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 02:03:13 bytes=4515029 inputs=1539 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 02:08:14 bytes=4571318 inputs=1554 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 02:13:14 bytes=4625848 inputs=1567 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 02:18:15 bytes=4665021 inputs=1580 pd_header=0
+0 is_header=0
+0
+PROGRESS 2026-11-30 02:23:15 bytes=6319071 inputs=2993 pd_header=1 is_header=1
+RUN_DONE 30 Nov 2026 02:28:15 exit=1
+SUMMARY_SAVED 30 Nov 2026 02:28:15

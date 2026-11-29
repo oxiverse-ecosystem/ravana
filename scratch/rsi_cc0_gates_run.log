@@ -1,0 +1,20 @@
+==============================================================================
+RAVANA-LEARN-5 / RSI-CC0 -- SEPARATE NEW BENCHMARK (shipped RSI untouched)
+==============================================================================
+  items=145 primary=69 sealed=76 manifest_sha256=04f9bc4a53efb774ac68bbcf4cb426aa1e709ec5c5f042ed106882885f642997
+  snapshot_sha256=4e9f0c92550d80b3e1e837b187d0e44c973f069ffc50d2d059714a23a5194cfb flag=RAVANA_RSI_CC0(enabled=False)
+
+--- pre-registered gates G-R1..G-R8 (boot-free) ---
+  [ok] G-R1 :: bank realism: gold is a real CC0 fact with statement URI+licence; every candidate is in the channel target vocabulary; no authored pool
+  [ok] G-R2 :: answer-key independence: AST proof on mechanism; world_model scoring-only
+  [ok] G-R3 :: hash split: sha256('RSI-CC0'|relation|subject); >=40 families/pool; manifest pins newline-normalised snapshot digest + statement URLs
+  [ok] G-R4 :: instrument controls C1-C8 pass on fake/oracle arm; fake fails anti-fake + backend-live; live arm supplies endpoints only
+  [ok] G-R5 :: provenance contrast: FULL near/far>0 both pools; SHAM/OFF/NEG=0 picks
+  [ok] G-R6 :: source monitoring: H1 credibility inversion >=0.80 on near items
+  [ok] G-R7 :: honest limit: H2 same-relation ambiguity reported; G6 FLAG if near/far=1.00
+  [ok] G-R8 :: gates unchanged: TH/decide/instrument_controls/grade/run_sweep/summarize/statistics/front_gates byte-identical
+
+  FULL/SHAM/OFF picks: near 145/0/0 far 145/0/0 foil(FULL)=0 negative(FULL)=0
+  H1=1.0 H2={'n': 31, 'correct': 0, 'rate': 0.0}
+
+GATES: PASS | wrote C:\Users\Likhith\Documents\projects\ravana_rsi_cc0\scratch\rsi_cc0_harness_results.json
