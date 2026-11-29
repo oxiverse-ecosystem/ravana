@@ -1,0 +1,614 @@
+{
+ "schema": "trak-arbitration-repl20-verdict-v1",
+ "verdict": "REPLICATION_PASS_MECHANISM_ONLY",
+ "replication_only": true,
+ "full_bank_claim": false,
+ "capability_claim": false,
+ "n_per_pool": 20,
+ "graded_families": 40,
+ "bank_families": 400,
+ "first_falsifier_fired": null,
+ "l1_l9": [
+  {
+   "name": "L1_instrument_valid",
+   "ok": true,
+   "detail": "all five arms OK/scored/controls OK"
+  },
+  {
+   "name": "L2_ast_anti_leak_clean",
+   "ok": true,
+   "detail": "{'bad_arms': [], 'selftest_ok': True}"
+  },
+  {
+   "name": "L3_flag_only_in_arbitration",
+   "ok": true,
+   "detail": "{'OFF': None, 'OFF2': None, 'M123': None, 'ARBITRATION': '1', 'SHAM': None}"
+  },
+  {
+   "name": "L4_off_equals_off2",
+   "ok": true,
+   "detail": "identical on all endpoints"
+  },
+  {
+   "name": "L5_sham_matched_and_flat",
+   "ok": true,
+   "detail": "{'decision_mismatch': {}, 'sham_emitted_picks': 0, 'sham_far': {'primary': 0.15, 'sealed': 0.25}, 'off_far': {'primary': 0.15, 'sealed': 0.25}}"
+  },
+  {
+   "name": "L6_mechanism_fired",
+   "ok": true,
+   "detail": "{'arbitration_decisions': {'self_loop_decisions': 2342, 'slot_decisions': 1240, 'slot_writes': 1210, 'arbitration_calls': 1102, 'supersedes': 0, 'separations': 1102, 'identity_slots': 48}, 'm123_far': {'primary': 0.15, 'sealed': 0.3}}"
+  },
+  {
+   "name": "L7_far_reach_and_gain",
+   "ok": true,
+   "detail": "{'arbitration_far': {'primary': 1.0, 'sealed': 0.95}, 'gain_over_m123': {'primary': 0.85, 'sealed': 0.65}}"
+  },
+  {
+   "name": "L8_near_growth_held_no_regression",
+   "ok": true,
+   "detail": "{'retention': {'primary.near': {'arbitration': 1.0, 'm123': 0.6, 'delta': 0.4}, 'primary.growth': {'arbitration': 1.0, 'm123': 0.5, 'delta': 0.5}, 'primary.delayed_retention': {'arbitration': 1.0, 'm123': 1.0, 'delta': 0.0}, 'sealed.near': {'arbitration': 0.95, 'm123': 0.7, 'delta': 0.25}, 'sealed.growth': {'arbitration': 1.0, 'm123': 0.5, 'delta': 0.5}, 'sealed.delayed_retention': {'arbitration': 1.0, 'm123': 1.0, 'delta': 0.0}}, 'rejects': {'primary.foil': {'arbitration': 0.0, 'm123': 0.0}, 'primary.negative': {'arbitration': 0.0, 'm123': 0.0}, 'sealed.foil': {'arbitration': 0.0, 'm123': 0.0}, 'sealed.negative': {'arbitration': 0.0, 'm123': 0.0}}}"
+  },
+  {
+   "name": "L9_cold_null_and_pins",
+   "ok": true,
+   "detail": "{'arb_baseline': {'primary': 0.0, 'sealed': 0.0}, 'pins_ok': True}"
+  }
+ ],
+ "l1_l9_details": {
+  "L1_instrument_valid": "all five arms OK/scored/controls OK",
+  "L2_ast_anti_leak_clean": {
+   "bad_arms": [],
+   "selftest_ok": true
+  },
+  "L3_flag_only_in_arbitration": {
+   "OFF": null,
+   "OFF2": null,
+   "M123": null,
+   "ARBITRATION": "1",
+   "SHAM": null
+  },
+  "L4_off_equals_off2": "identical on all endpoints",
+  "L5_sham_matched_and_flat": {
+   "decision_mismatch": {},
+   "sham_emitted_picks": 0,
+   "sham_far": {
+    "primary": 0.15,
+    "sealed": 0.25
+   },
+   "off_far": {
+    "primary": 0.15,
+    "sealed": 0.25
+   }
+  },
+  "L6_mechanism_fired": {
+   "arbitration_decisions": {
+    "self_loop_decisions": 2342,
+    "slot_decisions": 1240,
+    "slot_writes": 1210,
+    "arbitration_calls": 1102,
+    "supersedes": 0,
+    "separations": 1102,
+    "identity_slots": 48
+   },
+   "m123_far": {
+    "primary": 0.15,
+    "sealed": 0.3
+   }
+  },
+  "L7_far_reach_and_gain": {
+   "arbitration_far": {
+    "primary": 1.0,
+    "sealed": 0.95
+   },
+   "gain_over_m123": {
+    "primary": 0.85,
+    "sealed": 0.65
+   }
+  },
+  "L8_near_growth_held_no_regression": {
+   "retention": {
+    "primary.near": {
+     "arbitration": 1.0,
+     "m123": 0.6,
+     "delta": 0.4
+    },
+    "primary.growth": {
+     "arbitration": 1.0,
+     "m123": 0.5,
+     "delta": 0.5
+    },
+    "primary.delayed_retention": {
+     "arbitration": 1.0,
+     "m123": 1.0,
+     "delta": 0.0
+    },
+    "sealed.near": {
+     "arbitration": 0.95,
+     "m123": 0.7,
+     "delta": 0.25
+    },
+    "sealed.growth": {
+     "arbitration": 1.0,
+     "m123": 0.5,
+     "delta": 0.5
+    },
+    "sealed.delayed_retention": {
+     "arbitration": 1.0,
+     "m123": 1.0,
+     "delta": 0.0
+    }
+   },
+   "rejects": {
+    "primary.foil": {
+     "arbitration": 0.0,
+     "m123": 0.0
+    },
+    "primary.negative": {
+     "arbitration": 0.0,
+     "m123": 0.0
+    },
+    "sealed.foil": {
+     "arbitration": 0.0,
+     "m123": 0.0
+    },
+    "sealed.negative": {
+     "arbitration": 0.0,
+     "m123": 0.0
+    }
+   }
+  },
+  "L9_cold_null_and_pins": {
+   "arb_baseline": {
+    "primary": 0.0,
+    "sealed": 0.0
+   },
+   "pins_ok": true
+  }
+ },
+ "replication_checks": [
+  {
+   "name": "R1_scale_20_per_pool_taught",
+   "ok": true,
+   "detail": "{'per_arm': {'OFF': {'max_per_pool': 20, 'item_count': 40, 'bank_count': 400, 'focus_mode': 'taught_only_k_ge_1', 'n_primary': 20}, 'OFF2': {'max_per_pool': 20, 'item_count': 40, 'bank_count': 400, 'focus_mode': 'taught_only_k_ge_1', 'n_primary': 20}, 'M123': {'max_per_pool': 20, 'item_count': 40, 'bank_count': 400, 'focus_mode': 'taught_only_k_ge_1', 'n_primary': 20}, 'ARBITRATION': {'max_per_pool': 20, 'item_count': 40, 'bank_count': 400, 'focus_mode': 'taught_only_k_ge_1', 'n_primary': 20}, 'SHAM': {'max_per_pool': 20, 'item_count': 40, 'bank_count': 400, 'focus_mode': 'taught_only_k_ge_1', 'n_primary': 20}}, 'selector_ok': True, 'k_distribution': {'8': 2, '1': 38}}"
+  },
+  {
+   "name": "R2_no_k0_graded_rows",
+   "ok": true,
+   "detail": "{'OFF.primary': {'far_n': 20, 'k0_far': None, 'k0_minus_baseline': None, 'baseline': 0.0}, 'OFF.sealed': {'far_n': 20, 'k0_far': None, 'k0_minus_baseline': None, 'baseline': 0.0}, 'OFF2.primary': {'far_n': 20, 'k0_far': None, 'k0_minus_baseline': None, 'baseline': 0.0}, 'OFF2.sealed': {'far_n': 20, 'k0_far': None, 'k0_minus_baseline': None, 'baseline': 0.0}, 'M123.primary': {'far_n': 20, 'k0_far': None, 'k0_minus_baseline': None, 'baseline': 0.0}, 'M123.sealed': {'far_n': 20, 'k0_far': None, 'k0_minus_baseline': None, 'baseline': 0.0}, 'ARBITRATION.primary': {'far_n': 20, 'k0_far': None, 'k0_minus_baseline': None, 'baseline': 0.0}, 'ARBITRATION.sealed': {'far_n': 20, 'k0_far': None, 'k0_minus_baseline': None, 'baseline': 0.0}, 'SHAM.primary': {'far_n': 20, 'k0_far': None, 'k0_minus_baseline': None, 'baseline': 0.0}, 'SHAM.sealed': {'far_n': 20, 'k0_far': None, 'k0_minus_baseline': None, 'baseline': 0.0}}"
+  },
+  {
+   "name": "R3_fresh_isolated_stores",
+   "ok": true,
+   "detail": "{'arm_dirs': {'OFF': 'C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix\\\\trak_off1', 'OFF2': 'C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix\\\\trak_off2', 'M123': 'C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix3\\\\trak_m123', 'ARBITRATION': 'C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix\\\\trak_arb', 'SHAM': 'C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix\\\\trak_sham'}, 'shared_seed_base': {'OFF': 'C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix', 'OFF2': 'C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix', 'M123': 'C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix3', 'ARBITRATION': 'C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix', 'SHAM': 'C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix'}, 'distinct_arm_dirs': 5, 'missing_item_stores': [], 'start_hashes_identical': True, 'store_prefix_identical': True}"
+  },
+  {
+   "name": "R4_controls_pins_antifake",
+   "ok": true,
+   "detail": "{'bad_arms': {}, 'pins': 13, 'pins_ok': True, 'selftest_ok': True}"
+  },
+  {
+   "name": "R5_sham_flat_all_endpoints",
+   "ok": true,
+   "detail": "{'decision_mismatch': {}, 'sham_picks': 0, 'deltas': {'primary.near': {'sham': 0.55, 'off': 0.55, 'delta': 0.0}, 'primary.far': {'sham': 0.15, 'off': 0.15, 'delta': 0.0}, 'primary.delayed': {'sham': 0.0, 'off': 0.0, 'delta': 0.0}, 'primary.immediate': {'sham': 0.0, 'off': 0.0, 'delta': 0.0}, 'primary.delayed_retention': {'sham': 0.0, 'off': 0.0, 'delta': 0.0}, 'primary.growth': {'sham': 0.0, 'off': 0.0, 'delta': 0.0}, 'primary.transfer': {'sham': 0.0, 'off': 0.0, 'delta': 0.0}, 'primary.baseline': {'sham': 0.0, 'off': 0.0, 'delta': 0.0}, 'sealed.near': {'sham': 0.7, 'off': 0.7, 'delta': 0.0}, 'sealed.far': {'sham': 0.25, 'off': 0.25, 'delta': 0.0}, 'sealed.delayed': {'sham': 0.0, 'off': 0.0, 'delta': 0.0}, 'sealed.immediate': {'sham': 0.0, 'off': 0.0, 'delta': 0.0}, 'sealed.delayed_retention': {'sham': 0.0, 'off': 0.0, 'delta': 0.0}, 'sealed.growth': {'sham': 0.0, 'off': 0.0, 'delta': 0.0}, 'sealed.transfer': {'sham': 0.5, 'off': 0.5, 'delta': 0.0}, 'sealed.baseline': {'sham': 0.0, 'off': 0.0, 'delta': 0.0}}}"
+  },
+  {
+   "name": "R6_off_equals_off2_all_endpoints",
+   "ok": true,
+   "detail": "identical"
+  },
+  {
+   "name": "R7_mechanism_endpoints_replicated",
+   "ok": true,
+   "detail": "{'primary.far': 1.0, 'primary.near': 1.0, 'primary.delayed_retention': 1.0, 'primary.growth': 1.0, 'sealed.far': 0.95, 'sealed.near': 0.95, 'sealed.delayed_retention': 1.0, 'sealed.growth': 1.0}"
+  },
+  {
+   "name": "R8_scope_replication_only",
+   "ok": true,
+   "detail": "{'full_bank_claim': False, 'capability_claim': False, 'n_per_pool': 20, 'graded_families': 40, 'bank_families': 400, 'runner_sha256_lf': '7684cf5fa6302f0f74e3bc7647f2fad2a5e90dac3279456716395c3cad0d8ad2', 'runner_edited': False}"
+  }
+ ],
+ "replication_details": {
+  "R1_scale_20_per_pool_taught": {
+   "per_arm": {
+    "OFF": {
+     "max_per_pool": 20,
+     "item_count": 40,
+     "bank_count": 400,
+     "focus_mode": "taught_only_k_ge_1",
+     "n_primary": 20
+    },
+    "OFF2": {
+     "max_per_pool": 20,
+     "item_count": 40,
+     "bank_count": 400,
+     "focus_mode": "taught_only_k_ge_1",
+     "n_primary": 20
+    },
+    "M123": {
+     "max_per_pool": 20,
+     "item_count": 40,
+     "bank_count": 400,
+     "focus_mode": "taught_only_k_ge_1",
+     "n_primary": 20
+    },
+    "ARBITRATION": {
+     "max_per_pool": 20,
+     "item_count": 40,
+     "bank_count": 400,
+     "focus_mode": "taught_only_k_ge_1",
+     "n_primary": 20
+    },
+    "SHAM": {
+     "max_per_pool": 20,
+     "item_count": 40,
+     "bank_count": 400,
+     "focus_mode": "taught_only_k_ge_1",
+     "n_primary": 20
+    }
+   },
+   "selector_ok": true,
+   "k_distribution": {
+    "8": 2,
+    "1": 38
+   }
+  },
+  "R2_no_k0_graded_rows": {
+   "OFF.primary": {
+    "far_n": 20,
+    "k0_far": null,
+    "k0_minus_baseline": null,
+    "baseline": 0.0
+   },
+   "OFF.sealed": {
+    "far_n": 20,
+    "k0_far": null,
+    "k0_minus_baseline": null,
+    "baseline": 0.0
+   },
+   "OFF2.primary": {
+    "far_n": 20,
+    "k0_far": null,
+    "k0_minus_baseline": null,
+    "baseline": 0.0
+   },
+   "OFF2.sealed": {
+    "far_n": 20,
+    "k0_far": null,
+    "k0_minus_baseline": null,
+    "baseline": 0.0
+   },
+   "M123.primary": {
+    "far_n": 20,
+    "k0_far": null,
+    "k0_minus_baseline": null,
+    "baseline": 0.0
+   },
+   "M123.sealed": {
+    "far_n": 20,
+    "k0_far": null,
+    "k0_minus_baseline": null,
+    "baseline": 0.0
+   },
+   "ARBITRATION.primary": {
+    "far_n": 20,
+    "k0_far": null,
+    "k0_minus_baseline": null,
+    "baseline": 0.0
+   },
+   "ARBITRATION.sealed": {
+    "far_n": 20,
+    "k0_far": null,
+    "k0_minus_baseline": null,
+    "baseline": 0.0
+   },
+   "SHAM.primary": {
+    "far_n": 20,
+    "k0_far": null,
+    "k0_minus_baseline": null,
+    "baseline": 0.0
+   },
+   "SHAM.sealed": {
+    "far_n": 20,
+    "k0_far": null,
+    "k0_minus_baseline": null,
+    "baseline": 0.0
+   }
+  },
+  "R3_fresh_isolated_stores": {
+   "arm_dirs": {
+    "OFF": "C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix\\trak_off1",
+    "OFF2": "C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix\\trak_off2",
+    "M123": "C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix3\\trak_m123",
+    "ARBITRATION": "C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix\\trak_arb",
+    "SHAM": "C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix\\trak_sham"
+   },
+   "shared_seed_base": {
+    "OFF": "C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix",
+    "OFF2": "C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix",
+    "M123": "C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix3",
+    "ARBITRATION": "C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix",
+    "SHAM": "C:/Users/Likhith/Documents/projects/ravana_trak_f5_fix/scratch/m123_ab_data_f5fix"
+   },
+   "distinct_arm_dirs": 5,
+   "missing_item_stores": [],
+   "start_hashes_identical": true,
+   "store_prefix_identical": true
+  },
+  "R4_controls_pins_antifake": {
+   "bad_arms": {},
+   "pins": 13,
+   "pins_ok": true,
+   "selftest_ok": true
+  },
+  "R5_sham_flat_all_endpoints": {
+   "decision_mismatch": {},
+   "sham_picks": 0,
+   "deltas": {
+    "primary.near": {
+     "sham": 0.55,
+     "off": 0.55,
+     "delta": 0.0
+    },
+    "primary.far": {
+     "sham": 0.15,
+     "off": 0.15,
+     "delta": 0.0
+    },
+    "primary.delayed": {
+     "sham": 0.0,
+     "off": 0.0,
+     "delta": 0.0
+    },
+    "primary.immediate": {
+     "sham": 0.0,
+     "off": 0.0,
+     "delta": 0.0
+    },
+    "primary.delayed_retention": {
+     "sham": 0.0,
+     "off": 0.0,
+     "delta": 0.0
+    },
+    "primary.growth": {
+     "sham": 0.0,
+     "off": 0.0,
+     "delta": 0.0
+    },
+    "primary.transfer": {
+     "sham": 0.0,
+     "off": 0.0,
+     "delta": 0.0
+    },
+    "primary.baseline": {
+     "sham": 0.0,
+     "off": 0.0,
+     "delta": 0.0
+    },
+    "sealed.near": {
+     "sham": 0.7,
+     "off": 0.7,
+     "delta": 0.0
+    },
+    "sealed.far": {
+     "sham": 0.25,
+     "off": 0.25,
+     "delta": 0.0
+    },
+    "sealed.delayed": {
+     "sham": 0.0,
+     "off": 0.0,
+     "delta": 0.0
+    },
+    "sealed.immediate": {
+     "sham": 0.0,
+     "off": 0.0,
+     "delta": 0.0
+    },
+    "sealed.delayed_retention": {
+     "sham": 0.0,
+     "off": 0.0,
+     "delta": 0.0
+    },
+    "sealed.growth": {
+     "sham": 0.0,
+     "off": 0.0,
+     "delta": 0.0
+    },
+    "sealed.transfer": {
+     "sham": 0.5,
+     "off": 0.5,
+     "delta": 0.0
+    },
+    "sealed.baseline": {
+     "sham": 0.0,
+     "off": 0.0,
+     "delta": 0.0
+    }
+   }
+  },
+  "R6_off_equals_off2_all_endpoints": "identical",
+  "R7_mechanism_endpoints_replicated": {
+   "primary.far": 1.0,
+   "primary.near": 1.0,
+   "primary.delayed_retention": 1.0,
+   "primary.growth": 1.0,
+   "sealed.far": 0.95,
+   "sealed.near": 0.95,
+   "sealed.delayed_retention": 1.0,
+   "sealed.growth": 1.0
+  },
+  "R8_scope_replication_only": {
+   "full_bank_claim": false,
+   "capability_claim": false,
+   "n_per_pool": 20,
+   "graded_families": 40,
+   "bank_families": 400,
+   "runner_sha256_lf": "7684cf5fa6302f0f74e3bc7647f2fad2a5e90dac3279456716395c3cad0d8ad2",
+   "runner_edited": false
+  }
+ },
+ "endpoints": {
+  "OFF": {
+   "primary": {
+    "near": 0.55,
+    "far": 0.15,
+    "foil": 0.0,
+    "negative": 0.0,
+    "delayed": 0.0,
+    "immediate": 0.0,
+    "delayed_retention": null,
+    "growth": 0,
+    "baseline": 0.0,
+    "transfer": 0.0,
+    "foil_reject": 0.0,
+    "negative_reject": 0.0,
+    "chance": 0.25
+   },
+   "sealed": {
+    "near": 0.7,
+    "far": 0.25,
+    "foil": 0.0,
+    "negative": 0.0,
+    "delayed": 0.0,
+    "immediate": 0.0,
+    "delayed_retention": null,
+    "growth": 0,
+    "baseline": 0.0,
+    "transfer": 0.5,
+    "foil_reject": 0.0,
+    "negative_reject": 0.0,
+    "chance": 0.3
+   }
+  },
+  "OFF2": {
+   "primary": {
+    "near": 0.55,
+    "far": 0.15,
+    "foil": 0.0,
+    "negative": 0.0,
+    "delayed": 0.0,
+    "immediate": 0.0,
+    "delayed_retention": null,
+    "growth": 0,
+    "baseline": 0.0,
+    "transfer": 0.0,
+    "foil_reject": 0.0,
+    "negative_reject": 0.0,
+    "chance": 0.25
+   },
+   "sealed": {
+    "near": 0.7,
+    "far": 0.25,
+    "foil": 0.0,
+    "negative": 0.0,
+    "delayed": 0.0,
+    "immediate": 0.0,
+    "delayed_retention": null,
+    "growth": 0,
+    "baseline": 0.0,
+    "transfer": 0.5,
+    "foil_reject": 0.0,
+    "negative_reject": 0.0,
+    "chance": 0.3
+   }
+  },
+  "M123": {
+   "primary": {
+    "near": 0.6,
+    "far": 0.15,
+    "foil": 0.0,
+    "negative": 0.0,
+    "delayed": 0.5,
+    "immediate": 0.5,
+    "delayed_retention": 1.0,
+    "growth": 0.5,
+    "baseline": 0.0,
+    "transfer": 0.5,
+    "foil_reject": 0.0,
+    "negative_reject": 0.0,
+    "chance": 0.25
+   },
+   "sealed": {
+    "near": 0.7,
+    "far": 0.3,
+    "foil": 0.0,
+    "negative": 0.0,
+    "delayed": 0.5,
+    "immediate": 0.5,
+    "delayed_retention": 1.0,
+    "growth": 0.5,
+    "baseline": 0.0,
+    "transfer": 0.5,
+    "foil_reject": 0.0,
+    "negative_reject": 0.0,
+    "chance": 0.325
+   }
+  },
+  "ARBITRATION": {
+   "primary": {
+    "near": 1.0,
+    "far": 1.0,
+    "foil": 0.0,
+    "negative": 0.0,
+    "delayed": 1.0,
+    "immediate": 1.0,
+    "delayed_retention": 1.0,
+    "growth": 1.0,
+    "baseline": 0.0,
+    "transfer": 1.0,
+    "foil_reject": 0.0,
+    "negative_reject": 0.0,
+    "chance": 1.0
+   },
+   "sealed": {
+    "near": 0.95,
+    "far": 0.95,
+    "foil": 0.0,
+    "negative": 0.0,
+    "delayed": 1.0,
+    "immediate": 1.0,
+    "delayed_retention": 1.0,
+    "growth": 1.0,
+    "baseline": 0.0,
+    "transfer": 1.0,
+    "foil_reject": 0.0,
+    "negative_reject": 0.0,
+    "chance": 0.95
+   }
+  },
+  "SHAM": {
+   "primary": {
+    "near": 0.55,
+    "far": 0.15,
+    "foil": 0.0,
+    "negative": 0.0,
+    "delayed": 0.0,
+    "immediate": 0.0,
+    "delayed_retention": null,
+    "growth": 0,
+    "baseline": 0.0,
+    "transfer": 0.0,
+    "foil_reject": 0.0,
+    "negative_reject": 0.0,
+    "chance": 0.25
+   },
+   "sealed": {
+    "near": 0.7,
+    "far": 0.25,
+    "foil": 0.0,
+    "negative": 0.0,
+    "delayed": 0.0,
+    "immediate": 0.0,
+    "delayed_retention": null,
+    "growth": 0,
+    "baseline": 0.0,
+    "transfer": 0.5,
+    "foil_reject": 0.0,
+    "negative_reject": 0.0,
+    "chance": 0.3
+   }
+  }
+ },
+ "note": "Focused taught n=20/pool (40 families) replication on isolated stores. Not a full-bank verdict, not a capability claim, no production default-path change. Sealed pool is the bank's own split, not an independent cohort."
+}
