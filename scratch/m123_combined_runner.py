@@ -6,6 +6,18 @@ CLI (exact contract from M123_COMBINED_PREREG.md section 7)::
   python scratch/m123_combined_runner.py --stage {trak,rsi,tra} \\
       --arm {OFF,OFF2,M1,M1+M2,M1+M2+M3,SHAM} --tag <tag> \\
       --base <isolated data root> --out <report.json> [--max-per-pool N]
+      [--taught-focus] [--resume] [--full-bank] [--glove-memo {0,1}]
+      [--re-cache N]
+
+--resume flushes one checkpoint per item beside --out and skips completed
+items on later invocations; the aggregate is rebuilt from those DETAIL rows.
+--full-bank scores every item in the bank; without it the shipped round-robin
+selector silently keeps only 2 items/pool (4 total), even with no --max-per-pool.
+--glove-memo 1 (default) enables the repo's existing, vector-identical
+RAVANA_GLOVE_BOOT_MEMO for runner-owned engine boots only. --re-cache N
+(default 8192) enlarges CPython's private regex caches for this process.
+None of these flags changes a gate, threshold, item, prompt, gold key or
+scorer.
 
 With --taught-focus (TRA-K only) the focused subset is the k=8 item plus one
 taught k>=1 item per pool; k=0 stays a cold-baseline control endpoint. This
@@ -88,9 +100,15 @@ def sha256_file(path):
     return hashlib.sha256(raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")).hexdigest()
 
 
-def seed_data_dir(dst):
-    """Fresh copy of the canonical store into an isolated data_dir."""
-    shutil.rmtree(dst, ignore_errors=True)
+def seed_data_dir(dst, wipe=True):
+    """Fresh copy of the canonical store into an isolated data_dir.
+
+    ``wipe=False`` is used only for the arm ROOT on a resumed run: wiping it
+    would delete every completed item's saved store needed by the post-sweep
+    reject probe. Per-item stores are always freshly copied (``wipe=True``).
+    """
+    if wipe:
+        shutil.rmtree(dst, ignore_errors=True)
     os.makedirs(dst, exist_ok=True)
     src_dir = os.path.join(PARENT, "weights")
     out = {}
@@ -658,8 +676,139 @@ def endpoint_slice(summary, keys):
     return out
 
 
+
+# ── resumable checkpoint mode (runner-only; harness/gates/scoring untouched) ──
+CHECKPOINT_SCHEMA = "trak-runner-resume-v1"
+
+
+def _checkpoint_dir(out_path):
+    return os.path.join(os.path.dirname(os.path.abspath(out_path)),
+                        os.path.basename(out_path) + ".checkpoints")
+
+
+def _checkpoint_path(cp_dir, item_id):
+    return os.path.join(cp_dir, str(item_id) + ".json")
+
+
+def expected_rows_per_item():
+    """Structural row count of one unmodified mtk.run_sweep(item) call."""
+    # validated boot-free against FakeBackend: 1 baseline + 30 query
+    # + 5 immediate + subject_independence + permuted_probe + 2 delayed = 40
+    return 1 + len(mtk.CONDITIONS) * (len(mtk.ARMS) + 1) + 4
+
+
+def _state_snapshot(backend, counters):
+    return {
+        "counters": {k: (dict(v) if hasattr(v, "items") else v)
+                     for k, v in counters.items()},
+        "backend": {
+            "engines_booted": int(getattr(backend, "engines_booted", 0)),
+            "reloaded": int(getattr(backend, "reloaded", 0)),
+            "api_calls": dict(getattr(backend, "api_calls", {})),
+            "engine_response_unparsed": int(getattr(backend, "engine_response_unparsed", 0)),
+            "engine_observation_missing": int(getattr(backend, "engine_observation_missing", 0)),
+            "synthetic_fallback_used": int(getattr(backend, "synthetic_fallback_used", 0)),
+            "m123_installed": int(getattr(backend, "m123_installed", 0)),
+            "all_provenance_views": [dict(v) for v in getattr(
+                backend, "_all_provenance_views", [])],
+        },
+    }
+
+
+def _restore_state(backend, counters, snap):
+    counters.clear()
+    counters.update(snap["counters"])
+    b = snap["backend"]
+    backend.engines_booted = b["engines_booted"]
+    backend.reloaded = b["reloaded"]
+    backend.api_calls.clear()
+    backend.api_calls.update(b["api_calls"])
+    backend.engine_response_unparsed = b["engine_response_unparsed"]
+    backend.engine_observation_missing = b["engine_observation_missing"]
+    backend.synthetic_fallback_used = b["synthetic_fallback_used"]
+    backend.m123_installed = b["m123_installed"]
+    backend._all_provenance_views = [dict(v) for v in b["all_provenance_views"]]
+
+
+def load_checkpoints(cp_dir, items):
+    """Rebuild rows + cumulative counter state from per-item DETAIL rows."""
+    rows, done, state, state_seq, prior_s = [], set(), None, -1, 0.0
+    if not os.path.isdir(cp_dir):
+        return rows, state, done, prior_s
+    valid = {it["item_id"]: i for i, it in enumerate(items)}
+    for name in sorted(os.listdir(cp_dir)):
+        if not name.endswith(".json"):
+            continue
+        with open(os.path.join(cp_dir, name), "r", encoding="utf-8") as fh:
+            rec = json.load(fh)
+        iid = rec.get("item_id")
+        if (rec.get("schema") != CHECKPOINT_SCHEMA or iid not in valid
+                or rec.get("seq") != valid[iid]):
+            raise RuntimeError("incompatible checkpoint: %s" % name)
+        if iid in done:
+            raise RuntimeError("duplicate checkpoint: %s" % iid)
+        if len(rec.get("rows", [])) != expected_rows_per_item():
+            raise RuntimeError("incomplete checkpoint: %s" % iid)
+        done.add(iid)
+        rows.append((valid[iid], rec["rows"]))
+        prior_s += float(rec.get("item_seconds", 0.0))
+        if int(rec.get("seq", -1)) > state_seq:
+            state_seq, state = int(rec["seq"]), rec["state"]
+    rows.sort(key=lambda pair: pair[0])
+    return [r for _, group in rows for r in group], state, done, prior_s
+
+
+def run_sweep_checkpointed(items, backend, cp_dir, counters, done_ids):
+    """Unmodified mtk.run_sweep semantics, one atomic flush per item."""
+    os.makedirs(cp_dir, exist_ok=True)
+    rows, new_ids = [], []
+    for seq, item in enumerate(items):
+        iid = item["item_id"]
+        if iid in done_ids:
+            print("ITEM_SKIP", iid, flush=True)
+            continue
+        t0 = time.time()
+        item_rows = mtk.run_sweep([item], backend=backend)
+        if len(item_rows) != expected_rows_per_item():
+            raise RuntimeError("unexpected row count for %s: %d" % (iid, len(item_rows)))
+        rec = {"schema": CHECKPOINT_SCHEMA, "item_id": iid, "seq": seq,
+               "rows": item_rows, "state": _state_snapshot(backend, counters),
+               "item_seconds": round(time.time() - t0, 3)}
+        tmp = _checkpoint_path(cp_dir, iid) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(rec, fh, default=str)
+        os.replace(tmp, _checkpoint_path(cp_dir, iid))
+        rows.extend(item_rows)
+        new_ids.append(iid)
+        print("ITEM_DONE", iid, len(item_rows), rec["item_seconds"], flush=True)
+    return rows, new_ids
+
+
+
+def install_re_cache(size):
+    """Enlarge CPython's private regex caches for this runner process only.
+
+    The live engine compiles dynamic patterns with distinct long prompts;
+    the stock 512-entry cache thrashes (measured 671k re._compile calls in
+    one 424-turn item). Compiled Pattern objects are immutable, so cache size
+    cannot change a match result -- it only avoids recompiling. Never edits a
+    production pattern and never touches a gate/threshold/item/scorer.
+    """
+    size = int(size or 0)
+    if size <= 0 or not hasattr(re, "_MAXCACHE"):
+        return {"enabled": False, "size": 0}
+    re._MAXCACHE = size
+    if hasattr(re, "_MAXCACHE2"):
+        re._MAXCACHE2 = size
+    re.purge()
+    return {"enabled": True, "size": size,
+            "MAXCACHE": re._MAXCACHE,
+            "MAXCACHE2": getattr(re, "_MAXCACHE2", None)}
+
+
 def run_stage(args, preflight):
     stage, arm, tag = args.stage, args.arm, args.tag
+    re_cache = install_re_cache(getattr(args, "re_cache", 0))
     os.environ["RAVANA_OFFLINE"] = "1"
     for flag in pf.CLEAR_FLAGS:
         os.environ.pop(flag, None)
@@ -669,18 +818,33 @@ def run_stage(args, preflight):
             os.environ.pop(key, None)
     for key, value in pf.ARM_FLAGS[arm].items():
         os.environ[key] = value
+    # Runner-owned boots only: reuse the repo's immutable GloVe boot payload.
+    # Default on; --glove-memo 0 reproduces the original per-boot load path.
+    if getattr(args, "glove_memo", "1") == "1":
+        os.environ["RAVANA_GLOVE_BOOT_MEMO"] = "1"
+    else:
+        os.environ.pop("RAVANA_GLOVE_BOOT_MEMO", None)
 
     arm_dir = os.path.join(args.base, "%s_%s" % (stage, tag))
     os.makedirs(args.base, exist_ok=True)
-    start_hashes = seed_data_dir(arm_dir)
+    start_hashes = seed_data_dir(arm_dir, wipe=not args.resume)
 
     if stage == "trak":
         mod = mtk
         all_items, channel = pf.load_bank()
-        items = select_items(stage, mod, all_items, args.max_per_pool or 2,
-                             args.taught_focus)
-        for it in items:
-            seed_data_dir(os.path.join(arm_dir, it["item_id"]))
+        cap = len(all_items) if args.full_bank else (args.max_per_pool or 2)
+        items = select_items(stage, mod, all_items, cap, args.taught_focus)
+        cp_dir = _checkpoint_dir(args.out) if args.resume else None
+        if args.resume:
+            cp_rows, cp_state, done_ids, prior_s = load_checkpoints(cp_dir, items)
+            print("CHECKPOINT_RESUME", len(done_ids), "of", len(items),
+                  "items already scored", flush=True)
+            for it in items:
+                if it["item_id"] not in done_ids:
+                    seed_data_dir(os.path.join(arm_dir, it["item_id"]))
+        else:
+            for it in items:
+                seed_data_dir(os.path.join(arm_dir, it["item_id"]))
     elif stage == "rsi":
         import measure_learn5_rsi as mod
         all_items = mod.build_items()
@@ -694,12 +858,22 @@ def run_stage(args, preflight):
 
     counters = collections.Counter()
     backend = make_backend(stage, arm, arm_dir, counters)
+    if args.resume and cp_state is not None:
+        _restore_state(backend, counters, cp_state)
     started = time.time()
     flag_ctx = (mod.tra_slots_flag() if stage == "tra"
                 else mtk.trak_slots_flag() if stage == "trak"
                 else contextlib.nullcontext())
     with flag_ctx:
-        rows = mod.run_sweep(items, backend=backend)
+        if args.resume:
+            new_rows, _new_ids = run_sweep_checkpointed(
+                items, backend, cp_dir, counters, done_ids)
+            rows = cp_rows + new_rows
+            order = {it["item_id"]: i for i, it in enumerate(items)}
+            rows.sort(key=lambda r: order.get(r.get("id"), len(items)))
+        else:
+            rows = mod.run_sweep(items, backend=backend)
+            prior_s, cp_dir = 0.0, None
         summary = mod.summarize(items, rows)
         if stage == "trak":
             audit = pf.delayed_option_audit(all_items)
@@ -777,7 +951,7 @@ def run_stage(args, preflight):
     checks = [c if isinstance(c, dict) else
               {"id": str(c[0]), "name": str(c[0]), "ok": bool(c[1])}
               for c in checks]
-    elapsed = round(time.time() - started, 1)
+    elapsed = round(prior_s + time.time() - started, 1)
 
     end_hashes = seed_data_dir_hash_only(arm_dir, start_hashes)
     counters = dict(counters)
@@ -869,6 +1043,11 @@ def run_stage(args, preflight):
             "env_flags": {k: os.environ.get(k) for k in pf.ARM_FLAGS[arm]},
             "base": args.base, "arm_dir": arm_dir,
             "max_per_pool": args.max_per_pool,
+            "full_bank": bool(args.full_bank),
+            "resume": bool(args.resume),
+            "checkpoint_dir": cp_dir,
+            "glove_memo": getattr(args, "glove_memo", "1"),
+            "re_cache": re_cache,
             "focus_mode": ("taught_only_k_ge_1" if args.taught_focus
                            else "legacy_round_robin"),
             "items": [it.get("item_id") for it in items],
@@ -1051,9 +1230,27 @@ def main(argv=None):
     ap.add_argument("--max-per-pool", type=int, default=0)
     ap.add_argument("--taught-focus", action="store_true",
                     help="TRA-K only: graded focus = k=8 + one taught k>=1 item/pool")
+    ap.add_argument("--resume", action="store_true",
+                    help="TRA-K only: checkpoint each scored item beside --out and "
+                         "skip completed items on later invocations")
+    ap.add_argument("--full-bank", action="store_true",
+                    help="TRA-K only: score every item in the bank instead of the "
+                         "silent 2-per-pool default")
+    ap.add_argument("--glove-memo", choices=("0", "1"), default="1",
+                    help="runner-owned engine boots: reuse immutable GloVe payload "
+                         "(default 1; 0 reproduces the original boot path)")
+    ap.add_argument("--re-cache", type=int, default=8192,
+                    help="runner-process regex cache size (default 8192; "
+                         "0 reproduces the stock 512-entry cache)")
     args = ap.parse_args(argv)
     if args.taught_focus and args.stage != "trak":
         ap.error("--taught-focus is only valid with --stage trak")
+    if args.resume and args.stage != "trak":
+        ap.error("--resume is only valid with --stage trak")
+    if args.full_bank and args.stage != "trak":
+        ap.error("--full-bank is only valid with --stage trak")
+    if args.full_bank and args.max_per_pool:
+        ap.error("--full-bank and --max-per-pool are mutually exclusive")
     if args.self_test:
         return run_self_test(os.environ.get("TRAK_SELFTEST_OUT") or
                              os.path.join(pf.HERE, "trak_arbitration_live_selftest.json"))
