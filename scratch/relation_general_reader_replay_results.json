@@ -1,0 +1,113 @@
+{
+  "anchor_live_run": {
+    "far": 0.0,
+    "near": 0.0,
+    "records_admitted": 0,
+    "records_rejected": 192,
+    "source": "scratch/rsi_cc0_live_out3/rsi_m123.json",
+    "staged_m2": 192
+  },
+  "bank_items": 145,
+  "bank_validation_errors": 0,
+  "deployable": false,
+  "frozen_snapshot_sha256": "4e9f0c92550d80b3e1e837b187d0e44c973f069ffc50d2d059714a23a5194cfb",
+  "graded_planes": {
+    "far_picks": 145,
+    "far_records": 293,
+    "foil_picks": 0,
+    "foil_records": 145,
+    "near_picks": 145,
+    "near_records": 546,
+    "negative_picks": 0,
+    "negative_records": 546
+  },
+  "m3_is_a_only": {
+    "picks": 0,
+    "records_admitted": 0,
+    "records_rejected": 368,
+    "reject_rate": 1.0,
+    "samples": [
+      {
+        "label": "ion",
+        "pick": null,
+        "reason": "no_admitted_subject_evidence",
+        "relation": "PART_OF",
+        "subject": "plasma"
+      },
+      {
+        "label": "Lister's tubercle",
+        "pick": null,
+        "reason": "no_admitted_subject_evidence",
+        "relation": "PART_OF",
+        "subject": "radius"
+      },
+      {
+        "label": "Radial styloid process",
+        "pick": null,
+        "reason": "no_admitted_subject_evidence",
+        "relation": "PART_OF",
+        "subject": "radius"
+      }
+    ]
+  },
+  "matched_read_sham": true,
+  "negation_veto_on_real_record": true,
+  "notes": "admission boundary is deployable-shape; picks use rank-derived confidence as an oracle-shaped stand-in and are NON-DEPLOYABLE; the live A/B is the endpoint for picks",
+  "records_replayed": 368,
+  "relation_general": {
+    "admit_rate": 1.0,
+    "picks": 368,
+    "records_admitted": 368,
+    "records_rejected": 0,
+    "samples": [
+      {
+        "label": "ion",
+        "pick": "ion",
+        "reason": "admitted_relation_target_winner",
+        "relation": "PART_OF",
+        "subject": "plasma"
+      },
+      {
+        "label": "Lister's tubercle",
+        "pick": "Lister's tubercle",
+        "reason": "admitted_relation_target_winner",
+        "relation": "PART_OF",
+        "subject": "radius"
+      },
+      {
+        "label": "Radial styloid process",
+        "pick": "Radial styloid process",
+        "reason": "admitted_relation_target_winner",
+        "relation": "PART_OF",
+        "subject": "radius"
+      }
+    ]
+  },
+  "relation_mix": {
+    "CAUSE": 19,
+    "OPPOSITE": 20,
+    "PART_OF": 301,
+    "PRECEDES": 28
+  },
+  "replay": "PASS",
+  "schema": "relation_general_replay_v1",
+  "sham_counts": {
+    "read": {
+      "m1_scanned": 0,
+      "m2_scanned": 20,
+      "production_calls": 1,
+      "records_scanned": 20,
+      "scorer_calls": 1,
+      "trust_calls": 20
+    },
+    "sham": {
+      "m1_scanned": 0,
+      "m2_scanned": 20,
+      "production_calls": 1,
+      "records_scanned": 20,
+      "scorer_calls": 1,
+      "trust_calls": 20
+    }
+  },
+  "untrusted_real_record_refused": true
+}
