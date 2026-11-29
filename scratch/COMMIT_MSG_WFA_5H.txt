@@ -1,0 +1,24 @@
+experiment(wfa): GloVe-present full-bank HRR-cache run completes, WFA still FAIL
+
+Rerun the frozen 272-item WFA with prior-act trace + GloVe boot memo +
+HRR bind cache under timeout 18000 (5 h), on the isolated GloVe-present
+store copy. Only the timeout and artifact names differ from the earlier
+3600 s runs; no gate, threshold, item, prompt, scoring rule or production
+default changed.
+
+Result: full-bank endpoint obtained at elapsed_s=17426.3 (4 h 50 m),
+WFA_FULL_EXIT=1, summary written, both phase headers present, 2993
+engine input lines. Previously both 3600 s arms timed out (124) with no
+endpoint. WFA still FAILs: pass=false, 10 unchanged PD gates fail
+(R=0, exclusion_margin=0, withdrawal=0, pd_unparseable_rate=1.0 on both
+pools), 39/49 rules true, all 7 instrument controls true, no network
+attempts, no graph saves. Internal-source arm passes at full bank
+(n=65/67, all rules true, primary 1.00/1.00/1.00, sealed 0.9254/1.00/1.00).
+
+Matched OFF arm not run: another ~4 h 50 m is not affordable in this
+window; the earlier capped A/B already measured ON/OFF progress ratio
+1.046. No cached-gain claim is made. Honest caveat: the DB dialogue_turns
+table is written during process_turn (graph tables and pkl are unchanged).
+
+Commit carries runner, progress markers, full log, summary, probe rows,
+read-only report script and the finding doc.
