@@ -79,6 +79,16 @@ class DualCodeSpace:
         self._lut_hrr: Dict[str, np.ndarray] = {}
         # Role vectors for binding (subject/verb/object/...)
         self._roles: Dict[str, np.ndarray] = {}
+        # RAVANA_HRR_BIND_CACHE — default OFF. Only the literal "1" enables it.
+        # Caches each unique (role, word) FFT binding once and returns a fresh
+        # copy per caller; identical values, no shared mutable state. Entries
+        # validate by array identity, so replacing a role/atom invalidates them.
+        self._bind_cache_enabled = os.environ.get("RAVANA_HRR_BIND_CACHE", "0") == "1"
+        self._bind_cache: Dict[Tuple[str, str], Tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+
+    def clear_bind_cache(self) -> None:
+        """Drop cached bindings (invalidation hook for tests / atom replacement)."""
+        self._bind_cache.clear()
 
     # ── 64D intent space (untouched glove) ──
     def atom64(self, word: str) -> Optional[np.ndarray]:
@@ -143,7 +153,26 @@ class DualCodeSpace:
 
     # ── binding primitives ──
     def bind_role(self, role: str, filler_word: str) -> np.ndarray:
-        return hrr_bind(self.role(role), self.atom_hrr(filler_word))
+        """Bind a filler atom to a role vector (circular convolution).
+
+        Default path is byte-identical to the original implementation. With
+        RAVANA_HRR_BIND_CACHE=1 the binding for each (role, word) is FFT-bound
+        ONCE and copied per caller: downstream Hebbian/decode code can mutate
+        its array without corrupting the cached template. Cache entries carry
+        the exact role/atom array objects used to compute them; replacing
+        either array (e.g. a test or a re-seeded atom) invalidates the entry.
+        """
+        r = self.role(role)
+        a = self.atom_hrr(filler_word)
+        if not self._bind_cache_enabled:
+            return hrr_bind(r, a)
+        key = (role, str(filler_word).lower())
+        hit = self._bind_cache.get(key)
+        if hit is not None and hit[0] is r and hit[1] is a:
+            return hit[2].copy()
+        bound = hrr_bind(r, a)
+        self._bind_cache[key] = (r, a, bound)
+        return bound.copy()
 
     def bind_vectors(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
         return hrr_bind(a, b)
