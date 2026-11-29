@@ -1,0 +1,15 @@
+experiment(tra-k): clean 20/pool replication PASS after comparator F5 fix
+
+Five arms, fresh isolated stores, --max-per-pool 20 --taught-focus,
+PYTHONHASHSEED=0, sequential, 9000s cap. L1-L9 and R1-R8 all OK plus
+F5-FIX, ARB-UNCHANGED, SHAM-FLAT and ARB-HOLD.
+
+M123 boot-free reject probe: 0/120 (was 3/120 at f70c372); ARBITRATION and
+SHAM also 0/120. ARBITRATION endpoints byte-identical to the frozen run
+(far 1.0/0.95, near 1.0/0.95, delayed/retention/growth 1.0, foil/negative 0)
+with SHAM flat and OFF == OFF2. Mechanism endpoints: M123 far 0.15/0.30,
+near 0.60/0.70, delayed 0.5/0.5, retention 1.0/1.0, growth 0.5/0.5.
+
+No gate, threshold, item, prompt, scoring, gold key, falsifier, or
+arbitration logic changed; no row regraded. Replication only, no capability
+or full-bank claim.
