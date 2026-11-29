@@ -31,13 +31,13 @@ saturated real endpoint must pass a mutation control before it is called valid.
 - Harness corrections landed after live diagnosis: source-native type-label
   options, subject-specific type evidence with deterministic conflicts, and
   LF-normalized provenance hashing for CI determinism.
-- Focused live run (`TRAK_MAX_PER_POOL=20`, 40 families): instrument controls,
-  subject/channel independence, backend liveness, mutation control all OK;
-  saturation gate PASS. Valid measurement.
-- Primary transfer `0.625`, near `0.450`, far `0.300`, retention `0.000`;
-  sealed transfer `0.500`, near `0.500`, far `0.350`, retention `0.000`.
-  `interpretation=genuine_fail`, `OVERALL: FAIL`.
-- Full 400-family run is conditional on a clean focused result and was not
+- Original focused live run: valid `genuine_fail` (transfer `0.625`, retention `0.000`).
+- Replay, stage-2 write-time re-encode, and read-surface A/Bs were negative.
+- Combined M1+M2+M3 gave near/retention only (far `0.000`). Source arbitration fixed far under controls.
+- Clean 20/pool replication after comparator F5 fix: primary/sealed far `1.000/0.950`, near `1.000/0.950`,
+  delayed `1.000/1.000`, retention `1.000/1.000`, growth `1.000/1.000`; SHAM flat, OFF==OFF2, F5 `0/120`.
+- Verdict: **MECHANISM REPLICATION PASS**, not a full-bank or capability claim.
+- Full 400-family run remains pending before any capability PASS; no gate/threshold changed.
   performed. See `docs/investigations/TRA_K_FOCUSED_LIVE.md`.
 
 ## Other fronts
