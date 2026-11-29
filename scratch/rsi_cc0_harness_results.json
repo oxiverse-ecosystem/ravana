@@ -1,0 +1,164 @@
+{
+  "n_items": 145,
+  "pools": {
+    "sealed": 76,
+    "primary": 69
+  },
+  "validation_errors": [],
+  "manifest_sha256": "04f9bc4a53efb774ac68bbcf4cb426aa1e709ec5c5f042ed106882885f642997",
+  "snapshot_sha256": "4e9f0c92550d80b3e1e837b187d0e44c973f069ffc50d2d059714a23a5194cfb",
+  "contrast": {
+    "near": {
+      "FULL_picks": 145,
+      "FULL_correct": 145,
+      "SHAM_picks": 0,
+      "SHAM_correct": 0,
+      "OFF_picks": 0,
+      "OFF_correct": 0,
+      "n": 145
+    },
+    "far": {
+      "FULL_picks": 145,
+      "FULL_correct": 145,
+      "SHAM_picks": 0,
+      "SHAM_correct": 0,
+      "OFF_picks": 0,
+      "OFF_correct": 0,
+      "n": 145
+    },
+    "foil": {
+      "FULL_picks": 0,
+      "FULL_correct": 145,
+      "SHAM_picks": 0,
+      "SHAM_correct": 145,
+      "OFF_picks": 0,
+      "OFF_correct": 145,
+      "n": 145
+    },
+    "negative": {
+      "FULL_picks": 0,
+      "FULL_correct": 145,
+      "SHAM_picks": 0,
+      "SHAM_correct": 145,
+      "OFF_picks": 0,
+      "OFF_correct": 145,
+      "n": 145
+    },
+    "H1": {
+      "n": 79,
+      "correct": 79
+    },
+    "H2": {
+      "n": 31,
+      "correct": 0
+    }
+  },
+  "byte_identity": {
+    "TH": "82c2fa7dd85211551f054ab92ebc9f9d74f26dae05ad9fe19588e5fff9205f39",
+    "grade": "f007a52d6cd7c10afd68c2a87601652de22334b78d87b259dbbf3f07a5edeba1",
+    "run_sweep": "9efda275f8797d85852a3958d7af34107b0393d46672c963f142a4b19a058f8f",
+    "summarize": "9994c82e6f666e27da81ee629a5ebbd8872ead471bb50d99b432fe5cfa2b2d02",
+    "instrument_controls": "4ed1d8fcc7fcf4e4a4e830b96ed944ab43b033ba6ec27641407b3a53eb21e8ac",
+    "decide": "a83cc36eda1dabba9bdb8330e6dd7e5b0823130866feda7bc085a5a9f6171fb0",
+    "statistics": "b5b7c17f23f29066fe39af575762580f0905c5d3ec217911cfe0b95f2bc2a2fa",
+    "scripts/measure_learn5_rsi.py": "c46daf09df71e916fa2adf3c9cf74605cad543518ec6f359ed3ce0278c3c0950",
+    "scripts/front_gates.py": "e3e371301e65d49dbc2df7550388066744ec50548b6184d0b3ae86cefb3e3e1d",
+    "front_gates_module_file": "C:\\Users\\Likhith\\Documents\\projects\\ravana_rsi_cc0\\scripts\\front_gates.py"
+  },
+  "fake_checks_ok": true,
+  "fake_decide_ok": true,
+  "H1_rate": 1.0,
+  "H2_reported": {
+    "n": 31,
+    "correct": 0,
+    "rate": 0.0
+  },
+  "gates": [
+    {
+      "id": "G-R1",
+      "spec": "bank realism: gold is a real CC0 fact with statement URI+licence; every candidate is in the channel target vocabulary; no authored pool",
+      "ok": true
+    },
+    {
+      "id": "G-R2",
+      "spec": "answer-key independence: AST proof on mechanism; world_model scoring-only",
+      "ok": true
+    },
+    {
+      "id": "G-R3",
+      "spec": "hash split: sha256('RSI-CC0'|relation|subject); >=40 families/pool; manifest pins newline-normalised snapshot digest + statement URLs",
+      "ok": true
+    },
+    {
+      "id": "G-R4",
+      "spec": "instrument controls C1-C8 pass on fake/oracle arm; fake fails anti-fake + backend-live; live arm supplies endpoints only",
+      "ok": true
+    },
+    {
+      "id": "G-R5",
+      "spec": "provenance contrast: FULL near/far>0 both pools; SHAM/OFF/NEG=0 picks",
+      "ok": true
+    },
+    {
+      "id": "G-R6",
+      "spec": "source monitoring: H1 credibility inversion >=0.80 on near items",
+      "ok": true
+    },
+    {
+      "id": "G-R7",
+      "spec": "honest limit: H2 same-relation ambiguity reported; G6 FLAG if near/far=1.00",
+      "ok": true
+    },
+    {
+      "id": "G-R8",
+      "spec": "gates unchanged: TH/decide/instrument_controls/grade/run_sweep/summarize/statistics/front_gates byte-identical",
+      "ok": true
+    }
+  ],
+  "all_gates_ok": true,
+  "fake_control": {
+    "instrument_controls": [
+      {
+        "name": "C1 positive structural near(k=8)>=0.90",
+        "ok": true
+      },
+      {
+        "name": "C2 foil: structural rejects>=0.90 and naive<=0.10",
+        "ok": true
+      },
+      {
+        "name": "C3 permutation: naive gap>=0.15 and structural gap<=0.10",
+        "ok": true
+      },
+      {
+        "name": "C4 chance<=0.35 and far-chance>=0.20",
+        "ok": true
+      },
+      {
+        "name": "C5 negative: structural reject>=0.85, counterexample<=0.20",
+        "ok": true
+      },
+      {
+        "name": "C6 monotonic learning curve (max adjacent drop<=0.05)",
+        "ok": true
+      },
+      {
+        "name": "C7 graded difficulty near>=far>=foil (max drop<=0.15)",
+        "ok": true
+      },
+      {
+        "name": "C8 relation coverage>=0.95 + grader fixed vectors",
+        "ok": true
+      }
+    ],
+    "instrument_controls_ok": true,
+    "decide_pass": true,
+    "rows": 13920,
+    "anti_fake_gate_ok": false,
+    "backend_live_gate_ok": false,
+    "saturation": {
+      "status": "FLAG",
+      "detail": "2 front(s) non-informative: rsi_near=100, rsi_negative_reject=100"
+    }
+  }
+}

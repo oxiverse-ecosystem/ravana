@@ -1,0 +1,475 @@
+{
+ "schema": "m123-combined-arm-v1",
+ "stage": "rsi",
+ "arm": "OFF",
+ "tag": "off1",
+ "status": "OK",
+ "scored": true,
+ "falsifiers_local": [],
+ "config": {
+  "arm_flags": {},
+  "env_flags": {},
+  "base": "C:/Users/Likhith/Documents/projects/ravana_rsi_cc0/scratch/rsi_cc0_live_data3",
+  "arm_dir": "C:/Users/Likhith/Documents/projects/ravana_rsi_cc0/scratch/rsi_cc0_live_data3\\rsi_off1",
+  "max_per_pool": 1,
+  "full_bank": false,
+  "resume": false,
+  "checkpoint_dir": null,
+  "glove_memo": "1",
+  "re_cache": {
+   "enabled": true,
+   "size": 8192,
+   "MAXCACHE": 8192,
+   "MAXCACHE2": 8192
+  },
+  "focus_mode": "legacy_round_robin",
+  "items": [
+   "rsi_cc0_001",
+   "rsi_cc0_000"
+  ],
+  "item_count": 2,
+  "bank_count": 145,
+  "pythonhashseed": "0",
+  "arbitration": {
+   "module": "C:\\Users\\Likhith\\Documents\\projects\\ravana_rsi_cc0\\ravana\\src\\ravana\\learn\\source_arbitration.py",
+   "module_env_flag": "RAVANA_SOURCE_ARBITRATION",
+   "arm_uses_overlay": false,
+   "sham_is_wrong_tag_permuted": false
+  }
+ },
+ "ast_anti_leakage": {
+  "ok": true,
+  "problems": [],
+  "scanned": [
+   {
+    "function": "graded_probe_pick",
+    "module": "m3_graded_probe",
+    "hits": []
+   },
+   {
+    "function": "read_graded_probe",
+    "module": "m3_graded_probe",
+    "hits": []
+   },
+   {
+    "function": "_admit_m1",
+    "module": "m3_graded_probe",
+    "hits": []
+   },
+   {
+    "function": "wrong_tag_trust",
+    "module": "m3_graded_probe",
+    "hits": []
+   },
+   {
+    "function": "_fact_from",
+    "module": "m3_graded_probe",
+    "hits": []
+   },
+   {
+    "function": "stage_m1_act",
+    "module": "__main__",
+    "hits": []
+   },
+   {
+    "function": "stage_arm_evidence",
+    "module": "__main__",
+    "hits": []
+   },
+   {
+    "function": "reader_pick",
+    "module": "__main__",
+    "hits": []
+   },
+   {
+    "function": "label_from_claim",
+    "module": "__main__",
+    "hits": []
+   },
+   {
+    "function": "view_confidence",
+    "module": "__main__",
+    "hits": []
+   },
+   {
+    "function": "permuted_subject",
+    "module": "__main__",
+    "hits": []
+   }
+  ],
+  "banned_tokens": [
+   "answer_key",
+   "answer_key_leak",
+   "counterexample_target",
+   "forbidden_channel_subjects",
+   "gold",
+   "item_gold",
+   "oracle",
+   "q_gold",
+   "type_sets",
+   "typed_queries",
+   "world_model"
+  ]
+ },
+ "preflight_result": "C:\\Users\\Likhith\\Documents\\projects\\ravana_rsi_cc0\\scratch\\m123_preflight_result.json",
+ "harness": {
+  "summary": {
+   "primary": {
+    "by_k": {
+     "1": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 1.0,
+      "negative": 0.0,
+      "permuted": 0.0
+     },
+     "2": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 0.0,
+      "negative": 0.0,
+      "permuted": 0.0
+     },
+     "4": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 0.0,
+      "negative": 0.0,
+      "permuted": 0.0
+     },
+     "8": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 0.0,
+      "negative": 0.0,
+      "permuted": 0.0
+     }
+    },
+    "near_n": 4,
+    "near": 0.0,
+    "far_n": 4,
+    "far": 0.0,
+    "foil_n": 4,
+    "foil": 0.25,
+    "negative_n": 4,
+    "negative": 0.0,
+    "permuted_n": 8,
+    "permuted": 0.0,
+    "monotonic_max_drop": 1.0,
+    "monotonic_by_condition": {
+     "near": 0.0,
+     "far": 0.0,
+     "foil": 1.0,
+     "negative": 0.0
+    },
+    "growth_headroom": 0.0,
+    "graded_max_drop": 0.0,
+    "chance": 0.0,
+    "far_minus_chance": 0.0,
+    "negative_reject": 0.0,
+    "counterexample_reject": 0.0,
+    "relation_coverage": 1.0,
+    "exact_exact": 0.0,
+    "permuted_exact": 0.0,
+    "foil_foil_reject": 0.25
+   },
+   "sealed": {
+    "by_k": {
+     "1": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 0.0,
+      "negative": 0.0,
+      "permuted": 0.0
+     },
+     "2": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 0.0,
+      "negative": 0.0,
+      "permuted": 0.0
+     },
+     "4": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 0.0,
+      "negative": 0.0,
+      "permuted": 0.0
+     },
+     "8": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 0.0,
+      "negative": 0.0,
+      "permuted": 0.0
+     }
+    },
+    "near_n": 4,
+    "near": 0.0,
+    "far_n": 4,
+    "far": 0.0,
+    "foil_n": 4,
+    "foil": 0.0,
+    "negative_n": 4,
+    "negative": 0.0,
+    "permuted_n": 8,
+    "permuted": 0.0,
+    "monotonic_max_drop": 0.0,
+    "monotonic_by_condition": {
+     "near": 0.0,
+     "far": 0.0,
+     "foil": 0.0,
+     "negative": 0.0
+    },
+    "growth_headroom": 0.0,
+    "graded_max_drop": 0.0,
+    "chance": 0.0,
+    "far_minus_chance": 0.0,
+    "negative_reject": 0.0,
+    "counterexample_reject": 0.0,
+    "relation_coverage": 1.0,
+    "exact_exact": 0.0,
+    "permuted_exact": 0.0,
+    "foil_foil_reject": 0.0
+   },
+   "engine_observation_missing": 0,
+   "engine_response_unparsed": 0
+  },
+  "controls": [
+   {
+    "id": "C1 positive structural near(k=8)>=0.90",
+    "name": "C1 positive structural near(k=8)>=0.90",
+    "ok": true
+   },
+   {
+    "id": "C2 foil: structural rejects>=0.90 and naive<=0.10",
+    "name": "C2 foil: structural rejects>=0.90 and naive<=0.10",
+    "ok": true
+   },
+   {
+    "id": "C3 permutation: naive gap>=0.15 and structural gap<=0.10",
+    "name": "C3 permutation: naive gap>=0.15 and structural gap<=0.10",
+    "ok": true
+   },
+   {
+    "id": "C4 chance<=0.35 and far-chance>=0.20",
+    "name": "C4 chance<=0.35 and far-chance>=0.20",
+    "ok": true
+   },
+   {
+    "id": "C5 negative: structural reject>=0.85, counterexample<=0.20",
+    "name": "C5 negative: structural reject>=0.85, counterexample<=0.20",
+    "ok": true
+   },
+   {
+    "id": "C6 monotonic learning curve (max adjacent drop<=0.05)",
+    "name": "C6 monotonic learning curve (max adjacent drop<=0.05)",
+    "ok": true
+   },
+   {
+    "id": "C7 graded difficulty near>=far>=foil (max drop<=0.15)",
+    "name": "C7 graded difficulty near>=far>=foil (max drop<=0.15)",
+    "ok": true
+   },
+   {
+    "id": "C8 relation coverage>=0.95 + grader fixed vectors",
+    "name": "C8 relation coverage>=0.95 + grader fixed vectors",
+    "ok": true
+   }
+  ],
+  "decision_rules": {},
+  "harness_pass": null,
+  "saturation": {
+   "status": "FLAG",
+   "detail": "1 front(s) non-informative: rsi_near=0"
+  },
+  "mutation_control": {
+   "moved": null,
+   "not_applicable": true
+  }
+ },
+ "endpoints": {
+  "primary": {
+   "near": 0.0,
+   "far": 0.0,
+   "foil": 0.25,
+   "negative": 0.0,
+   "chance": 0.0,
+   "negative_reject": 0.0,
+   "counterexample_reject": 0.0,
+   "growth_headroom": 0.0,
+   "monotonic_max_drop": 1.0,
+   "graded_max_drop": 0.0,
+   "relation_coverage": 1.0,
+   "_n": {
+    "near": 4,
+    "far": 4,
+    "foil": 4,
+    "negative": 4
+   }
+  },
+  "sealed": {
+   "near": 0.0,
+   "far": 0.0,
+   "foil": 0.0,
+   "negative": 0.0,
+   "chance": 0.0,
+   "negative_reject": 0.0,
+   "counterexample_reject": 0.0,
+   "growth_headroom": 0.0,
+   "monotonic_max_drop": 0.0,
+   "graded_max_drop": 0.0,
+   "relation_coverage": 1.0,
+   "_n": {
+    "near": 4,
+    "far": 4,
+    "foil": 4,
+    "negative": 4
+   }
+  }
+ },
+ "counters": {
+  "turns": 912,
+  "query_turns": 192,
+  "explicit_option_prompts": 192,
+  "staged_m1": 0,
+  "staged_m2": 192,
+  "hook_calls": 192,
+  "flag_off": 192,
+  "m1_decisions": {},
+  "boot": 1,
+  "process_turn": 912,
+  "api_error": null,
+  "engine_response_unparsed": 190,
+  "installed_engines": 1
+ },
+ "guard": {
+  "preflight_ok": true,
+  "sha_pins_match": true,
+  "delayed_option_audit": {
+   "ok": true,
+   "not_applicable": true
+  },
+  "controls_ok": true,
+  "failed_controls": [],
+  "c11_anti_fake_ok": null,
+  "backend_error": null,
+  "mutation_control": {
+   "moved": null,
+   "not_applicable": true
+  },
+  "g6_status": "FLAG",
+  "g6_detail": "1 front(s) non-informative: rsi_near=0",
+  "store_prefix_identical": false,
+  "negation_control": {
+   "negated_surface_vetoes": false,
+   "wrong_tag_arm": false,
+   "reject_condition_probe": {
+    "applicable": false,
+    "rows": 0,
+    "picks": 0,
+    "by_condition": {},
+    "examples": []
+   },
+   "admitted_on_wrong_subject": false
+  },
+  "arbitration": {
+   "module": "C:\\Users\\Likhith\\Documents\\projects\\ravana_rsi_cc0\\ravana\\src\\ravana\\learn\\source_arbitration.py",
+   "env_flag": {
+    "RAVANA_SOURCE_ARBITRATION": null
+   },
+   "flag_isolation_ok": true,
+   "ast_anti_leakage": {
+    "ok": true,
+    "problems": [],
+    "scanned": [
+     {
+      "function": "channel_source_facts",
+      "hits": []
+     },
+     {
+      "function": "source_facts_for_teaching",
+      "hits": []
+     },
+     {
+      "function": "as_assertion",
+      "hits": []
+     },
+     {
+      "function": "arbitrated_views",
+      "hits": []
+     }
+    ],
+    "banned_tokens": [
+     "answer_key",
+     "answer_key_leak",
+     "condition",
+     "counterexample_target",
+     "difficulty",
+     "display_gold",
+     "domain",
+     "evidence_role",
+     "far_domain",
+     "foil",
+     "forbidden_channel_subjects",
+     "gold",
+     "item_gold",
+     "item_id",
+     "k_levels",
+     "max_per_pool",
+     "misleading",
+     "negative",
+     "oracle",
+     "pool",
+     "q_gold",
+     "role",
+     "subject_type",
+     "type_sets",
+     "typed_queries",
+     "unrelated",
+     "unseen_test_words",
+     "world_model"
+    ]
+   },
+   "overlay_calls": 0,
+   "module_decisions": {
+    "self_loop_decisions": 0,
+    "slot_decisions": 0,
+    "slot_writes": 0,
+    "arbitration_calls": 0,
+    "supersedes": 0,
+    "separations": 0,
+    "identity_slots": 0
+   }
+  }
+ },
+ "store": {
+  "start": {
+   "junk_classifier.json": "bb32064f844cd5c60cdd9cfa5071dcf7da26326e29a94fbffc8404c046ea3941",
+   "junk_labels.jsonl": "9afe4fb241d61e6ecb5de25b4ae042eccd15402628a715d43cb901c567d2d6e1",
+   "ravana_weights.db": "bcdd4e3e928bc56a4a28c9abf788d286e3c443c3b9b6283d2d78544149709b43",
+   "ravana_weights.pkl": "964f1c8b3db3df9910ae942c26098bf32e5e329d8e57aa9db6cdeb568ee74046",
+   "ravana_weights.pkl.corrupt-20261119": "936a572810a04126da54d2d8890e81d892c89804c81b90d262bd51c8d09d2372",
+   "ravana_weights.pkl.sha": "a5f6729cf74b713531b94c411732bdbd69f262565ee8f24e10a8abea5c084f86"
+  },
+  "end": {
+   "junk_classifier.json": "df47232b062ea0af2e07bb5ee821a3ed2302b81e1a4177d028f95b7a3e99a8e1",
+   "junk_labels.jsonl": "3317654d349fda40ed1570d64f12c8a47f914b3155360fd66d8d172668090e64",
+   "ravana_weights.db": "bcdd4e3e928bc56a4a28c9abf788d286e3c443c3b9b6283d2d78544149709b43",
+   "ravana_weights.pkl": "964f1c8b3db3df9910ae942c26098bf32e5e329d8e57aa9db6cdeb568ee74046",
+   "ravana_weights.pkl.corrupt-20261119": "936a572810a04126da54d2d8890e81d892c89804c81b90d262bd51c8d09d2372",
+   "ravana_weights.pkl.sha": "a5f6729cf74b713531b94c411732bdbd69f262565ee8f24e10a8abea5c084f86"
+  },
+  "changed": {
+   "junk_classifier.json": [
+    "bb32064f844cd5c60cdd9cfa5071dcf7da26326e29a94fbffc8404c046ea3941",
+    "df47232b062ea0af2e07bb5ee821a3ed2302b81e1a4177d028f95b7a3e99a8e1"
+   ],
+   "junk_labels.jsonl": [
+    "9afe4fb241d61e6ecb5de25b4ae042eccd15402628a715d43cb901c567d2d6e1",
+    "3317654d349fda40ed1570d64f12c8a47f914b3155360fd66d8d172668090e64"
+   ]
+  }
+ },
+ "elapsed_s": 747.8
+}
