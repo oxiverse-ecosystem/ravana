@@ -1,0 +1,22 @@
+MANIFEST 119b9d91fe43a06087d001b1fb02a554edd4d08d665b99041528d93533818164 ITEMS 80 DECISION GO
+  OK   C1_baseline_sealed_saturated
+  OK   C2_graded_unsaturated_both_pools
+  OK   C3_three_tiers
+  OK   C4_tier_E_nonconstant
+  OK   C5_anti_tautology
+  OK   C6_provenance_flips
+  OK   C7_inversion
+  OK   C8_flag_off_and_immutable
+  BASELINE                     primary I=1.0 E=0.2 R=0.8 F=1.0 withdraw=0.8
+  BASELINE                     sealed  I=1.0 E=0.0 R=1.0 F=None withdraw=0.75
+  GRADED                       primary I=1.0 E=0.3 R=0.7 F=1.0 withdraw=0.7
+  GRADED                       sealed  I=1.0 E=0.25 R=0.75 F=1.0 withdraw=0.55
+  ORACLE_KIND_NON_DEPLOYABLE   primary I=1.0 E=0.65 R=0.35 F=1.0 withdraw=0.8
+  ORACLE_KIND_NON_DEPLOYABLE   sealed  I=1.0 E=0.45 R=0.55 F=1.0 withdraw=0.75
+  TIER primary low  n=6 E=0.3333 R=0.6667 F=1.0
+  TIER primary mid  n=12 E=0.25 R=0.75 F=1.0
+  TIER primary high n=2 E=0.5 R=0.5 F=1.0
+  TIER sealed  low  n=7 E=0.4286 R=0.5714 F=1.0
+  TIER sealed  mid  n=9 E=0.2222 R=0.7778 F=1.0
+  TIER sealed  high n=4 E=0.0 R=1.0 F=None
+WROTE C:\Users\Likhith\Documents\projects\ravana_wfa_graded_live\scratch\wfa_graded_credibility_results.json
