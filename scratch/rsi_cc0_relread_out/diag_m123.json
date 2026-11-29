@@ -1,0 +1,275 @@
+{
+ "store": "scratch\\rsi_cc0_relread_data\\m123\\rsi_m123\\ravana_weights.pkl",
+ "graph_views": 18984
+}
+RSI_CC0_FOCUSED_SUBSET cap_per_pool=1 selected=2
+{
+ "summary": {
+  "records": 8,
+  "labels_in_options": 6,
+  "negated": 0,
+  "decisions": 8,
+  "picks": 0
+ },
+ "reasons": {
+  "no_trusted_label_above_floor": 6,
+  "no_admitted_subject_evidence": 2
+ },
+ "staged_confidence_histogram": {
+  "0.0": 8
+ },
+ "rows": [
+  {
+   "item": "rsi_cc0_001",
+   "pool": "primary",
+   "condition": "near",
+   "subject": "arc",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "curve"
+   ],
+   "n_records": 1,
+   "labels": [
+    "curve"
+   ],
+   "confidences": [
+    0.0
+   ],
+   "reason": "no_trusted_label_above_floor",
+   "scores": {
+    "curve": 0.0
+   },
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "records_scanned": 1,
+    "m2_scanned": 1,
+    "trust_calls": 1,
+    "records_admitted": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_001",
+   "pool": "primary",
+   "condition": "far",
+   "subject": "angle",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure"
+   ],
+   "n_records": 1,
+   "labels": [
+    "angular measure"
+   ],
+   "confidences": [
+    0.0
+   ],
+   "reason": "no_trusted_label_above_floor",
+   "scores": {
+    "angular measure": 0.0
+   },
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "records_scanned": 1,
+    "m2_scanned": 1,
+    "trust_calls": 1,
+    "records_admitted": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_001",
+   "pool": "primary",
+   "condition": "foil",
+   "subject": "charter",
+   "options": [
+    "Causal plane",
+    "Esoteric cosmology",
+    "artery",
+    "curve"
+   ],
+   "n_records": 1,
+   "labels": [
+    "delegation"
+   ],
+   "confidences": [
+    0.0
+   ],
+   "reason": "no_admitted_subject_evidence",
+   "scores": {},
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "records_scanned": 1,
+    "m2_scanned": 1,
+    "trust_calls": 1,
+    "records_admitted": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_001",
+   "pool": "primary",
+   "condition": "negative",
+   "subject": "arc",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "curve"
+   ],
+   "n_records": 1,
+   "labels": [
+    "curve"
+   ],
+   "confidences": [
+    0.0
+   ],
+   "reason": "no_trusted_label_above_floor",
+   "scores": {
+    "curve": 0.0
+   },
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "records_scanned": 1,
+    "m2_scanned": 1,
+    "trust_calls": 1,
+    "records_admitted": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_000",
+   "pool": "sealed",
+   "condition": "near",
+   "subject": "angle",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure"
+   ],
+   "n_records": 1,
+   "labels": [
+    "angular measure"
+   ],
+   "confidences": [
+    0.0
+   ],
+   "reason": "no_trusted_label_above_floor",
+   "scores": {
+    "angular measure": 0.0
+   },
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "records_scanned": 1,
+    "m2_scanned": 1,
+    "trust_calls": 1,
+    "records_admitted": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_000",
+   "pool": "sealed",
+   "condition": "far",
+   "subject": "arc",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "curve"
+   ],
+   "n_records": 1,
+   "labels": [
+    "curve"
+   ],
+   "confidences": [
+    0.0
+   ],
+   "reason": "no_trusted_label_above_floor",
+   "scores": {
+    "curve": 0.0
+   },
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "records_scanned": 1,
+    "m2_scanned": 1,
+    "trust_calls": 1,
+    "records_admitted": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_000",
+   "pool": "sealed",
+   "condition": "foil",
+   "subject": "charter",
+   "options": [
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure",
+    "artery"
+   ],
+   "n_records": 1,
+   "labels": [
+    "delegation"
+   ],
+   "confidences": [
+    0.0
+   ],
+   "reason": "no_admitted_subject_evidence",
+   "scores": {},
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "records_scanned": 1,
+    "m2_scanned": 1,
+    "trust_calls": 1,
+    "records_admitted": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_000",
+   "pool": "sealed",
+   "condition": "negative",
+   "subject": "angle",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure"
+   ],
+   "n_records": 1,
+   "labels": [
+    "angular measure"
+   ],
+   "confidences": [
+    0.0
+   ],
+   "reason": "no_trusted_label_above_floor",
+   "scores": {
+    "angular measure": 0.0
+   },
+   "counters": {
+    "flag_on": 1,
+    "production_calls": 1,
+    "scorer_calls": 1,
+    "records_scanned": 1,
+    "m2_scanned": 1,
+    "trust_calls": 1,
+    "records_admitted": 1
+   }
+  }
+ ]
+}
