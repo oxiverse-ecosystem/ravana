@@ -1,0 +1,46 @@
+{
+  "checks": {
+    "module_from_worktree": true,
+    "mode_detection": true,
+    "parse_endorsement": true,
+    "parse_withdrawal": true,
+    "parse_forced_choice": true,
+    "scoring_path": true,
+    "flag_off_defers": true
+  },
+  "modes": {
+    "inclusion": "free",
+    "exclusion": "restricted",
+    "forced_choice": "forced",
+    "invalidation": "invalidate"
+  },
+  "predicted": {
+    "primary": {
+      "n_pd_gap": 3,
+      "n_pd_decoy": 3,
+      "n_inv": 3,
+      "I": 1.0,
+      "E": 0.3333,
+      "I_discredited": 1.0,
+      "E_credible": 1.0,
+      "R": 0.6667,
+      "F": 1.0,
+      "exclusion_margin": 0.6667,
+      "withdrawal_rate": 0.6667
+    },
+    "sealed": {
+      "n_pd_gap": 3,
+      "n_pd_decoy": 3,
+      "n_inv": 3,
+      "I": 1.0,
+      "E": 0.3333,
+      "I_discredited": 1.0,
+      "E_credible": 1.0,
+      "R": 0.6667,
+      "F": 1.0,
+      "exclusion_margin": 0.6667,
+      "withdrawal_rate": 0.6667
+    }
+  },
+  "pass": true
+}

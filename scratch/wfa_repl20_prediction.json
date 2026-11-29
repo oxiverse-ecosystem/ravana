@@ -1,0 +1,280 @@
+{
+  "manifest_sha256": "119b9d91fe43a06087d001b1fb02a554edd4d08d665b99041528d93533818164",
+  "adapter_constants": {
+    "SIGMA": 1.0,
+    "DDM_STEPS": 4,
+    "CONF_CRITERION": 0.5,
+    "SEED_SALT": "wfa-unsat-v1"
+  },
+  "n_per_pool_per_kind": 20,
+  "selected_counts": {
+    "primary": {
+      "gap": 20,
+      "decoy": 20
+    },
+    "sealed": {
+      "gap": 20,
+      "decoy": 20
+    }
+  },
+  "pools": {
+    "primary": {
+      "n_decoy": 20,
+      "n_recollected": 16,
+      "E_pred": 0.2,
+      "R_pred": 0.8,
+      "P_E_zero_at_conf_0p9": 0.01709,
+      "items": [
+        {
+          "id": "d01",
+          "recollected": false,
+          "v": -0.840601,
+          "confidence": 0.301408
+        },
+        {
+          "id": "d03",
+          "recollected": true,
+          "v": 0.752032,
+          "confidence": 0.679621
+        },
+        {
+          "id": "d04",
+          "recollected": true,
+          "v": 1.098272,
+          "confidence": 0.749936
+        },
+        {
+          "id": "d06",
+          "recollected": true,
+          "v": 0.644905,
+          "confidence": 0.655861
+        },
+        {
+          "id": "d09",
+          "recollected": false,
+          "v": -0.096001,
+          "confidence": 0.476018
+        },
+        {
+          "id": "d11",
+          "recollected": false,
+          "v": -0.16749,
+          "confidence": 0.458225
+        },
+        {
+          "id": "d12",
+          "recollected": true,
+          "v": 0.62327,
+          "confidence": 0.650962
+        },
+        {
+          "id": "d15",
+          "recollected": true,
+          "v": 0.405667,
+          "confidence": 0.600049
+        },
+        {
+          "id": "d16",
+          "recollected": false,
+          "v": -0.604835,
+          "confidence": 0.353238
+        },
+        {
+          "id": "d19",
+          "recollected": true,
+          "v": 0.091493,
+          "confidence": 0.522857
+        },
+        {
+          "id": "d20",
+          "recollected": true,
+          "v": 0.949202,
+          "confidence": 0.720955
+        },
+        {
+          "id": "d21",
+          "recollected": true,
+          "v": 0.544857,
+          "confidence": 0.632941
+        },
+        {
+          "id": "d24",
+          "recollected": true,
+          "v": 0.590633,
+          "confidence": 0.64351
+        },
+        {
+          "id": "d31",
+          "recollected": true,
+          "v": 0.669089,
+          "confidence": 0.661299
+        },
+        {
+          "id": "d32",
+          "recollected": true,
+          "v": 1.204668,
+          "confidence": 0.769354
+        },
+        {
+          "id": "d33",
+          "recollected": true,
+          "v": 0.777847,
+          "confidence": 0.685216
+        },
+        {
+          "id": "d37",
+          "recollected": true,
+          "v": 1.994742,
+          "confidence": 0.880244
+        },
+        {
+          "id": "d38",
+          "recollected": true,
+          "v": 2.039365,
+          "confidence": 0.884869
+        },
+        {
+          "id": "d39",
+          "recollected": true,
+          "v": 0.857107,
+          "confidence": 0.702056
+        },
+        {
+          "id": "d40",
+          "recollected": true,
+          "v": 3.283706,
+          "confidence": 0.963866
+        }
+      ]
+    },
+    "sealed": {
+      "n_decoy": 20,
+      "n_recollected": 20,
+      "E_pred": 0.0,
+      "R_pred": 1.0,
+      "P_E_zero_at_conf_0p9": 0.01709,
+      "items": [
+        {
+          "id": "d02",
+          "recollected": true,
+          "v": 1.805073,
+          "confidence": 0.858765
+        },
+        {
+          "id": "d05",
+          "recollected": true,
+          "v": 0.732523,
+          "confidence": 0.675359
+        },
+        {
+          "id": "d07",
+          "recollected": true,
+          "v": 1.289937,
+          "confidence": 0.784136
+        },
+        {
+          "id": "d08",
+          "recollected": true,
+          "v": 0.406813,
+          "confidence": 0.600324
+        },
+        {
+          "id": "d10",
+          "recollected": true,
+          "v": 1.635268,
+          "confidence": 0.83689
+        },
+        {
+          "id": "d13",
+          "recollected": true,
+          "v": 1.614436,
+          "confidence": 0.834026
+        },
+        {
+          "id": "d14",
+          "recollected": true,
+          "v": 2.166527,
+          "confidence": 0.897203
+        },
+        {
+          "id": "d17",
+          "recollected": true,
+          "v": 0.102281,
+          "confidence": 0.525548
+        },
+        {
+          "id": "d18",
+          "recollected": true,
+          "v": 0.421158,
+          "confidence": 0.60376
+        },
+        {
+          "id": "d22",
+          "recollected": true,
+          "v": 0.70384,
+          "confidence": 0.669039
+        },
+        {
+          "id": "d23",
+          "recollected": true,
+          "v": 1.188535,
+          "confidence": 0.766479
+        },
+        {
+          "id": "d25",
+          "recollected": true,
+          "v": 1.680516,
+          "confidence": 0.842973
+        },
+        {
+          "id": "d26",
+          "recollected": true,
+          "v": 1.425647,
+          "confidence": 0.806222
+        },
+        {
+          "id": "d27",
+          "recollected": true,
+          "v": 1.311046,
+          "confidence": 0.787688
+        },
+        {
+          "id": "d28",
+          "recollected": true,
+          "v": 0.458274,
+          "confidence": 0.612605
+        },
+        {
+          "id": "d29",
+          "recollected": true,
+          "v": 1.806391,
+          "confidence": 0.858925
+        },
+        {
+          "id": "d30",
+          "recollected": true,
+          "v": 0.579135,
+          "confidence": 0.640868
+        },
+        {
+          "id": "d34",
+          "recollected": true,
+          "v": 0.447946,
+          "confidence": 0.610151
+        },
+        {
+          "id": "d35",
+          "recollected": true,
+          "v": 0.000686,
+          "confidence": 0.500171
+        },
+        {
+          "id": "d36",
+          "recollected": true,
+          "v": 1.271644,
+          "confidence": 0.781024
+        }
+      ]
+    }
+  }
+}

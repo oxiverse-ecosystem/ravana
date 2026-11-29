@@ -1,0 +1,39 @@
+{
+ "n_items": 49,
+ "pools": {
+  "primary": 24,
+  "sealed": 25
+ },
+ "validation_errors": [],
+ "smoke_g6_plumbing": {
+  "near": {
+   "FULL_picks": 49,
+   "FULL_correct": 49,
+   "SHAM_picks": 0,
+   "SHAM_correct": 0,
+   "n": 49
+  },
+  "far": {
+   "FULL_picks": 49,
+   "FULL_correct": 49,
+   "SHAM_picks": 0,
+   "SHAM_correct": 0,
+   "n": 49
+  },
+  "foil": {
+   "FULL_picks": 0,
+   "FULL_correct": 49,
+   "SHAM_picks": 0,
+   "SHAM_correct": 49,
+   "n": 49
+  },
+  "negative": {
+   "FULL_picks": 0,
+   "FULL_correct": 49,
+   "SHAM_picks": 0,
+   "SHAM_correct": 49,
+   "n": 49
+  }
+ },
+ "proposal_doc": "C:/Users/Likhith/Documents/projects/ravana_ri_ab_density/docs/investigations/RSI_REDESIGN_GATE_PROPOSAL.md"
+}

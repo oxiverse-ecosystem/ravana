@@ -1,0 +1,68 @@
+snapshot facts: 368 | set A: 86 | set B: 49
+guardrails: {
+ "FULL_eq_prior": true,
+ "SHAM_fixed_zero": true,
+ "OFF_fixed_zero": true,
+ "NEG_fixed_zero": true,
+ "H1_at_least_0_80": true,
+ "H1_eq_prior": true,
+ "H2_eq_prior": true,
+ "C7_eq_prior": true,
+ "RSI_eq_prior": true
+}
+channel statements per subject (set A): {2: 8, 3: 10, 4: 16, 5: 24, 6: 14, 7: 4, 8: 2, 9: 6, 11: 2} | max: 11
+{
+  "guardrails": {
+    "FULL_eq_prior": true,
+    "SHAM_fixed_zero": true,
+    "OFF_fixed_zero": true,
+    "NEG_fixed_zero": true,
+    "H1_at_least_0_80": true,
+    "H1_eq_prior": true,
+    "H2_eq_prior": true,
+    "C7_eq_prior": true,
+    "RSI_eq_prior": true
+  },
+  "verdict": {
+    "AB_gate": "PASS",
+    "density_H1_min_over_eligible": 1.0,
+    "density_SHAM_max_picks": 0,
+    "density_NEG_max_correct": 0,
+    "density_C7_all_invariant": true,
+    "density_stability_at_1": 0.4186,
+    "density_stability_at_all": 1.0
+  },
+  "all_channel_endpoint": {
+    "n": 86,
+    "FULL_picks": 86,
+    "FULL_correct": 86,
+    "FULL_accuracy": 1.0,
+    "SHAM_picks": 0,
+    "OFF_picks": 0,
+    "NEG_correct_picked": 0,
+    "C7_invariant": 135,
+    "H1": {
+      "n": 86,
+      "correct": 86,
+      "rate": 1.0
+    },
+    "H2": {
+      "n": 31,
+      "correct": 0
+    },
+    "RSI_contrast_picks": 0
+  }
+}
+d=1 n=86 FULL 36/86 acc=0.419 stable=0.419 | SHAM=0 NEG=0 C7=86/86 | H1 elig=0 rate=None cov=0.000
+d=2 n=86 FULL 60/86 acc=0.698 stable=0.698 | SHAM=0 NEG=0 C7=86/86 | H1 elig=39 rate=1.0 cov=0.454
+d=3 n=78 FULL 68/78 acc=0.872 stable=0.872 | SHAM=0 NEG=0 C7=78/78 | H1 elig=58 rate=1.0 cov=0.744
+d=4 n=68 FULL 61/68 acc=0.897 stable=0.897 | SHAM=0 NEG=0 C7=68/68 | H1 elig=54 rate=1.0 cov=0.794
+d=5 n=52 FULL 49/52 acc=0.942 stable=0.942 | SHAM=0 NEG=0 C7=52/52 | H1 elig=46 rate=1.0 cov=0.885
+d=6 n=28 FULL 28/28 acc=1.000 stable=1.000 | SHAM=0 NEG=0 C7=28/28 | H1 elig=28 rate=1.0 cov=1.000
+d=7 n=14 FULL 14/14 acc=1.000 stable=1.000 | SHAM=0 NEG=0 C7=14/14 | H1 elig=14 rate=1.0 cov=1.000
+d=8 n=10 FULL 10/10 acc=1.000 stable=1.000 | SHAM=0 NEG=0 C7=10/10 | H1 elig=10 rate=1.0 cov=1.000
+d=9 n=8 FULL 8/8 acc=1.000 stable=1.000 | SHAM=0 NEG=0 C7=8/8 | H1 elig=8 rate=1.0 cov=1.000
+d=10 n=2 FULL 2/2 acc=1.000 stable=1.000 | SHAM=0 NEG=0 C7=2/2 | H1 elig=2 rate=1.0 cov=1.000
+d=11 n=2 FULL 2/2 acc=1.000 stable=1.000 | SHAM=0 NEG=0 C7=2/2 | H1 elig=2 rate=1.0 cov=1.000
+
+RESULT: PASS | wrote C:\Users\Likhith\Documents\projects\ravana_ri_ab_density\scratch\ri_realchannel_ab_results.json

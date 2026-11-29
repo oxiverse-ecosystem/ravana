@@ -1,0 +1,23 @@
+COMBINED VERDICT: NO-GO -> C:\Users\Likhith\Documents\projects\ravana_wfa_repl20\scratch\wfa_unsat_live_ab_results.json
+{
+  "decision": "NO-GO",
+  "falsifiers": [
+    {
+      "id": "L1",
+      "detail": "repeated OFF baselines differ (rows=False endpoints=False)"
+    },
+    {
+      "id": "L4",
+      "detail": "sealed ON R=1.0 F=None (saturated/uninformative)"
+    },
+    {
+      "id": "L5",
+      "detail": "ON arm PD rules failed: ['PD_wellformed_sealed']"
+    }
+  ],
+  "controls": {
+    "repeated_off_identical": false,
+    "on_applied": 42,
+    "bounded_verdict": true
+  }
+}
