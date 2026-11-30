@@ -150,3 +150,26 @@ scratch blockers (instrument-validity, not capability):
   edited here.
 * Boot-free replay of a single shared post-sweep store is a decision probe,
   not a capability score; no boot-free near/far number is claimed.
+
+## 8. Run status (operational, not part of the pre-registration)
+
+The three scored arms were launched at `2026-11-30T06:47:59Z` with
+`--max-per-pool 14` (28 items each, isolated stores, 16-core host). At
+`~2026-11-30T08:00Z` each log had ~5,600/21,980 expected `ground_query` turns
+(~26%); an unrelated full-bank TRA-K run on the same host is still consuming
+CPU, so the projected remaining wall time is several hours. The live process
+was handed to the parent agent; this document does NOT claim any live endpoint.
+
+To obtain the verdict once `DRIVER_DONE` appears in
+`scratch/rsi_cc0_rankdiv_out/driver_console.log`:
+
+```
+cd C:/Users/Likhith/Documents/projects/ravana_rsi_cc0_rankdiv
+C:/Users/Likhith/Documents/projects/ravana/.venv/Scripts/python.exe \
+  scratch/rsi_cc0_rankdiv_evaluate.py
+```
+
+The evaluator writes `scratch/rsi_cc0_rankdiv_out/evaluator_ranked.json`
+(F1–F11 from the FROZEN repaired evaluator + B1–B4 blockers, endpoints, cover).
+The pre-run evaluator path was validated on the prior frozen reports:
+`NO-GO — F5,F8,F11` with F7 PASS, as expected for the saturated n=1 run.
