@@ -1,0 +1,85 @@
+{
+  "checks": {
+    "ladder_patch_intact": true,
+    "negation_emission_contract": true,
+    "off_arm_never_articulates": true,
+    "prior_patches_intact": true,
+    "scoped_write_equivalent": true,
+    "shipped_files_modified": false
+  },
+  "neg_contract": {
+    "no_answer_fallback_unchanged": true,
+    "parsed": {
+      "relation": null,
+      "subject": "x",
+      "target": null,
+      "verdict": "reject"
+    },
+    "reject_graded_correct": true
+  },
+  "patches": [
+    "subject_from_prompt(scope-capture)",
+    "graph_views(scope-write)",
+    "reader_pick(veto-articulation)",
+    "make_backend(emit-gate)"
+  ],
+  "scoped_equivalence": {
+    "all_facts_value": 0.35,
+    "cold_reload_value": 0.35,
+    "equivalent": true,
+    "scoped_value": 0.35
+  },
+  "self_test": "PASS"
+}
+{
+  "checks": {
+    "fake_full_rows": {
+      "detail": "192",
+      "ok": true
+    },
+    "incomplete_checkpoint_fails_closed": {
+      "detail": "",
+      "ok": true
+    },
+    "report_rebuild_identical": {
+      "detail": "{'full_near': 1.0, 'rebuilt_near': 1.0}",
+      "ok": true
+    },
+    "resume_accumulates_time": {
+      "detail": "1.25",
+      "ok": true
+    },
+    "resume_rebuilds_detail_rows": {
+      "detail": "96",
+      "ok": true
+    },
+    "resume_restores_driver_counters": {
+      "detail": "{'rankdiv_counts': {'scoped_writes': 24}, 'conf_write': {'values_remapped': 1}, 'ladder_counts': {'values_remapped': 1}}",
+      "ok": true
+    },
+    "resume_restores_state": {
+      "detail": "{'counters': {'turns': 96, 'query_turns': 24}, 'backend': {'engines_booted': 3, 'reloaded': 1, 'api_calls': {'boot': 3, 'process_turn': 96, 'cold_reload': 1}, 'engine_response_unparsed': 0, 'engine_observation_missing': 0, 'synthetic_fallback_used': 0, 'm123_installed': 0, 'all_provenance_views': [{'source': 'fruit'}]}}",
+      "ok": true
+    },
+    "resume_skips_completed": {
+      "detail": "['rsi_cc0_000']",
+      "ok": true
+    },
+    "resume_stitches_all_rows": {
+      "detail": "192",
+      "ok": true
+    },
+    "row_count_96": {
+      "detail": "96",
+      "ok": true
+    },
+    "state_applied_to_live_objects": {
+      "detail": "{'turns': 96, 'query_turns': 24}",
+      "ok": true
+    }
+  },
+  "rows_per_item": 96,
+  "schema": "rsi-cc0-rankdiv-resume-v1",
+  "self_test": "PASS",
+  "shipped_files_modified": false
+}
