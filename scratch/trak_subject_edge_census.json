@@ -1,0 +1,1013 @@
+{
+  "n_items_with_store": 40,
+  "n_subject_probes": 80,
+  "rows": [
+    {
+      "best_edge": {
+        "conf": 0.6525,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "cloud cover"
+      },
+      "cond": "near",
+      "gold": "cloud cover",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0000",
+      "subject": "overcast",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 1.0,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "economy"
+      },
+      "cond": "far",
+      "gold": "market",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0000",
+      "subject": "market",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": null,
+      "cond": "near",
+      "gold": "northwest pacific tropical cyclone",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0001",
+      "subject": "typhoon",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": null,
+      "cond": "far",
+      "gold": "society",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0001",
+      "subject": "society",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": {
+        "conf": 0.0458,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "natural sound"
+      },
+      "cond": "near",
+      "gold": "natural sound",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0002",
+      "subject": "thunder",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 1.0,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "selection"
+      },
+      "cond": "far",
+      "gold": "selection",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0002",
+      "subject": "vote",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.0008,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "industrial plant"
+      },
+      "cond": "near",
+      "gold": "industrial plant",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0003",
+      "subject": "shower",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.6674,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "reinforcement"
+      },
+      "cond": "far",
+      "gold": "wikimedia article covering multiple topics",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0003",
+      "subject": "reward",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": null,
+      "cond": "near",
+      "gold": "northwest pacific tropical cyclone",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0004",
+      "subject": "typhoon",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": {
+        "conf": 1.0,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "institution"
+      },
+      "cond": "far",
+      "gold": "legal term or legal concept",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0004",
+      "subject": "contract",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.05,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "natural environment"
+      },
+      "cond": "near",
+      "gold": "natural environment",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0005",
+      "subject": "climate",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.8435,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "process"
+      },
+      "cond": "far",
+      "gold": "process",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0005",
+      "subject": "ritual",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": null,
+      "cond": "near",
+      "gold": "wind",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0006",
+      "subject": "gale",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": null,
+      "cond": "far",
+      "gold": "market",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0006",
+      "subject": "market",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": null,
+      "cond": "near",
+      "gold": "northwest pacific tropical cyclone",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0007",
+      "subject": "typhoon",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": {
+        "conf": 0.8484,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "heritage"
+      },
+      "cond": "far",
+      "gold": "heritage",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0007",
+      "subject": "tradition",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": null,
+      "cond": "near",
+      "gold": "hydrometeor",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0008",
+      "subject": "frost",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": null,
+      "cond": "far",
+      "gold": "class",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0008",
+      "subject": "rank",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": {
+        "conf": 0.4782,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "precipitation"
+      },
+      "cond": "near",
+      "gold": "weather",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0009",
+      "subject": "drizzle",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.8467,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "contract"
+      },
+      "cond": "far",
+      "gold": "contract",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0009",
+      "subject": "charter",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.7382,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "wind"
+      },
+      "cond": "near",
+      "gold": "extreme weather event",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0010",
+      "subject": "squall",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": null,
+      "cond": "far",
+      "gold": "class",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0010",
+      "subject": "rank",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": {
+        "conf": 0.9551,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "python package"
+      },
+      "cond": "near",
+      "gold": "python package",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0011",
+      "subject": "tempest",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.8729,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "sign"
+      },
+      "cond": "far",
+      "gold": "concept in physics",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0011",
+      "subject": "signal",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 1.0,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "snow storm"
+      },
+      "cond": "near",
+      "gold": "snow storm",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0012",
+      "subject": "blizzard",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.0009,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "person"
+      },
+      "cond": "far",
+      "gold": "person",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0012",
+      "subject": "leader",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 1.0,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "wind"
+      },
+      "cond": "near",
+      "gold": "wind",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0013",
+      "subject": "gale",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 1.0,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "selection"
+      },
+      "cond": "far",
+      "gold": "selection",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0013",
+      "subject": "election",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": null,
+      "cond": "near",
+      "gold": "wind",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0014",
+      "subject": "monsoon",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": null,
+      "cond": "far",
+      "gold": "association",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0014",
+      "subject": "guild",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": {
+        "conf": 0.9033,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "atmospheric condition"
+      },
+      "cond": "near",
+      "gold": "atmospheric condition",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0015",
+      "subject": "thaw",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.0013,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "proto-patient"
+      },
+      "cond": "far",
+      "gold": "proto-patient",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0015",
+      "subject": "custom",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": null,
+      "cond": "near",
+      "gold": "python package",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0016",
+      "subject": "tempest",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": null,
+      "cond": "far",
+      "gold": "proto-patient",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0016",
+      "subject": "custom",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": null,
+      "cond": "near",
+      "gold": "snow storm",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0017",
+      "subject": "blizzard",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": null,
+      "cond": "far",
+      "gold": "pattern of behavior",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0017",
+      "subject": "habit",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": {
+        "conf": 0.75,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "wind"
+      },
+      "cond": "near",
+      "gold": "extreme weather event",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0018",
+      "subject": "squall",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.6676,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "reinforcement"
+      },
+      "cond": "far",
+      "gold": "wikimedia article covering multiple topics",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0018",
+      "subject": "reward",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.0012,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "weather"
+      },
+      "cond": "near",
+      "gold": "weather",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0019",
+      "subject": "cloud",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.8476,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "heritage"
+      },
+      "cond": "far",
+      "gold": "heritage",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0019",
+      "subject": "tradition",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.6639,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "snow storm"
+      },
+      "cond": "near",
+      "gold": "snow storm",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0020",
+      "subject": "blizzard",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": null,
+      "cond": "far",
+      "gold": "association",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0020",
+      "subject": "guild",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": {
+        "conf": 0.6903,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "photometeor"
+      },
+      "cond": "near",
+      "gold": "photometeor",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0021",
+      "subject": "rainbow",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.6746,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "animal behavior"
+      },
+      "cond": "far",
+      "gold": "pattern of behavior",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0021",
+      "subject": "habit",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.6878,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "multicellular structure"
+      },
+      "cond": "near",
+      "gold": "anatomical structure class type",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0024",
+      "subject": "tissue",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 1.0,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "group"
+      },
+      "cond": "far",
+      "gold": "group",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0024",
+      "subject": "chord",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.7017,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "quartz"
+      },
+      "cond": "near",
+      "gold": "fluid environmental material",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0025",
+      "subject": "plasma",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.001,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "directed line"
+      },
+      "cond": "far",
+      "gold": "directed line",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0025",
+      "subject": "axis",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 1.0,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "connective tissue"
+      },
+      "cond": "near",
+      "gold": "connective tissue",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0026",
+      "subject": "cartilage",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.0043,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "role"
+      },
+      "cond": "far",
+      "gold": "role",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0026",
+      "subject": "tangent",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": null,
+      "cond": "near",
+      "gold": "organ type",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0028",
+      "subject": "kidney",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": null,
+      "cond": "far",
+      "gold": "skew polygon",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0028",
+      "subject": "polygon",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": {
+        "conf": 0.0133,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "organ type"
+      },
+      "cond": "near",
+      "gold": "organ type",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0029",
+      "subject": "kidney",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.0012,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "dimensionless quantity"
+      },
+      "cond": "far",
+      "gold": "dimensionless quantity",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0029",
+      "subject": "slope",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.664,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "connective tissue"
+      },
+      "cond": "near",
+      "gold": "class of anatomical entity",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0030",
+      "subject": "ligament",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 1.0,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "superellipse"
+      },
+      "cond": "far",
+      "gold": "superellipse",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0030",
+      "subject": "ellipse",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.4133,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "organ type"
+      },
+      "cond": "near",
+      "gold": "organ type",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0032",
+      "subject": "heart",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.8506,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "function"
+      },
+      "cond": "far",
+      "gold": "line",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0032",
+      "subject": "curve",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": null,
+      "cond": "near",
+      "gold": "organ type",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0034",
+      "subject": "brain",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": null,
+      "cond": "far",
+      "gold": "radial line",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0034",
+      "subject": "radius",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": {
+        "conf": 0.001,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "organ type"
+      },
+      "cond": "near",
+      "gold": "organ type",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0035",
+      "subject": "gland",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 1.0,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "group"
+      },
+      "cond": "far",
+      "gold": "group",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0035",
+      "subject": "chord",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.0266,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "organ type"
+      },
+      "cond": "near",
+      "gold": "organ type",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0036",
+      "subject": "lung",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 1.0,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "concept"
+      },
+      "cond": "far",
+      "gold": "concept",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0036",
+      "subject": "quadrant",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.7316,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "nervous tissue"
+      },
+      "cond": "near",
+      "gold": "anatomical structure class type",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0037",
+      "subject": "nerve",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.8483,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "line"
+      },
+      "cond": "far",
+      "gold": "line",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0037",
+      "subject": "curve",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": null,
+      "cond": "near",
+      "gold": "void being",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0041",
+      "subject": "vessel",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": null,
+      "cond": "far",
+      "gold": "n-sphere",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0041",
+      "subject": "sphere",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": {
+        "conf": 0.8831,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "donburi"
+      },
+      "cond": "near",
+      "gold": "particular anatomical entity",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0044",
+      "subject": "tendon",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.8484,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "radial line"
+      },
+      "cond": "far",
+      "gold": "radial line",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0044",
+      "subject": "radius",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.512,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "python package"
+      },
+      "cond": "near",
+      "gold": "python package",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0054",
+      "subject": "motor",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.0009,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "plant stem"
+      },
+      "cond": "far",
+      "gold": "plant stem",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0054",
+      "subject": "trunk",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.8503,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "cavity"
+      },
+      "cond": "near",
+      "gold": "shaft",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0056",
+      "subject": "shaft",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.0012,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "nautical term"
+      },
+      "cond": "far",
+      "gold": "nautical term",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0056",
+      "subject": "stem",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.8853,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "cavity"
+      },
+      "cond": "near",
+      "gold": "shaft",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0064",
+      "subject": "shaft",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.0008,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "plant material"
+      },
+      "cond": "far",
+      "gold": "plant material",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0064",
+      "subject": "bark",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.001,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "simple machine"
+      },
+      "cond": "near",
+      "gold": "simple machine",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0069",
+      "subject": "lever",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": null,
+      "cond": "far",
+      "gold": "organisms known by a particular common name",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0069",
+      "subject": "tree",
+      "subject_has_trusted_edge": false
+    },
+    {
+      "best_edge": {
+        "conf": 0.8498,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "written contract"
+      },
+      "cond": "near",
+      "gold": "written contract",
+      "gold_edge_above_floor": true,
+      "id": "tra_k_0076",
+      "subject": "treaty",
+      "subject_has_trusted_edge": true
+    },
+    {
+      "best_edge": {
+        "conf": 0.6194,
+        "kind": "curated",
+        "rel": "is_a",
+        "target": "wind"
+      },
+      "cond": "far",
+      "gold": "extreme weather event",
+      "gold_edge_above_floor": false,
+      "id": "tra_k_0076",
+      "subject": "squall",
+      "subject_has_trusted_edge": true
+    }
+  ],
+  "subjects_with_any_trusted_edge": 57,
+  "subjects_with_gold_edge_above_floor": 23
+}
