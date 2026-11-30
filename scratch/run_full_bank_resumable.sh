@@ -17,7 +17,7 @@ for SPEC in "OFF:off1" "OFF2:off2" "M123:m123" "ARBITRATION:arb" "SHAM:sham"; do
   REPORT="$OUT/trak_${T}.json"
   CP="$REPORT.checkpoints"
   echo "ARM_START $A $T $(date -u +%FT%TZ)" >> "$OUT/driver.log"
-  for N in $(seq 1 32); do
+  for N in $(seq 1 120); do
     timeout 2700 "$PY" scratch/m123_combined_runner.py --stage trak \
       --arm "$A" --tag "$T" --full-bank --resume \
       --base "$BASE" --out "$REPORT" >> "$OUT/run.log" 2>&1
