@@ -264,8 +264,20 @@ def _augment(argv):
 
 def main():
     if "--self-test" in sys.argv:
-        return self_test()
+        rc = self_test()
+        try:
+            import rsi_cc0_rankdiv_sequential as seq
+            rc = seq.self_test() or rc
+        except Exception as exc:
+            print("sequential self-test failed:", repr(exc))
+            rc = 2
+        return rc
     argv = sys.argv[1:]
+    if "--resume" in argv or "--sequential" in argv:
+        # Sequential per-item checkpoint execution.  The runner-only --resume
+        # flag is consumed here (the frozen runner rejects it for --stage rsi).
+        import rsi_cc0_rankdiv_sequential as seq
+        return seq.run([a for a in argv if a != "--sequential"])
     rc = base.main()          # unsat driver reads sys.argv[1:] itself
     _augment(argv)
     return rc
