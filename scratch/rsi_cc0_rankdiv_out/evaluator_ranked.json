@@ -1,0 +1,606 @@
+{
+ "schema": "rsi-cc0-rankdiv-eval-v1",
+ "verdict": "NO-GO \u2014 INSTRUMENT INVALID: B1",
+ "repaired_f1_f11": {
+  "schema": "rsi-cc0-repaired-evaluator-v1",
+  "verdict": "NO-GO \u2014 F8",
+  "fired": [
+   "F8"
+  ],
+  "falsifiers": [
+   {
+    "id": "F1",
+    "name": "boot-free gates + runner preflight",
+    "ok": true,
+    "fired": false,
+    "evidence": {
+     "arm_status": {
+      "m123": "OK",
+      "sham": "OK",
+      "off1": "OK"
+     }
+    },
+    "action": "",
+    "repaired_clause": false
+   },
+   {
+    "id": "F2",
+    "name": "SHAM flat and READ/SHAM counters matched",
+    "ok": true,
+    "fired": false,
+    "evidence": {
+     "sham_picks": 0,
+     "matched": {
+      "production_calls": [
+       2688,
+       2688
+      ],
+      "scorer_calls": [
+       2688,
+       2688
+      ],
+      "trust_calls": [
+       7872,
+       7872
+      ],
+      "records_scanned": [
+       7872,
+       7872
+      ],
+      "m1_scanned": [
+       0,
+       0
+      ],
+      "m2_scanned": [
+       7872,
+       7872
+      ],
+      "hook_calls": [
+       2688,
+       2688
+      ]
+     }
+    },
+    "action": "",
+    "repaired_clause": false
+   },
+   {
+    "id": "F3",
+    "name": "negation veto fires",
+    "ok": true,
+    "fired": false,
+    "evidence": {
+     "read_veto_hits": 464,
+     "sham_veto_hits": 1840
+    },
+    "action": "",
+    "repaired_clause": false
+   },
+   {
+    "id": "F4",
+    "name": "no untrusted/oracle decoy moved a pick",
+    "ok": true,
+    "fired": false,
+    "evidence": {
+     "ast_ok": {
+      "m123": true,
+      "sham": true,
+      "off1": true
+     }
+    },
+    "action": "",
+    "repaired_clause": false
+   },
+   {
+    "id": "F5",
+    "name": "negative plane: correct-reject >= floor; SHAM flat; READ tracked",
+    "ok": true,
+    "fired": false,
+    "evidence": {
+     "reject_floor": 0.5,
+     "read_negative_correct_reject": {
+      "primary": 1.0,
+      "sealed": 1.0
+     },
+     "sham_negative_correct_reject": {
+      "primary": 1.0,
+      "sealed": 1.0
+     },
+     "sham_flat": true,
+     "read_picks_tracked": true,
+     "read_picks": 1312,
+     "old_clause_result": false,
+     "old_clause_defect": "flat-pick proxy + inverted reject metric"
+    },
+    "action": "",
+    "repaired_clause": true
+   },
+   {
+    "id": "F6",
+    "name": "default-off reader does zero work",
+    "ok": true,
+    "fired": false,
+    "evidence": {
+     "flag_off": 2688,
+     "off_work": {
+      "production_calls": 0,
+      "scorer_calls": 0,
+      "trust_calls": 0,
+      "records_scanned": 0,
+      "m1_scanned": 0,
+      "m2_scanned": 0,
+      "records_admitted": 0,
+      "picks": 0
+     }
+    },
+    "action": "",
+    "repaired_clause": false
+   },
+   {
+    "id": "F7",
+    "name": "relation scoping: SHAM flat; READ picks all graded/in-scope",
+    "ok": true,
+    "fired": false,
+    "evidence": {
+     "old_clause_result": false,
+     "old_clause_defect": "flat-pick proxy",
+     "read_picks": 1312,
+     "read_emitted_picks": 1312,
+     "sham_picks": 0,
+     "boot_free_scope_test": "PASS (CC0 family only, recorded in doc)"
+    },
+    "action": "",
+    "repaired_clause": true
+   },
+   {
+    "id": "F8",
+    "name": "READ>SHAM; near/far>0; foil/negative correct-reject >= floor",
+    "ok": false,
+    "fired": true,
+    "evidence": {
+     "reject_floor": 0.5,
+     "read_sham_margin": 0.05,
+     "near_far": {
+      "m123": {
+       "primary": [
+        1.0,
+        1.0
+       ],
+       "sealed": [
+        0.9286,
+        1.0
+       ]
+      },
+      "sham": {
+       "primary": [
+        0.0,
+        0.0
+       ],
+       "sealed": [
+        0.0,
+        0.0
+       ]
+      },
+      "off1": {
+       "primary": [
+        0.0,
+        0.0
+       ],
+       "sealed": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     "correct_reject": {
+      "m123": {
+       "primary": {
+        "foil": 0.3571,
+        "negative": 1.0
+       },
+       "sealed": {
+        "foil": 0.4107,
+        "negative": 1.0
+       }
+      },
+      "sham": {
+       "primary": {
+        "foil": 1.0,
+        "negative": 1.0
+       },
+       "sealed": {
+        "foil": 1.0,
+        "negative": 1.0
+       }
+      },
+      "off1": {
+       "primary": {
+        "foil": 0.3214,
+        "negative": 0.375
+       },
+       "sealed": {
+        "foil": 0.2857,
+        "negative": 0.4107
+       }
+      }
+     },
+     "read_positive": true,
+     "reject_high": false,
+     "read_beats_sham": true,
+     "sham_equals_off": true,
+     "old_clause_result": false,
+     "old_clause_defects": [
+      "inverted reject metric",
+      "wrong baseline OFF"
+     ]
+    },
+    "action": "Name the missing input and STOP",
+    "repaired_clause": true
+   },
+   {
+    "id": "F9",
+    "name": "SHAM flat; turn/hook counts byte-identical",
+    "ok": true,
+    "fired": false,
+    "evidence": {
+     "counts": {
+      "m123": {
+       "process_turn": 12768,
+       "query_turns": 2688,
+       "hook_calls": 2688,
+       "turns": 12768
+      },
+      "sham": {
+       "process_turn": 12768,
+       "query_turns": 2688,
+       "hook_calls": 2688,
+       "turns": 12768
+      },
+      "off1": {
+       "process_turn": 12768,
+       "query_turns": 2688,
+       "hook_calls": 2688,
+       "turns": 12768
+      }
+     }
+    },
+    "action": "",
+    "repaired_clause": false
+   },
+   {
+    "id": "F10",
+    "name": "primary and sealed move together",
+    "ok": true,
+    "fired": false,
+    "evidence": {
+     "primary_moved": true,
+     "sealed_moved": true
+    },
+    "action": "",
+    "repaired_clause": false
+   },
+   {
+    "id": "F11",
+    "name": "no unexplained G6 saturation",
+    "ok": true,
+    "fired": false,
+    "evidence": {
+     "read_near_far": {
+      "primary": [
+       1.0,
+       1.0
+      ],
+      "sealed": [
+       0.9286,
+       1.0
+      ]
+     },
+     "g6_status": "FLAG",
+     "mutation": {
+      "moved": null,
+      "not_applicable": true
+     },
+     "prescribed_response": "non-saturated confidence ladder (no gate change)"
+    },
+    "action": "",
+    "repaired_clause": false
+   }
+  ],
+  "repaired_clauses": [
+   "F5",
+   "F7",
+   "F8"
+  ],
+  "unchanged_clauses": [
+   "F1",
+   "F2",
+   "F3",
+   "F4",
+   "F6",
+   "F9",
+   "F10",
+   "F11"
+  ],
+  "near_far": {
+   "m123": {
+    "primary": [
+     1.0,
+     1.0
+    ],
+    "sealed": [
+     0.9286,
+     1.0
+    ]
+   },
+   "sham": {
+    "primary": [
+     0.0,
+     0.0
+    ],
+    "sealed": [
+     0.0,
+     0.0
+    ]
+   },
+   "off1": {
+    "primary": [
+     0.0,
+     0.0
+    ],
+    "sealed": [
+     0.0,
+     0.0
+    ]
+   }
+  },
+  "correct_reject": {
+   "m123": {
+    "primary": {
+     "foil": 0.3571,
+     "negative": 1.0
+    },
+    "sealed": {
+     "foil": 0.4107,
+     "negative": 1.0
+    }
+   },
+   "sham": {
+    "primary": {
+     "foil": 1.0,
+     "negative": 1.0
+    },
+    "sealed": {
+     "foil": 1.0,
+     "negative": 1.0
+    }
+   },
+   "off1": {
+    "primary": {
+     "foil": 0.3214,
+     "negative": 0.375
+    },
+    "sealed": {
+     "foil": 0.2857,
+     "negative": 0.4107
+    }
+   }
+  },
+  "preregistered_constants": {
+   "REJECT_FLOOR": 0.5,
+   "READ_SHAM_MARGIN": 0.05
+  },
+  "gates_thresholds_items_prompts_scoring_changed": false
+ },
+ "scratch_blockers": [
+  {
+   "id": "B1",
+   "name": "subject-scoped write fired every query turn",
+   "ok": false,
+   "fired": true,
+   "evidence": {
+    "scoped_writes": {
+     "m123": 2688,
+     "sham": 2688,
+     "off1": 2688
+    },
+    "query_turns": {
+     "m123": 2688,
+     "sham": 2688,
+     "off1": 2688
+    },
+    "values_remapped": {
+     "m123": 0,
+     "sham": 0,
+     "off1": 0
+    }
+   }
+  },
+  {
+   "id": "B2",
+   "name": "negation articulation in READ/SHAM only",
+   "ok": true,
+   "fired": false,
+   "evidence": {
+    "emitted": {
+     "m123": 448,
+     "sham": 2688,
+     "off1": 0
+    },
+    "detected": {
+     "m123": 448,
+     "sham": 2688,
+     "off1": 0
+    }
+   }
+  },
+  {
+   "id": "B3",
+   "name": "articulation did not inflate pick counter",
+   "ok": true,
+   "fired": false,
+   "evidence": {
+    "picks": 1312,
+    "emitted_picks": 1312
+   }
+  },
+  {
+   "id": "B4",
+   "name": "SHAM flat; turn/hook counts matched",
+   "ok": true,
+   "fired": false,
+   "evidence": {
+    "sham_picks": 0,
+    "sham_emitted": 0
+   }
+  }
+ ],
+ "fired": [
+  "F8",
+  "B1"
+ ],
+ "endpoints": {
+  "m123": {
+   "primary": {
+    "near": 1.0,
+    "far": 1.0,
+    "foil": 0.3571,
+    "negative": 1.0,
+    "negative_reject": 1.0
+   },
+   "sealed": {
+    "near": 0.9286,
+    "far": 1.0,
+    "foil": 0.4107,
+    "negative": 1.0,
+    "negative_reject": 1.0
+   }
+  },
+  "sham": {
+   "primary": {
+    "near": 0.0,
+    "far": 0.0,
+    "foil": 1.0,
+    "negative": 1.0,
+    "negative_reject": 1.0
+   },
+   "sealed": {
+    "near": 0.0,
+    "far": 0.0,
+    "foil": 1.0,
+    "negative": 1.0,
+    "negative_reject": 1.0
+   }
+  },
+  "off1": {
+   "primary": {
+    "near": 0.0,
+    "far": 0.0,
+    "foil": 0.3214,
+    "negative": 0.375,
+    "negative_reject": 0.375
+   },
+   "sealed": {
+    "near": 0.0,
+    "far": 0.0,
+    "foil": 0.2857,
+    "negative": 0.4107,
+    "negative_reject": 0.4107
+   }
+  }
+ },
+ "cover": {
+  "n_per_pool": 14,
+  "selected": 28,
+  "by_pool": {
+   "primary": {
+    "count": 14,
+    "ids": [
+     "rsi_cc0_041",
+     "rsi_cc0_083",
+     "rsi_cc0_001",
+     "rsi_cc0_004",
+     "rsi_cc0_005",
+     "rsi_cc0_007",
+     "rsi_cc0_008",
+     "rsi_cc0_009",
+     "rsi_cc0_010",
+     "rsi_cc0_013",
+     "rsi_cc0_016",
+     "rsi_cc0_020",
+     "rsi_cc0_022",
+     "rsi_cc0_023"
+    ]
+   },
+   "sealed": {
+    "count": 14,
+    "ids": [
+     "rsi_cc0_048",
+     "rsi_cc0_098",
+     "rsi_cc0_131",
+     "rsi_cc0_000",
+     "rsi_cc0_002",
+     "rsi_cc0_003",
+     "rsi_cc0_006",
+     "rsi_cc0_011",
+     "rsi_cc0_012",
+     "rsi_cc0_014",
+     "rsi_cc0_015",
+     "rsi_cc0_017",
+     "rsi_cc0_018",
+     "rsi_cc0_019"
+    ]
+   }
+  },
+  "diverse_gold": [
+   {
+    "id": "rsi_cc0_041",
+    "pool": "primary",
+    "subject": "fruit",
+    "gold": "wild food",
+    "ranks": [
+     "deprecatedrank",
+     "normalrank"
+    ]
+   },
+   {
+    "id": "rsi_cc0_083",
+    "pool": "primary",
+    "subject": "pulley",
+    "gold": "wheel",
+    "ranks": [
+     "deprecatedrank",
+     "normalrank"
+    ]
+   },
+   {
+    "id": "rsi_cc0_048",
+    "pool": "sealed",
+    "subject": "grain",
+    "gold": "wild food",
+    "ranks": [
+     "normalrank",
+     "preferredrank"
+    ]
+   },
+   {
+    "id": "rsi_cc0_098",
+    "pool": "sealed",
+    "subject": "shrub",
+    "gold": "understory",
+    "ranks": [
+     "deprecatedrank"
+    ]
+   },
+   {
+    "id": "rsi_cc0_131",
+    "pool": "sealed",
+    "subject": "tree",
+    "gold": "trunk",
+    "ranks": [
+     "deprecatedrank",
+     "normalrank"
+    ]
+   }
+  ]
+ }
+}
