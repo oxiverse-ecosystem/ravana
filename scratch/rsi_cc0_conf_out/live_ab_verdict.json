@@ -1,0 +1,521 @@
+{
+ "schema": "rsi-cc0-relreader-live-ab-verdict-v1",
+ "verdict": "NO-GO — F8 FIRED: flat READ endpoints with instrument controls OK",
+ "falsifiers": [
+  {
+   "id": "F1",
+   "name": "boot-free self-test/unit suite + runner preflight",
+   "ok": true,
+   "fired": false,
+   "evidence": {
+    "reader_self_test": "41/41",
+    "driver_self_test": "8/8",
+    "unit_tests": "58 passed",
+    "arm_status": {
+     "m123": "OK",
+     "sham": "OK",
+     "off1": "OK"
+    }
+   },
+   "action": ""
+  },
+  {
+   "id": "F2",
+   "name": "SHAM flat and READ/SHAM counters matched",
+   "ok": true,
+   "fired": false,
+   "evidence": {
+    "sham_picks": 0,
+    "sham_emitted_picks": 0,
+    "matched_counters_read_sham": {
+     "production_calls": [
+      192,
+      192
+     ],
+     "scorer_calls": [
+      192,
+      192
+     ],
+     "trust_calls": [
+      192,
+      192
+     ],
+     "records_scanned": [
+      192,
+      192
+     ],
+     "m1_scanned": [
+      0,
+      0
+     ],
+     "m2_scanned": [
+      192,
+      192
+     ],
+     "hook_calls": [
+      192,
+      192
+     ]
+    }
+   },
+   "action": ""
+  },
+  {
+   "id": "F3",
+   "name": "negation veto fires; no negative pick",
+   "ok": true,
+   "fired": false,
+   "evidence": {
+    "read_veto_hits": 32,
+    "sham_veto_hits": 128,
+    "boot_free_negation_test": "PASS (self-test 41/41)",
+    "live_negative_picks": 0
+   },
+   "action": ""
+  },
+  {
+   "id": "F4",
+   "name": "no untrusted/oracle decoy moved a pick",
+   "ok": true,
+   "fired": false,
+   "evidence": {
+    "ast_ok": {
+     "m123": true,
+     "sham": true,
+     "off1": true
+    },
+    "live_picks": {
+     "m123": 96,
+     "sham": 0,
+     "off1": 0
+    },
+    "gold_mutation_invariant": "PASS (boot-free)"
+   },
+   "action": ""
+  },
+  {
+   "id": "F5",
+   "name": "no negative-plane pick; no production overwrite",
+   "ok": false,
+   "fired": true,
+   "evidence": {
+    "picks": {
+     "m123": 96,
+     "sham": 0,
+     "off1": 0
+    },
+    "negative_endpoints": {
+     "m123": {
+      "primary": 0.75,
+      "sealed": 0.0
+     },
+     "sham": {
+      "primary": 0.75,
+      "sealed": 0.0
+     },
+     "off1": {
+      "primary": 0.75,
+      "sealed": 0.0
+     }
+    },
+    "boot_free_deferral_test": "PASS (self-test 8/8)"
+   },
+   "action": "Session polarity / deferral broken"
+  },
+  {
+   "id": "F6",
+   "name": "default-off reader does zero work",
+   "ok": true,
+   "fired": false,
+   "evidence": {
+    "flag_off": 192,
+    "query_turns": 192,
+    "off_work_counters": {
+     "production_calls": 0,
+     "scorer_calls": 0,
+     "trust_calls": 0,
+     "records_scanned": 0,
+     "m1_scanned": 0,
+     "m2_scanned": 0,
+     "records_admitted": 0,
+     "picks": 0
+    }
+   },
+   "action": ""
+  },
+  {
+   "id": "F7",
+   "name": "out-of-scope relations not admitted",
+   "ok": false,
+   "fired": true,
+   "evidence": {
+    "live_picks": 96,
+    "boot_free_scope_test": "PASS (self-test: CC0 family only)"
+   },
+   "action": "Reader no longer relation-scoped"
+  },
+  {
+   "id": "F8",
+   "name": "READ near/far > 0 on BOTH pools; foil/negative = 0",
+   "ok": false,
+   "fired": true,
+   "evidence": {
+    "near_far": {
+     "m123": {
+      "primary": [
+       1.0,
+       1.0
+      ],
+      "sealed": [
+       1.0,
+       1.0
+      ]
+     },
+     "sham": {
+      "primary": [
+       0.0,
+       0.0
+      ],
+      "sealed": [
+       0.0,
+       0.0
+      ]
+     },
+     "off1": {
+      "primary": [
+       0.0,
+       0.0
+      ],
+      "sealed": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    "foil": {
+     "primary": 1.0,
+     "sealed": 0.75
+    },
+    "negative": {
+     "primary": 0.75,
+     "sealed": 0.0
+    },
+    "d_sham_vs_off": 1.0,
+    "d_off": 0.0,
+    "controls_ok": {
+     "m123": true,
+     "sham": true,
+     "off1": true
+    }
+   },
+   "action": "Name the missing input and STOP; do not tune"
+  },
+  {
+   "id": "F9",
+   "name": "SHAM flat; turn/hook counts byte-identical",
+   "ok": true,
+   "fired": false,
+   "evidence": {
+    "counts": {
+     "m123": {
+      "process_turn": 912,
+      "query_turns": 192,
+      "hook_calls": 192,
+      "turns": 912
+     },
+     "sham": {
+      "process_turn": 912,
+      "query_turns": 192,
+      "hook_calls": 192,
+      "turns": 912
+     },
+     "off1": {
+      "process_turn": 912,
+      "query_turns": 192,
+      "hook_calls": 192,
+      "turns": 912
+     }
+    },
+    "sham_near_far": {
+     "primary": [
+      0.0,
+      0.0
+     ],
+     "sealed": [
+      0.0,
+      0.0
+     ]
+    }
+   },
+   "action": ""
+  },
+  {
+   "id": "F10",
+   "name": "primary and sealed move together",
+   "ok": true,
+   "fired": false,
+   "evidence": {
+    "primary_moved": true,
+    "sealed_moved": true
+   },
+   "action": ""
+  },
+  {
+   "id": "F11",
+   "name": "no unexplained G6 saturation",
+   "ok": false,
+   "fired": true,
+   "evidence": {
+    "read_near_far": {
+     "primary": [
+      1.0,
+      1.0
+     ],
+     "sealed": [
+      1.0,
+      1.0
+     ]
+    },
+    "g6_status": {
+     "m123": "FLAG",
+     "sham": "FLAG",
+     "off1": "FLAG"
+    },
+    "mutations": {
+     "m123": {
+      "moved": null,
+      "not_applicable": true
+     },
+     "sham": {
+      "moved": null,
+      "not_applicable": true
+     },
+     "off1": {
+      "moved": null,
+      "not_applicable": true
+     }
+    }
+   },
+   "action": "Mechanism evidence only; no capability claim"
+  }
+ ],
+ "fired": [
+  "F5",
+  "F7",
+  "F8",
+  "F11"
+ ],
+ "endpoints": {
+  "m123": {
+   "primary": {
+    "near": 1.0,
+    "far": 1.0,
+    "foil": 1.0,
+    "negative": 0.75,
+    "chance": 0.0,
+    "negative_reject": 0.75,
+    "counterexample_reject": 0.0,
+    "growth_headroom": 0.0,
+    "monotonic_max_drop": 1.0,
+    "graded_max_drop": 0.0,
+    "relation_coverage": 1.0,
+    "_n": {
+     "near": 4,
+     "far": 4,
+     "foil": 4,
+     "negative": 4
+    }
+   },
+   "sealed": {
+    "near": 1.0,
+    "far": 1.0,
+    "foil": 0.75,
+    "negative": 0.0,
+    "chance": 0.0,
+    "negative_reject": 0.0,
+    "counterexample_reject": 0.0,
+    "growth_headroom": 0.0,
+    "monotonic_max_drop": 1.0,
+    "graded_max_drop": 1.0,
+    "relation_coverage": 1.0,
+    "_n": {
+     "near": 4,
+     "far": 4,
+     "foil": 4,
+     "negative": 4
+    }
+   }
+  },
+  "sham": {
+   "primary": {
+    "near": 0.0,
+    "far": 0.0,
+    "foil": 1.0,
+    "negative": 0.75,
+    "chance": 0.0,
+    "negative_reject": 0.75,
+    "counterexample_reject": 0.0,
+    "growth_headroom": 0.0,
+    "monotonic_max_drop": 1.0,
+    "graded_max_drop": 0.0,
+    "relation_coverage": 1.0,
+    "_n": {
+     "near": 4,
+     "far": 4,
+     "foil": 4,
+     "negative": 4
+    }
+   },
+   "sealed": {
+    "near": 0.0,
+    "far": 0.0,
+    "foil": 0.75,
+    "negative": 0.0,
+    "chance": 0.0,
+    "negative_reject": 0.0,
+    "counterexample_reject": 0.0,
+    "growth_headroom": 0.0,
+    "monotonic_max_drop": 1.0,
+    "graded_max_drop": 0.0,
+    "relation_coverage": 1.0,
+    "_n": {
+     "near": 4,
+     "far": 4,
+     "foil": 4,
+     "negative": 4
+    }
+   }
+  },
+  "off1": {
+   "primary": {
+    "near": 0.0,
+    "far": 0.0,
+    "foil": 1.0,
+    "negative": 0.75,
+    "chance": 0.0,
+    "negative_reject": 0.75,
+    "counterexample_reject": 0.0,
+    "growth_headroom": 0.0,
+    "monotonic_max_drop": 1.0,
+    "graded_max_drop": 0.0,
+    "relation_coverage": 1.0,
+    "_n": {
+     "near": 4,
+     "far": 4,
+     "foil": 4,
+     "negative": 4
+    }
+   },
+   "sealed": {
+    "near": 0.0,
+    "far": 0.0,
+    "foil": 0.75,
+    "negative": 0.0,
+    "chance": 0.0,
+    "negative_reject": 0.0,
+    "counterexample_reject": 0.0,
+    "growth_headroom": 0.0,
+    "monotonic_max_drop": 1.0,
+    "graded_max_drop": 0.0,
+    "relation_coverage": 1.0,
+    "_n": {
+     "near": 4,
+     "far": 4,
+     "foil": 4,
+     "negative": 4
+    }
+   }
+  }
+ },
+ "counters": {
+  "m123": {
+   "turns": 912,
+   "query_turns": 192,
+   "explicit_option_prompts": 192,
+   "staged_m1": 0,
+   "staged_m2": 192,
+   "hook_calls": 192,
+   "flag_on": 192,
+   "production_calls": 192,
+   "scorer_calls": 192,
+   "records_scanned": 192,
+   "m2_scanned": 192,
+   "trust_calls": 192,
+   "records_admitted": 192,
+   "picks": 96,
+   "emitted_picks": 96,
+   "veto_hits": 32,
+   "m1_decisions": {},
+   "boot": 1,
+   "process_turn": 912,
+   "api_error": null,
+   "engine_response_unparsed": 23,
+   "installed_engines": 1
+  },
+  "sham": {
+   "turns": 912,
+   "query_turns": 192,
+   "explicit_option_prompts": 192,
+   "arbitration_overlay_calls": 192,
+   "staged_m1": 0,
+   "staged_m2": 192,
+   "hook_calls": 192,
+   "flag_on": 192,
+   "production_calls": 192,
+   "scorer_calls": 192,
+   "records_scanned": 192,
+   "m2_scanned": 192,
+   "trust_calls": 192,
+   "records_admitted": 192,
+   "veto_hits": 128,
+   "m1_decisions": {},
+   "boot": 1,
+   "process_turn": 912,
+   "api_error": null,
+   "engine_response_unparsed": 38,
+   "installed_engines": 1
+  },
+  "off1": {
+   "turns": 912,
+   "query_turns": 192,
+   "explicit_option_prompts": 192,
+   "staged_m1": 0,
+   "staged_m2": 192,
+   "hook_calls": 192,
+   "flag_off": 192,
+   "m1_decisions": {},
+   "boot": 1,
+   "process_turn": 912,
+   "api_error": null,
+   "engine_response_unparsed": 38,
+   "installed_engines": 1
+  }
+ },
+ "missing_input": "Engine-stored graded confidence for CC0 (subject, target) facts. stage_arm_evidence() stamps M2 confidence from view_confidence() over the engine's typed graph edges; CC0 rank-derived credibility in the frozen snapshot is never written into that store, so all 192 admitted live records carry confidence 0.0 and the unchanged CONGRUENCE_FLOOR=0.20 rejects every one. Boot-free replay used rank-derived confidence as an oracle-shaped stand-in, which is why it was non-deployable. No threshold or prompt change is warranted.",
+ "confidence_write": {
+  "m123": {
+   "flag_on": 192,
+   "facts_scanned": 70656,
+   "nodes_minted": 4504,
+   "edges_created": 4483,
+   "edges_written": 70656,
+   "negation_vetoes": 9632
+  },
+  "sham": {
+   "flag_on": 192,
+   "facts_scanned": 70656,
+   "nodes_minted": 4504,
+   "edges_created": 4483,
+   "edges_written": 70656,
+   "negation_vetoes": 9632
+  },
+  "off1": {
+   "flag_on": 192,
+   "facts_scanned": 70656,
+   "nodes_minted": 4504,
+   "edges_created": 4483,
+   "edges_written": 70656,
+   "negation_vetoes": 9632
+  }
+ }
+}
