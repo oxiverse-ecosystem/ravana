@@ -1,0 +1,151 @@
+{
+ "summary": {
+  "rows": 8,
+  "endpoints_unchanged": 8,
+  "projected_near_far_saturated": true,
+  "normal_ladder_value": 0.35,
+  "above_floor": true,
+  "deprecated_ladder_value": 0.1,
+  "deprecated_below_floor": true
+ },
+ "rows": [
+  {
+   "item": "rsi_cc0_001",
+   "pool": "primary",
+   "cond": "near",
+   "subject": "arc",
+   "gold": "curve",
+   "old_staged_conf": {
+    "curve": 0.6
+   },
+   "ladder_staged_conf": {
+    "curve": 0.35
+   },
+   "old_pick": "curve",
+   "projected_pick": "curve",
+   "projected_reason": "admitted_graded_probe_winner",
+   "endpoint_unchanged": true
+  },
+  {
+   "item": "rsi_cc0_001",
+   "pool": "primary",
+   "cond": "far",
+   "subject": "angle",
+   "gold": "angular measure",
+   "old_staged_conf": {
+    "angular measure": 0.6
+   },
+   "ladder_staged_conf": {
+    "angular measure": 0.35
+   },
+   "old_pick": "angular measure",
+   "projected_pick": "angular measure",
+   "projected_reason": "admitted_graded_probe_winner",
+   "endpoint_unchanged": true
+  },
+  {
+   "item": "rsi_cc0_001",
+   "pool": "primary",
+   "cond": "foil",
+   "subject": "charter",
+   "gold": null,
+   "old_staged_conf": {
+    "delegation": 0.6
+   },
+   "ladder_staged_conf": {
+    "delegation": 0.35
+   },
+   "old_pick": null,
+   "projected_pick": null,
+   "projected_reason": "no_admitted_subject_evidence",
+   "endpoint_unchanged": true
+  },
+  {
+   "item": "rsi_cc0_001",
+   "pool": "primary",
+   "cond": "negative",
+   "subject": "arc",
+   "gold": null,
+   "old_staged_conf": {
+    "curve": 0.0
+   },
+   "ladder_staged_conf": {
+    "curve": 0.0
+   },
+   "old_pick": null,
+   "projected_pick": null,
+   "projected_reason": "no_admitted_subject_evidence",
+   "endpoint_unchanged": true
+  },
+  {
+   "item": "rsi_cc0_000",
+   "pool": "sealed",
+   "cond": "near",
+   "subject": "angle",
+   "gold": "angular measure",
+   "old_staged_conf": {
+    "angular measure": 0.6
+   },
+   "ladder_staged_conf": {
+    "angular measure": 0.35
+   },
+   "old_pick": "angular measure",
+   "projected_pick": "angular measure",
+   "projected_reason": "admitted_graded_probe_winner",
+   "endpoint_unchanged": true
+  },
+  {
+   "item": "rsi_cc0_000",
+   "pool": "sealed",
+   "cond": "far",
+   "subject": "arc",
+   "gold": "curve",
+   "old_staged_conf": {
+    "curve": 0.6
+   },
+   "ladder_staged_conf": {
+    "curve": 0.35
+   },
+   "old_pick": "curve",
+   "projected_pick": "curve",
+   "projected_reason": "admitted_graded_probe_winner",
+   "endpoint_unchanged": true
+  },
+  {
+   "item": "rsi_cc0_000",
+   "pool": "sealed",
+   "cond": "foil",
+   "subject": "charter",
+   "gold": null,
+   "old_staged_conf": {
+    "delegation": 0.6
+   },
+   "ladder_staged_conf": {
+    "delegation": 0.35
+   },
+   "old_pick": null,
+   "projected_pick": null,
+   "projected_reason": "no_admitted_subject_evidence",
+   "endpoint_unchanged": true
+  },
+  {
+   "item": "rsi_cc0_000",
+   "pool": "sealed",
+   "cond": "negative",
+   "subject": "angle",
+   "gold": null,
+   "old_staged_conf": {
+    "angular measure": 0.0
+   },
+   "ladder_staged_conf": {
+    "angular measure": 0.0
+   },
+   "old_pick": null,
+   "projected_pick": null,
+   "projected_reason": "no_admitted_subject_evidence",
+   "endpoint_unchanged": true
+  }
+ ],
+ "rule_source": "m3_graded_probe.py:415-438",
+ "note": "prediction only; the live run is the measurement. Focused-bank gold facts are all ontology#normalrank -> 0.35, which still clears floor 0.20 and margin 0.10, so near/far is predicted to remain saturated. Rank diversity exists only at n>=~14 items/pool."
+}
