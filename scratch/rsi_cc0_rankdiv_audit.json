@@ -1,0 +1,397 @@
+{
+ "bank": {
+  "bank_count": 145,
+  "pool_counts": {
+   "sealed": 76,
+   "primary": 69
+  },
+  "rank_counts_all_gold": {
+   "normalrank": 144,
+   "deprecatedrank": 1
+  },
+  "rank_counts_all_far": {
+   "normalrank": 145
+  },
+  "first_rank_per_pool": {
+   "primary": {
+    "pool_rank": 69,
+    "first_deprecated_at": null,
+    "first_preferred_at": null
+   },
+   "sealed": {
+    "pool_rank": 76,
+    "first_deprecated_at": 48,
+    "first_preferred_at": null
+   }
+  },
+  "caps": {
+   "1": {
+    "selected": 2,
+    "deprecated_gold": [],
+    "preferred_gold": [],
+    "normal_gold": 2,
+    "pools_with_deprecated": []
+   },
+   "2": {
+    "selected": 4,
+    "deprecated_gold": [],
+    "preferred_gold": [],
+    "normal_gold": 4,
+    "pools_with_deprecated": []
+   },
+   "6": {
+    "selected": 12,
+    "deprecated_gold": [],
+    "preferred_gold": [],
+    "normal_gold": 12,
+    "pools_with_deprecated": []
+   },
+   "10": {
+    "selected": 20,
+    "deprecated_gold": [],
+    "preferred_gold": [],
+    "normal_gold": 20,
+    "pools_with_deprecated": []
+   },
+   "14": {
+    "selected": 28,
+    "deprecated_gold": [],
+    "preferred_gold": [],
+    "normal_gold": 28,
+    "pools_with_deprecated": []
+   },
+   "16": {
+    "selected": 32,
+    "deprecated_gold": [],
+    "preferred_gold": [],
+    "normal_gold": 32,
+    "pools_with_deprecated": []
+   },
+   "20": {
+    "selected": 40,
+    "deprecated_gold": [],
+    "preferred_gold": [],
+    "normal_gold": 40,
+    "pools_with_deprecated": []
+   },
+   "25": {
+    "selected": 50,
+    "deprecated_gold": [],
+    "preferred_gold": [],
+    "normal_gold": 50,
+    "pools_with_deprecated": []
+   },
+   "30": {
+    "selected": 60,
+    "deprecated_gold": [],
+    "preferred_gold": [],
+    "normal_gold": 60,
+    "pools_with_deprecated": []
+   },
+   "40": {
+    "selected": 80,
+    "deprecated_gold": [],
+    "preferred_gold": [],
+    "normal_gold": 80,
+    "pools_with_deprecated": []
+   }
+  },
+  "deprecated_items": [
+   {
+    "idx": 98,
+    "id": "rsi_cc0_098",
+    "pool": "sealed",
+    "rel": "PART_OF",
+    "subject": "shrub",
+    "gold": "understory",
+    "gold_rank": "deprecatedrank",
+    "far_rank": "normalrank",
+    "n_stmts": 1
+   }
+  ],
+  "preferred_items": [],
+  "non_normal_evidence_items": [
+   {
+    "idx": 40,
+    "id": "rsi_cc0_040",
+    "pool": "primary",
+    "subject": "fruit",
+    "gold": "inedible fruit",
+    "gold_rank": "normalrank",
+    "far_rank": "normalrank"
+   },
+   {
+    "idx": 41,
+    "id": "rsi_cc0_041",
+    "pool": "primary",
+    "subject": "fruit",
+    "gold": "wild food",
+    "gold_rank": "normalrank",
+    "far_rank": "normalrank"
+   },
+   {
+    "idx": 48,
+    "id": "rsi_cc0_048",
+    "pool": "sealed",
+    "subject": "grain",
+    "gold": "wild food",
+    "gold_rank": "normalrank",
+    "far_rank": "normalrank"
+   },
+   {
+    "idx": 83,
+    "id": "rsi_cc0_083",
+    "pool": "primary",
+    "subject": "pulley",
+    "gold": "wheel",
+    "gold_rank": "normalrank",
+    "far_rank": "normalrank"
+   },
+   {
+    "idx": 98,
+    "id": "rsi_cc0_098",
+    "pool": "sealed",
+    "subject": "shrub",
+    "gold": "understory",
+    "gold_rank": "deprecatedrank",
+    "far_rank": "normalrank"
+   },
+   {
+    "idx": 130,
+    "id": "rsi_cc0_130",
+    "pool": "primary",
+    "subject": "tree",
+    "gold": "cyclic graph",
+    "gold_rank": "normalrank",
+    "far_rank": "normalrank"
+   },
+   {
+    "idx": 131,
+    "id": "rsi_cc0_131",
+    "pool": "sealed",
+    "subject": "tree",
+    "gold": "trunk",
+    "gold_rank": "normalrank",
+    "far_rank": "normalrank"
+   }
+  ]
+ },
+ "negation": {
+  "per_relation": [
+   {
+    "rel": "PART_OF",
+    "pool": "sealed",
+    "fwd_phrase": "is part of",
+    "phrase_maps_to_canon": "PART_OF",
+    "neg_phrase_maps_to_canon": "PART_OF",
+    "demo_negated_rels": [
+     "PART_OF"
+    ],
+    "demo_positive_rels": [],
+    "session_refused": [
+     "PART_OF"
+    ],
+    "rec_marked_negated": true
+   },
+   {
+    "rel": "OPPOSITE",
+    "pool": "sealed",
+    "fwd_phrase": "contrasts with",
+    "phrase_maps_to_canon": "OPPOSITE",
+    "neg_phrase_maps_to_canon": "OPPOSITE",
+    "demo_negated_rels": [
+     "OPPOSITE"
+    ],
+    "demo_positive_rels": [],
+    "session_refused": [
+     "OPPOSITE"
+    ],
+    "rec_marked_negated": true
+   },
+   {
+    "rel": "PRECEDES",
+    "pool": "primary",
+    "fwd_phrase": "comes before",
+    "phrase_maps_to_canon": "PRECEDES",
+    "neg_phrase_maps_to_canon": "PRECEDES",
+    "demo_negated_rels": [
+     "PRECEDES"
+    ],
+    "demo_positive_rels": [],
+    "session_refused": [
+     "PRECEDES"
+    ],
+    "rec_marked_negated": true
+   },
+   {
+    "rel": "CAUSE",
+    "pool": "sealed",
+    "fwd_phrase": "causes",
+    "phrase_maps_to_canon": "CAUSE",
+    "neg_phrase_maps_to_canon": "CAUSE",
+    "demo_negated_rels": [
+     "CAUSE"
+    ],
+    "demo_positive_rels": [],
+    "session_refused": [
+     "CAUSE"
+    ],
+    "rec_marked_negated": true
+   }
+  ],
+  "reader_probe": {
+   "negated_False": {
+    "pick": "rainbow",
+    "reasons": []
+   },
+   "negated_True": {
+    "pick": null,
+    "reasons": []
+   }
+  },
+  "note": "negated flag from demo polarity -> reader veto"
+ },
+ "saved_reports": {
+  "m123": {
+   "near_far": {
+    "primary": {
+     "near": 1.0,
+     "far": 1.0,
+     "foil": 1.0,
+     "negative": 0.5,
+     "negative_reject": 0.5,
+     "counterexample_reject": 0.0
+    },
+    "sealed": {
+     "near": 1.0,
+     "far": 1.0,
+     "foil": 0.5,
+     "negative": 0.0,
+     "negative_reject": 0.0,
+     "counterexample_reject": 0.0
+    }
+   },
+   "by_k": {
+    "primary": {
+     "0": null,
+     "1": null,
+     "2": null,
+     "4": null,
+     "8": null
+    },
+    "sealed": {
+     "0": null,
+     "1": null,
+     "2": null,
+     "4": null,
+     "8": null
+    }
+   },
+   "counters": {
+    "picks": 96,
+    "emitted_picks": 96,
+    "veto_hits": 32,
+    "query_turns": 192,
+    "process_turn": 912,
+    "staged_m1": 0,
+    "staged_m2": 192,
+    "hook_calls": 192
+   },
+   "item_count": 2
+  },
+  "sham": {
+   "near_far": {
+    "primary": {
+     "near": 0.0,
+     "far": 0.0,
+     "foil": 1.0,
+     "negative": 0.5,
+     "negative_reject": 0.5,
+     "counterexample_reject": 0.0
+    },
+    "sealed": {
+     "near": 0.0,
+     "far": 0.0,
+     "foil": 0.5,
+     "negative": 0.0,
+     "negative_reject": 0.0,
+     "counterexample_reject": 0.0
+    }
+   },
+   "by_k": {
+    "primary": {
+     "0": null,
+     "1": null,
+     "2": null,
+     "4": null,
+     "8": null
+    },
+    "sealed": {
+     "0": null,
+     "1": null,
+     "2": null,
+     "4": null,
+     "8": null
+    }
+   },
+   "counters": {
+    "picks": null,
+    "emitted_picks": null,
+    "veto_hits": 128,
+    "query_turns": 192,
+    "process_turn": 912,
+    "staged_m1": 0,
+    "staged_m2": 192,
+    "hook_calls": 192
+   },
+   "item_count": 2
+  },
+  "off1": {
+   "near_far": {
+    "primary": {
+     "near": 0.0,
+     "far": 0.0,
+     "foil": 1.0,
+     "negative": 0.5,
+     "negative_reject": 0.5,
+     "counterexample_reject": 0.0
+    },
+    "sealed": {
+     "near": 0.0,
+     "far": 0.0,
+     "foil": 0.5,
+     "negative": 0.0,
+     "negative_reject": 0.0,
+     "counterexample_reject": 0.0
+    }
+   },
+   "by_k": {
+    "primary": {
+     "0": null,
+     "1": null,
+     "2": null,
+     "4": null,
+     "8": null
+    },
+    "sealed": {
+     "0": null,
+     "1": null,
+     "2": null,
+     "4": null,
+     "8": null
+    }
+   },
+   "counters": {
+    "picks": null,
+    "emitted_picks": null,
+    "veto_hits": null,
+    "query_turns": 192,
+    "process_turn": 912,
+    "staged_m1": 0,
+    "staged_m2": 192,
+    "hook_calls": 192
+   },
+   "item_count": 2
+  }
+ }
+}

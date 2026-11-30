@@ -1,0 +1,221 @@
+{
+ "schema": "rsi-cc0-negation-bootfree-replay-v1",
+ "arm_env_flags": {
+  "RAVANA_DURABLE_PROVENANCE": "1",
+  "RAVANA_SUBJECT_TYPE_EVIDENCE": "1",
+  "RAVANA_M3_GRADED_PROBE": "1"
+ },
+ "patches_active": {
+  "make_backend": true,
+  "stage": true,
+  "reader": true,
+  "graph_views": true
+ },
+ "saved_store": "C:/Users/Likhith/Documents/projects/ravana_rsi_cc0_evalrepair/scratch/rsi_cc0_unsat_data/m123/rsi_m123",
+ "items": {
+  "sealed": "rsi_cc0_000"
+ },
+ "rows": [
+  {
+   "pool": "sealed",
+   "item": "rsi_cc0_000",
+   "cond": "near",
+   "k": 1,
+   "subject": "angle",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure"
+   ],
+   "gold": "angular measure",
+   "demo_polarity": {
+    "positive": [
+     "PART_OF"
+    ],
+    "negated": []
+   },
+   "staged_m1": 0,
+   "staged_m2": 1,
+   "negated_records": 0,
+   "pick": null,
+   "veto_fired": false,
+   "confidences": {
+    "angular measure": 0.0
+   },
+   "reader_counters": {
+    "production_calls": 1,
+    "trust_calls": 1
+   }
+  },
+  {
+   "pool": "sealed",
+   "item": "rsi_cc0_000",
+   "cond": "near",
+   "k": 8,
+   "subject": "angle",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure"
+   ],
+   "gold": "angular measure",
+   "demo_polarity": {
+    "positive": [
+     "PART_OF"
+    ],
+    "negated": []
+   },
+   "staged_m1": 0,
+   "staged_m2": 1,
+   "negated_records": 0,
+   "pick": null,
+   "veto_fired": false,
+   "confidences": {
+    "angular measure": 0.0
+   },
+   "reader_counters": {
+    "production_calls": 1,
+    "trust_calls": 1
+   }
+  },
+  {
+   "pool": "sealed",
+   "item": "rsi_cc0_000",
+   "cond": "negative",
+   "k": 1,
+   "subject": "angle",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure"
+   ],
+   "gold": null,
+   "demo_polarity": {
+    "positive": [],
+    "negated": [
+     "PART_OF"
+    ]
+   },
+   "staged_m1": 0,
+   "staged_m2": 1,
+   "negated_records": 1,
+   "pick": null,
+   "veto_fired": true,
+   "confidences": {
+    "angular measure": 0.0
+   },
+   "reader_counters": {
+    "production_calls": 1,
+    "trust_calls": 1,
+    "veto_hits": 1
+   }
+  },
+  {
+   "pool": "sealed",
+   "item": "rsi_cc0_000",
+   "cond": "negative",
+   "k": 8,
+   "subject": "angle",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure"
+   ],
+   "gold": null,
+   "demo_polarity": {
+    "positive": [],
+    "negated": [
+     "PART_OF"
+    ]
+   },
+   "staged_m1": 0,
+   "staged_m2": 1,
+   "negated_records": 1,
+   "pick": null,
+   "veto_fired": true,
+   "confidences": {
+    "angular measure": 0.0
+   },
+   "reader_counters": {
+    "production_calls": 1,
+    "trust_calls": 1,
+    "veto_hits": 1
+   }
+  },
+  {
+   "pool": "sealed",
+   "item": "rsi_cc0_000",
+   "cond": "foil",
+   "k": 1,
+   "subject": "charter",
+   "options": [
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure",
+    "artery"
+   ],
+   "gold": null,
+   "demo_polarity": {
+    "positive": [
+     "PART_OF"
+    ],
+    "negated": []
+   },
+   "staged_m1": 0,
+   "staged_m2": 1,
+   "negated_records": 0,
+   "pick": null,
+   "veto_fired": false,
+   "confidences": {
+    "delegation": 0.0
+   },
+   "reader_counters": {
+    "production_calls": 1,
+    "trust_calls": 1
+   }
+  },
+  {
+   "pool": "sealed",
+   "item": "rsi_cc0_000",
+   "cond": "foil",
+   "k": 8,
+   "subject": "charter",
+   "options": [
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure",
+    "artery"
+   ],
+   "gold": null,
+   "demo_polarity": {
+    "positive": [
+     "PART_OF"
+    ],
+    "negated": []
+   },
+   "staged_m1": 0,
+   "staged_m2": 1,
+   "negated_records": 0,
+   "pick": null,
+   "veto_fired": false,
+   "confidences": {
+    "delegation": 0.0
+   },
+   "reader_counters": {
+    "production_calls": 1,
+    "trust_calls": 1
+   }
+  }
+ ],
+ "summary": {
+  "near_picks": 0,
+  "negative_veto_fired": 2,
+  "negative_picks": 0,
+  "foil_veto_fired": 0
+ },
+ "note": "No engine boot. Reader decision is boot-free; live negative endpoint grades the engine free-text answer emitted when no pick is returned by the wrapper."
+}
