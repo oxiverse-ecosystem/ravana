@@ -1,0 +1,83 @@
+{
+ "schema": "rsi-cc0-rankdiv-resume-smoke-v1",
+ "scope": "n=1/pool (2 rank-diverse items), READ arm only, real engine",
+ "run1": {
+  "elapsed_s": 553.1,
+  "status": "OK",
+  "scored": true,
+  "checkpoints": [
+   "rsi_cc0_041.json",
+   "rsi_cc0_048.json"
+  ],
+  "endpoints": {
+   "primary": {
+    "near": 1.0,
+    "far": 1.0,
+    "foil": 0.25,
+    "negative": 1.0,
+    "chance": 0.0,
+    "negative_reject": 1.0,
+    "counterexample_reject": 0.0,
+    "growth_headroom": 0.0,
+    "monotonic_max_drop": 1.0,
+    "graded_max_drop": 1.0,
+    "relation_coverage": 1.0,
+    "_n": {
+     "near": 4,
+     "far": 4,
+     "foil": 4,
+     "negative": 4
+    }
+   },
+   "sealed": {
+    "near": 1.0,
+    "far": 1.0,
+    "foil": 0.5,
+    "negative": 1.0,
+    "chance": 0.0,
+    "negative_reject": 1.0,
+    "counterexample_reject": 0.0,
+    "growth_headroom": 0.0,
+    "monotonic_max_drop": 0.0,
+    "graded_max_drop": 1.0,
+    "relation_coverage": 1.0,
+    "_n": {
+     "near": 4,
+     "far": 4,
+     "foil": 4,
+     "negative": 4
+    }
+   }
+  }
+ },
+ "run2_resume": {
+  "elapsed_s": 0.4,
+  "status": "OK",
+  "scored": true,
+  "resume": true,
+  "checkpoint_dir": "C:\\Users\\Likhith\\Documents\\projects\\ravana_rsi_cc0_rankdiv\\scratch\\rsi_cc0_rankdiv_seq_smoke\\rsi_m123.json.checkpoints",
+  "rankdiv": {
+   "counters": {
+    "scoped_writes": 192,
+    "neg_veto_detected": 32
+   },
+   "subject_scoped_write": true,
+   "negation_veto_articulated": true,
+   "max_per_pool": 1,
+   "shipped_files_modified": false,
+   "sequential": true,
+   "resume": true,
+   "checkpoint_dir": "C:\\Users\\Likhith\\Documents\\projects\\ravana_rsi_cc0_rankdiv\\scratch\\rsi_cc0_rankdiv_seq_smoke\\rsi_m123.json.checkpoints",
+   "rows_per_item": 96
+  }
+ },
+ "identical": {
+  "endpoints": true,
+  "counters": true
+ },
+ "boot_free_selftest": [
+  "PASS",
+  "PASS"
+ ],
+ "shipped_files_modified": false
+}

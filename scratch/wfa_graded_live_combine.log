@@ -1,0 +1,10 @@
+COMBINED VERDICT: GO -> scratch/wfa_graded_live_ab_COMBINED.json
+{
+  "decision": "GO",
+  "falsifiers": [],
+  "controls": {
+    "off_decisions_identical": true,
+    "off_free_text_identical": false
+  },
+  "bounded_verdict": true
+}

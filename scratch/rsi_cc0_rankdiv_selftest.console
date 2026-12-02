@@ -1,0 +1,33 @@
+{
+  "checks": {
+    "ladder_patch_intact": true,
+    "negation_emission_contract": true,
+    "off_arm_never_articulates": true,
+    "prior_patches_intact": true,
+    "scoped_write_equivalent": true,
+    "shipped_files_modified": false
+  },
+  "neg_contract": {
+    "no_answer_fallback_unchanged": true,
+    "parsed": {
+      "relation": null,
+      "subject": "x",
+      "target": null,
+      "verdict": "reject"
+    },
+    "reject_graded_correct": true
+  },
+  "patches": [
+    "subject_from_prompt(scope-capture)",
+    "graph_views(scope-write)",
+    "reader_pick(veto-articulation)",
+    "make_backend(emit-gate)"
+  ],
+  "scoped_equivalence": {
+    "all_facts_value": 0.35,
+    "cold_reload_value": 0.35,
+    "equivalent": true,
+    "scoped_value": 0.35
+  },
+  "self_test": "PASS"
+}

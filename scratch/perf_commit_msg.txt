@@ -1,0 +1,36 @@
+perf(tra-k): bounded resumable full-bank runner; profile root cause
+
+Runner-only change in scratch/m123_combined_runner.py. No gate, threshold,
+item, prompt, gold key, scorer or production default path was changed.
+
+Root cause (cProfile, 424-turn item, GloVe cache present):
+- in-turn dynamic regex compilation / cache thrash dominates: 671,703
+  re._compile calls, 142,990 real compiles, 108.7 s of a 272.4 s sweep;
+- ECHO CoherenceNetwork.settle with 5.1M scalar numpy.clip calls: 64.3 s;
+- fresh per-item store copy is 0.52 s and a GloVe boot is ~1.7 s, so neither
+  store copying nor repeated GloVe loads explains the per-item growth;
+- each item has its own store, so there is no cross-item graph growth.
+
+Separate instrument finding: with no --max-per-pool the shipped selector
+silently keeps 2 items/pool (4 total), so a "400-family run" could never
+start 400 items. --full-bank now selects all 400 explicitly.
+
+Changes: --resume (atomic per-item detail checkpoints; skip completed items;
+rebuild counters/provenance union from detail rows; fail closed on partial
+checkpoints), --glove-memo (existing vector-identical boot memo), --re-cache
+(larger CPython regex caches; patterns untouched), --full-bank.
+
+Verification:
+- boot-free runner self-test OK; boot-free resume self-test 7/7 PASS;
+  structural row count 40 validated against the shipped FakeBackend;
+- ARBITRATION 20/pool resumed in 3 bounded chunks: endpoints byte-identical
+  to frozen repl20 (all 19 keys in both pools), counters identical, status OK,
+  no falsifiers, 40/40 checkpoints, 46 skips;
+- no raw speedup claimed: 6473.9 s vs frozen 6097.4 s. The win is bounded,
+  kill-tolerant completion; projected full-bank ETA ~18 h/arm in 45-min
+  invocations.
+
+Evidence: docs/investigations/TRA_K_FULL_BANK_RUNTIME_PROFILE.md,
+scratch/{profile_trak_perf.py,perf_glove_ab.json,clean_re_ab.json,
+bootfree_resume_selftest.py,compare_perf_endpoints.py,equivalence_result.txt,
+run_trak_perf_resume.sh,run_full_bank_resumable.sh}.

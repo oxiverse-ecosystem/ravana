@@ -1,0 +1,33 @@
+redesigned bank items: 49 | hash pools: {'primary': 24, 'sealed': 25}
+validation errors: 0
+smoke (G6 plumbing only): {
+ "near": {
+  "FULL_picks": 49,
+  "FULL_correct": 49,
+  "SHAM_picks": 0,
+  "SHAM_correct": 0,
+  "n": 49
+ },
+ "far": {
+  "FULL_picks": 49,
+  "FULL_correct": 49,
+  "SHAM_picks": 0,
+  "SHAM_correct": 0,
+  "n": 49
+ },
+ "foil": {
+  "FULL_picks": 0,
+  "FULL_correct": 49,
+  "SHAM_picks": 0,
+  "SHAM_correct": 49,
+  "n": 49
+ },
+ "negative": {
+  "FULL_picks": 0,
+  "FULL_correct": 49,
+  "SHAM_picks": 0,
+  "SHAM_correct": 49,
+  "n": 49
+ }
+}
+wrote C:\Users\Likhith\Documents\projects\ravana_ri_ab_density\scratch\rsi_cc0_bank_proposal_results.json

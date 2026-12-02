@@ -1,0 +1,16 @@
+{
+ "item": "rsi_cc0_001",
+ "subject": "arc",
+ "options": [
+  "Beaufort Scale",
+  "Causal plane",
+  "Esoteric cosmology",
+  "curve"
+ ],
+ "gold": "curve",
+ "foil_injected": "Beaufort Scale",
+ "pick_baseline": "curve",
+ "pick_credibility_inverted": "Beaufort Scale",
+ "flipped": true,
+ "note": "post-hoc G6 diagnostic; does not change the pre-registered verdict"
+}

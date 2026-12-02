@@ -1,0 +1,17 @@
+scratch(rsi-cc0): sequential checkpointed rank-diverse runner
+
+Execution-only repair for the three 4h arms that died with no report.
+
+- Arms run one after another; each item flushes an atomic per-item checkpoint
+  (96 detail rows + cumulative counter/backend state) beside --out.
+- --resume rebuilds rows and state from checkpoints, skips completed items and
+  re-emits the arm report through the UNMODIFIED m123_cc0_runner.run_stage.
+- Each item uses a fresh isolated seed store, so interrupted and uninterrupted
+  sweeps have identical item semantics. Fake certification path is untouched.
+- Boot-free self-test: 11/11 new checks PASS incl. report_rebuild_identical;
+  real-engine n=1 smoke: 553s run + 8s resume with byte-identical endpoints
+  and counters.
+- F1-F11, B1-B4, rank-diverse cover, evaluator, negation articulation, ladder
+  and all shipped gates/TH/items/prompts/scorers/confidence values unchanged.
+
+No production file modified.

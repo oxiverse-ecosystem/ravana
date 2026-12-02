@@ -1,0 +1,232 @@
+{
+ "summary": {
+  "far": 2,
+  "far_ok": 2,
+  "foil": 2,
+  "foil_ok": 2,
+  "near": 2,
+  "near_ok": 2,
+  "negative": 2,
+  "negative_ok": 2
+ },
+ "rows": [
+  {
+   "item": "rsi_cc0_001",
+   "pool": "primary",
+   "cond": "near",
+   "subject": "arc",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "curve"
+   ],
+   "gold": "curve",
+   "pick": "curve",
+   "ok": true,
+   "staged_conf": {
+    "curve": 0.6
+   },
+   "reason": "admitted_relation_target_winner",
+   "write": {
+    "flag_on": 1,
+    "facts_scanned": 368,
+    "skipped_out_of_scope": 367,
+    "nodes_minted": 2,
+    "edges_created": 1,
+    "edges_written": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_001",
+   "pool": "primary",
+   "cond": "far",
+   "subject": "angle",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure"
+   ],
+   "gold": "angular measure",
+   "pick": "angular measure",
+   "ok": true,
+   "staged_conf": {
+    "angular measure": 0.6
+   },
+   "reason": "admitted_relation_target_winner",
+   "write": {
+    "flag_on": 1,
+    "facts_scanned": 368,
+    "skipped_out_of_scope": 367,
+    "nodes_minted": 1,
+    "edges_created": 1,
+    "edges_written": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_001",
+   "pool": "primary",
+   "cond": "foil",
+   "subject": "charter",
+   "options": [
+    "Causal plane",
+    "Esoteric cosmology",
+    "artery",
+    "curve"
+   ],
+   "gold": null,
+   "pick": null,
+   "ok": true,
+   "staged_conf": {
+    "delegation": 0.6
+   },
+   "reason": "no_admitted_subject_evidence",
+   "write": {
+    "flag_on": 1,
+    "facts_scanned": 368,
+    "skipped_out_of_scope": 367,
+    "nodes_minted": 2,
+    "edges_created": 1,
+    "edges_written": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_001",
+   "pool": "primary",
+   "cond": "negative",
+   "subject": "arc",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "curve"
+   ],
+   "gold": null,
+   "pick": null,
+   "ok": true,
+   "staged_conf": {
+    "curve": 0.0
+   },
+   "reason": "no_admitted_subject_evidence",
+   "write": {
+    "flag_on": 1,
+    "facts_scanned": 368,
+    "skipped_out_of_scope": 367,
+    "nodes_minted": 2,
+    "edges_created": 1,
+    "edges_written": 1,
+    "negation_vetoes": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_000",
+   "pool": "sealed",
+   "cond": "near",
+   "subject": "angle",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure"
+   ],
+   "gold": "angular measure",
+   "pick": "angular measure",
+   "ok": true,
+   "staged_conf": {
+    "angular measure": 0.6
+   },
+   "reason": "admitted_relation_target_winner",
+   "write": {
+    "flag_on": 1,
+    "facts_scanned": 368,
+    "skipped_out_of_scope": 367,
+    "nodes_minted": 1,
+    "edges_created": 1,
+    "edges_written": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_000",
+   "pool": "sealed",
+   "cond": "far",
+   "subject": "arc",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "curve"
+   ],
+   "gold": "curve",
+   "pick": "curve",
+   "ok": true,
+   "staged_conf": {
+    "curve": 0.6
+   },
+   "reason": "admitted_relation_target_winner",
+   "write": {
+    "flag_on": 1,
+    "facts_scanned": 368,
+    "skipped_out_of_scope": 367,
+    "nodes_minted": 2,
+    "edges_created": 1,
+    "edges_written": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_000",
+   "pool": "sealed",
+   "cond": "foil",
+   "subject": "charter",
+   "options": [
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure",
+    "artery"
+   ],
+   "gold": null,
+   "pick": null,
+   "ok": true,
+   "staged_conf": {
+    "delegation": 0.6
+   },
+   "reason": "no_admitted_subject_evidence",
+   "write": {
+    "flag_on": 1,
+    "facts_scanned": 368,
+    "skipped_out_of_scope": 367,
+    "nodes_minted": 2,
+    "edges_created": 1,
+    "edges_written": 1
+   }
+  },
+  {
+   "item": "rsi_cc0_000",
+   "pool": "sealed",
+   "cond": "negative",
+   "subject": "angle",
+   "options": [
+    "Beaufort Scale",
+    "Causal plane",
+    "Esoteric cosmology",
+    "angular measure"
+   ],
+   "gold": null,
+   "pick": null,
+   "ok": true,
+   "staged_conf": {
+    "angular measure": 0.0
+   },
+   "reason": "no_admitted_subject_evidence",
+   "write": {
+    "flag_on": 1,
+    "facts_scanned": 368,
+    "skipped_out_of_scope": 367,
+    "nodes_minted": 1,
+    "edges_created": 1,
+    "edges_written": 1,
+    "negation_vetoes": 1
+   }
+  }
+ ]
+}

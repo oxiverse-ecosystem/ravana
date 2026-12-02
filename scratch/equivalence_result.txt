@@ -1,0 +1,33 @@
+FROZEN status=OK scored=True elapsed_s=6097.4
+NEW    status=OK scored=True elapsed_s=6473.9 resume=True memo=1
+ENDPOINTS_BYTE_IDENTICAL=True
+  primary keys=19 diffs={}
+  sealed keys=19 diffs={}
+FROZEN_COUNTERS {'turns': 7118, 'process_turn': 7118, 'boot': 80, 'reloaded': None, 'emitted_picks': 833, 'arbitration_calls': 1102}
+NEW_COUNTERS    {'turns': 7118, 'process_turn': 7118, 'boot': 80, 'reloaded': None, 'emitted_picks': 833, 'arbitration_calls': 1102}
+STORE_START_MATCH=True
+GUARD_FAILED=[] NEW_GUARD_FAILED=[]
+=== DRIVER ===
+RESUME20_START 2026-11-29T05:12:30Z
+CHUNK 1 START 2026-11-29T05:12:30Z
+CHUNK 1 EXIT=124 ITEMS_DONE=15 2026-11-29T05:57:30Z
+CHUNK 2 START 2026-11-29T05:57:30Z
+CHUNK 2 EXIT=124 ITEMS_DONE=31 2026-11-29T06:42:31Z
+CHUNK 3 START 2026-11-29T06:42:31Z
+CHUNK 3 EXIT=0 ITEMS_DONE=40 2026-11-29T07:05:33Z
+RESUME20_COMPLETE 2026-11-29T07:05:33Z
+=== CHECKPOINT COUNT ===
+40
+=== ITEM_DONE COUNT ===
+40
+=== ITEM_SKIP COUNT ===
+46
+=== CHECKPOINT_RESUME ===
+CHECKPOINT_RESUME 0 of 40 items already scored
+CHECKPOINT_RESUME 15 of 40 items already scored
+CHECKPOINT_RESUME 31 of 40 items already scored
+=== FIRST/LAST ITEM TIMES ===
+ITEM_DONE tra_k_0020 40 339.223
+ITEM_DONE tra_k_0018 40 164.615
+ITEM_DONE tra_k_0145 40 133.469
+ITEM_DONE tra_k_0160 40 144.779

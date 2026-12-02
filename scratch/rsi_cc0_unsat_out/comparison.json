@@ -1,0 +1,485 @@
+{
+ "frozen_evaluator": {
+  "verdict": "NO-GO — F5,F8,F11",
+  "fired": [
+   "F5",
+   "F8",
+   "F11"
+  ]
+ },
+ "unsaturated_evaluator": {
+  "verdict": "NO-GO — F5,F8,F11",
+  "fired": [
+   "F5",
+   "F8",
+   "F11"
+  ]
+ },
+ "arms": {
+  "frozen": {
+   "m123": {
+    "endpoints": {
+     "primary": {
+      "near": 1.0,
+      "far": 1.0,
+      "foil": 1.0,
+      "negative": 0.75,
+      "chance": 0.0,
+      "negative_reject": 0.75,
+      "counterexample_reject": 0.0,
+      "growth_headroom": 0.0,
+      "monotonic_max_drop": 1.0,
+      "graded_max_drop": 0.0,
+      "relation_coverage": 1.0,
+      "_n": {
+       "near": 4,
+       "far": 4,
+       "foil": 4,
+       "negative": 4
+      }
+     },
+     "sealed": {
+      "near": 1.0,
+      "far": 1.0,
+      "foil": 0.75,
+      "negative": 0.0,
+      "chance": 0.0,
+      "negative_reject": 0.0,
+      "counterexample_reject": 0.0,
+      "growth_headroom": 0.0,
+      "monotonic_max_drop": 1.0,
+      "graded_max_drop": 1.0,
+      "relation_coverage": 1.0,
+      "_n": {
+       "near": 4,
+       "far": 4,
+       "foil": 4,
+       "negative": 4
+      }
+     }
+    },
+    "counters": {
+     "picks": 96,
+     "emitted_picks": 96,
+     "veto_hits": 32,
+     "staged_m2": 192,
+     "flag_on": 192,
+     "flag_off": null,
+     "process_turn": 912,
+     "query_turns": 192,
+     "hook_calls": 192
+    },
+    "g6": "FLAG",
+    "controls_ok": true,
+    "status": "OK",
+    "confidence_write": {
+     "flag_on": 192,
+     "facts_scanned": 70656,
+     "nodes_minted": 4504,
+     "edges_created": 4483,
+     "edges_written": 70656,
+     "negation_vetoes": 9632
+    },
+    "unsat_ladder": {}
+   },
+   "sham": {
+    "endpoints": {
+     "primary": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 1.0,
+      "negative": 0.75,
+      "chance": 0.0,
+      "negative_reject": 0.75,
+      "counterexample_reject": 0.0,
+      "growth_headroom": 0.0,
+      "monotonic_max_drop": 1.0,
+      "graded_max_drop": 0.0,
+      "relation_coverage": 1.0,
+      "_n": {
+       "near": 4,
+       "far": 4,
+       "foil": 4,
+       "negative": 4
+      }
+     },
+     "sealed": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 0.75,
+      "negative": 0.0,
+      "chance": 0.0,
+      "negative_reject": 0.0,
+      "counterexample_reject": 0.0,
+      "growth_headroom": 0.0,
+      "monotonic_max_drop": 1.0,
+      "graded_max_drop": 0.0,
+      "relation_coverage": 1.0,
+      "_n": {
+       "near": 4,
+       "far": 4,
+       "foil": 4,
+       "negative": 4
+      }
+     }
+    },
+    "counters": {
+     "picks": null,
+     "emitted_picks": null,
+     "veto_hits": 128,
+     "staged_m2": 192,
+     "flag_on": 192,
+     "flag_off": null,
+     "process_turn": 912,
+     "query_turns": 192,
+     "hook_calls": 192
+    },
+    "g6": "FLAG",
+    "controls_ok": true,
+    "status": "OK",
+    "confidence_write": {
+     "flag_on": 192,
+     "facts_scanned": 70656,
+     "nodes_minted": 4504,
+     "edges_created": 4483,
+     "edges_written": 70656,
+     "negation_vetoes": 9632
+    },
+    "unsat_ladder": {}
+   },
+   "off1": {
+    "endpoints": {
+     "primary": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 1.0,
+      "negative": 0.75,
+      "chance": 0.0,
+      "negative_reject": 0.75,
+      "counterexample_reject": 0.0,
+      "growth_headroom": 0.0,
+      "monotonic_max_drop": 1.0,
+      "graded_max_drop": 0.0,
+      "relation_coverage": 1.0,
+      "_n": {
+       "near": 4,
+       "far": 4,
+       "foil": 4,
+       "negative": 4
+      }
+     },
+     "sealed": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 0.75,
+      "negative": 0.0,
+      "chance": 0.0,
+      "negative_reject": 0.0,
+      "counterexample_reject": 0.0,
+      "growth_headroom": 0.0,
+      "monotonic_max_drop": 1.0,
+      "graded_max_drop": 0.0,
+      "relation_coverage": 1.0,
+      "_n": {
+       "near": 4,
+       "far": 4,
+       "foil": 4,
+       "negative": 4
+      }
+     }
+    },
+    "counters": {
+     "picks": null,
+     "emitted_picks": null,
+     "veto_hits": null,
+     "staged_m2": 192,
+     "flag_on": null,
+     "flag_off": 192,
+     "process_turn": 912,
+     "query_turns": 192,
+     "hook_calls": 192
+    },
+    "g6": "FLAG",
+    "controls_ok": true,
+    "status": "OK",
+    "confidence_write": {
+     "flag_on": 192,
+     "facts_scanned": 70656,
+     "nodes_minted": 4504,
+     "edges_created": 4483,
+     "edges_written": 70656,
+     "negation_vetoes": 9632
+    },
+    "unsat_ladder": {}
+   }
+  },
+  "unsaturated": {
+   "m123": {
+    "endpoints": {
+     "primary": {
+      "near": 1.0,
+      "far": 1.0,
+      "foil": 1.0,
+      "negative": 0.5,
+      "chance": 0.0,
+      "negative_reject": 0.5,
+      "counterexample_reject": 0.0,
+      "growth_headroom": 0.0,
+      "monotonic_max_drop": 1.0,
+      "graded_max_drop": 0.0,
+      "relation_coverage": 1.0,
+      "_n": {
+       "near": 4,
+       "far": 4,
+       "foil": 4,
+       "negative": 4
+      }
+     },
+     "sealed": {
+      "near": 1.0,
+      "far": 1.0,
+      "foil": 0.5,
+      "negative": 0.0,
+      "chance": 0.0,
+      "negative_reject": 0.0,
+      "counterexample_reject": 0.0,
+      "growth_headroom": 0.0,
+      "monotonic_max_drop": 1.0,
+      "graded_max_drop": 1.0,
+      "relation_coverage": 1.0,
+      "_n": {
+       "near": 4,
+       "far": 4,
+       "foil": 4,
+       "negative": 4
+      }
+     }
+    },
+    "counters": {
+     "picks": 96,
+     "emitted_picks": 96,
+     "veto_hits": 32,
+     "staged_m2": 192,
+     "flag_on": 192,
+     "flag_off": null,
+     "process_turn": 912,
+     "query_turns": 192,
+     "hook_calls": 192
+    },
+    "g6": "FLAG",
+    "controls_ok": true,
+    "status": "OK",
+    "confidence_write": {
+     "flag_on": 192,
+     "facts_scanned": 70656,
+     "nodes_minted": 4991,
+     "edges_created": 5030,
+     "edges_written": 70656,
+     "negation_vetoes": 9632
+    },
+    "unsat_ladder": {
+     "counters": {
+      "values_remapped": 70656,
+      "old_sum": 42393.59999994393,
+      "new_sum": 24566.399999977915
+     },
+     "ladder": {
+      "ontology#preferredrank": 0.5,
+      "preferredrank": 0.5,
+      "preferred": 0.5,
+      "ontology#normalrank": 0.35,
+      "normalrank": 0.35,
+      "normal": 0.35,
+      "ontology#deprecatedrank": 0.1,
+      "deprecatedrank": 0.1,
+      "deprecated": 0.1
+     },
+     "old_ceiling": 0.6,
+     "shipped_files_modified": false
+    }
+   },
+   "sham": {
+    "endpoints": {
+     "primary": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 1.0,
+      "negative": 0.5,
+      "chance": 0.0,
+      "negative_reject": 0.5,
+      "counterexample_reject": 0.0,
+      "growth_headroom": 0.0,
+      "monotonic_max_drop": 1.0,
+      "graded_max_drop": 0.0,
+      "relation_coverage": 1.0,
+      "_n": {
+       "near": 4,
+       "far": 4,
+       "foil": 4,
+       "negative": 4
+      }
+     },
+     "sealed": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 0.5,
+      "negative": 0.0,
+      "chance": 0.0,
+      "negative_reject": 0.0,
+      "counterexample_reject": 0.0,
+      "growth_headroom": 0.0,
+      "monotonic_max_drop": 1.0,
+      "graded_max_drop": 0.0,
+      "relation_coverage": 1.0,
+      "_n": {
+       "near": 4,
+       "far": 4,
+       "foil": 4,
+       "negative": 4
+      }
+     }
+    },
+    "counters": {
+     "picks": null,
+     "emitted_picks": null,
+     "veto_hits": 128,
+     "staged_m2": 192,
+     "flag_on": 192,
+     "flag_off": null,
+     "process_turn": 912,
+     "query_turns": 192,
+     "hook_calls": 192
+    },
+    "g6": "FLAG",
+    "controls_ok": true,
+    "status": "OK",
+    "confidence_write": {
+     "flag_on": 192,
+     "facts_scanned": 70656,
+     "nodes_minted": 4991,
+     "edges_created": 5030,
+     "edges_written": 70656,
+     "negation_vetoes": 9632
+    },
+    "unsat_ladder": {
+     "counters": {
+      "values_remapped": 70656,
+      "old_sum": 42393.59999994393,
+      "new_sum": 24566.399999977915
+     },
+     "ladder": {
+      "ontology#preferredrank": 0.5,
+      "preferredrank": 0.5,
+      "preferred": 0.5,
+      "ontology#normalrank": 0.35,
+      "normalrank": 0.35,
+      "normal": 0.35,
+      "ontology#deprecatedrank": 0.1,
+      "deprecatedrank": 0.1,
+      "deprecated": 0.1
+     },
+     "old_ceiling": 0.6,
+     "shipped_files_modified": false
+    }
+   },
+   "off1": {
+    "endpoints": {
+     "primary": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 1.0,
+      "negative": 0.5,
+      "chance": 0.0,
+      "negative_reject": 0.5,
+      "counterexample_reject": 0.0,
+      "growth_headroom": 0.0,
+      "monotonic_max_drop": 1.0,
+      "graded_max_drop": 0.0,
+      "relation_coverage": 1.0,
+      "_n": {
+       "near": 4,
+       "far": 4,
+       "foil": 4,
+       "negative": 4
+      }
+     },
+     "sealed": {
+      "near": 0.0,
+      "far": 0.0,
+      "foil": 0.5,
+      "negative": 0.0,
+      "chance": 0.0,
+      "negative_reject": 0.0,
+      "counterexample_reject": 0.0,
+      "growth_headroom": 0.0,
+      "monotonic_max_drop": 1.0,
+      "graded_max_drop": 0.0,
+      "relation_coverage": 1.0,
+      "_n": {
+       "near": 4,
+       "far": 4,
+       "foil": 4,
+       "negative": 4
+      }
+     }
+    },
+    "counters": {
+     "picks": null,
+     "emitted_picks": null,
+     "veto_hits": null,
+     "staged_m2": 192,
+     "flag_on": null,
+     "flag_off": 192,
+     "process_turn": 912,
+     "query_turns": 192,
+     "hook_calls": 192
+    },
+    "g6": "FLAG",
+    "controls_ok": true,
+    "status": "OK",
+    "confidence_write": {
+     "flag_on": 192,
+     "facts_scanned": 70656,
+     "nodes_minted": 4991,
+     "edges_created": 5030,
+     "edges_written": 70656,
+     "negation_vetoes": 9632
+    },
+    "unsat_ladder": {
+     "counters": {
+      "values_remapped": 70656,
+      "old_sum": 42393.59999994393,
+      "new_sum": 24566.399999977915
+     },
+     "ladder": {
+      "ontology#preferredrank": 0.5,
+      "preferredrank": 0.5,
+      "preferred": 0.5,
+      "ontology#normalrank": 0.35,
+      "normalrank": 0.35,
+      "normal": 0.35,
+      "ontology#deprecatedrank": 0.1,
+      "deprecatedrank": 0.1,
+      "deprecated": 0.1
+     },
+     "old_ceiling": 0.6,
+     "shipped_files_modified": false
+    }
+   }
+  }
+ },
+ "endpoint_delta": {
+  "primary": {
+   "near": 0.0,
+   "far": 0.0,
+   "foil": 0.0,
+   "negative": -0.25
+  },
+  "sealed": {
+   "near": 0.0,
+   "far": 0.0,
+   "foil": -0.25,
+   "negative": 0.0
+  }
+ }
+}
