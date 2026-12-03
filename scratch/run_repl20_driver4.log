@@ -1,0 +1,6 @@
+=== SKIP OFF_1 (n=20 artifact already present) 2026-11-29T14:48:42Z ===
+=== SKIP OFF_2 (n=20 artifact already present) 2026-11-29T14:48:42Z ===
+=== START ON 2026-11-29T14:48:42Z ===
+=== END ON adapter_rc=1 2026-11-29T15:26:47Z ===
+=== ARM ON produced no n=20 JSON, stopping (no combine) ===
+EXIT=91

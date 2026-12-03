@@ -1,0 +1,21 @@
+{
+  "boot_free": {
+    "no_engine_construction_in_reader": true,
+    "no_harness_import": true
+  },
+  "checks_passed": 41,
+  "checks_total": 41,
+  "deployable": false,
+  "failed": [],
+  "per_relation_admission": {
+    "CAUSE": true,
+    "OPPOSITE": true,
+    "PART_OF": true,
+    "PRECEDES": true
+  },
+  "production_constants": {
+    "congruence_floor": 0.2,
+    "strict_margin": 0.1
+  },
+  "self_test": "PASS"
+}

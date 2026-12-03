@@ -1,0 +1,95 @@
+{
+ "n_per_pool": 14,
+ "selected": 28,
+ "by_pool": {
+  "primary": {
+   "count": 14,
+   "ids": [
+    "rsi_cc0_041",
+    "rsi_cc0_083",
+    "rsi_cc0_001",
+    "rsi_cc0_004",
+    "rsi_cc0_005",
+    "rsi_cc0_007",
+    "rsi_cc0_008",
+    "rsi_cc0_009",
+    "rsi_cc0_010",
+    "rsi_cc0_013",
+    "rsi_cc0_016",
+    "rsi_cc0_020",
+    "rsi_cc0_022",
+    "rsi_cc0_023"
+   ]
+  },
+  "sealed": {
+   "count": 14,
+   "ids": [
+    "rsi_cc0_048",
+    "rsi_cc0_098",
+    "rsi_cc0_131",
+    "rsi_cc0_000",
+    "rsi_cc0_002",
+    "rsi_cc0_003",
+    "rsi_cc0_006",
+    "rsi_cc0_011",
+    "rsi_cc0_012",
+    "rsi_cc0_014",
+    "rsi_cc0_015",
+    "rsi_cc0_017",
+    "rsi_cc0_018",
+    "rsi_cc0_019"
+   ]
+  }
+ },
+ "diverse_gold": [
+  {
+   "id": "rsi_cc0_041",
+   "pool": "primary",
+   "subject": "fruit",
+   "gold": "wild food",
+   "ranks": [
+    "deprecatedrank",
+    "normalrank"
+   ]
+  },
+  {
+   "id": "rsi_cc0_083",
+   "pool": "primary",
+   "subject": "pulley",
+   "gold": "wheel",
+   "ranks": [
+    "deprecatedrank",
+    "normalrank"
+   ]
+  },
+  {
+   "id": "rsi_cc0_048",
+   "pool": "sealed",
+   "subject": "grain",
+   "gold": "wild food",
+   "ranks": [
+    "normalrank",
+    "preferredrank"
+   ]
+  },
+  {
+   "id": "rsi_cc0_098",
+   "pool": "sealed",
+   "subject": "shrub",
+   "gold": "understory",
+   "ranks": [
+    "deprecatedrank"
+   ]
+  },
+  {
+   "id": "rsi_cc0_131",
+   "pool": "sealed",
+   "subject": "tree",
+   "gold": "trunk",
+   "ranks": [
+    "deprecatedrank",
+    "normalrank"
+   ]
+  }
+ ]
+}

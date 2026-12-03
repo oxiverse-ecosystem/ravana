@@ -1,0 +1,38 @@
+experiment(ri-cc0): full A/B PASS, density sweep, RSI redesign gate
+
+Pre-registered next A/B on the 86 set-A items, one process, PYTHONHASHSEED=0.
+Imports the unchanged prior probe; changes only the declared channel arm.
+No gate, threshold, item, prompt, scorer, engine, production file or shipped
+RSI harness was touched.
+
+Endpoints (all fixed guardrails unchanged from PR #580):
+- FULL 86/86 picks and correct; SHAM 0; OFF 0; negation 0
+- H1 credibility inversion 86/86 = 1.00 (>= 0.80)
+- H2 same-relation ambiguity 0/31 (unchanged honest limit)
+- C7 order invariance 135/135; RSI contrast 0 picks in 288 rows
+- results JSON byte-identical across two runs (sha256 1ebf6601...)
+
+Channel-density sweep 1 -> all real CC0 statements (set A): FULL accuracy
+0.419 -> 0.698 -> 0.872 -> 0.897 -> 0.942 -> 1.000 at d >= 6; pick stability
+equals accuracy; SHAM 0, negation 0 and C7 invariant at every density; H1
+eligible-rate 1.00 at every scorable density (undefined at d=1, 0 eligible).
+
+Decision: RSI redesign is the ONLY path. The relation is given free and still
+0/288 rows name an arbitrary hash-picked gold; 144 rows have channel records
+but 0 name a displayed option. Information deficit, not a threshold fault.
+Shipped RSI/gates remain FAIL and unmodified; exact unapplied harness changes
+are in docs/investigations/RSI_REDESIGN_GATE_PROPOSAL.md.
+
+Brain grounding (verified ledger in RI_REALCHANNEL_RESULT.md):
+- Gick & Holyoak (1983), Cognitive Psychology 15(1):1-38, doi:10.1016/0010-0285(83)90002-6
+  -- >=2 analogs induce a schema that predicts transfer (demos are other subjects).
+- Gentner & Namy (2006), Current Directions in Psychological Science 15(6),
+  doi:10.1111/j.1467-8721.2006.00456.x -- relational commonalities over attributes
+  (pick follows the taught relation and resists the credibility lure, H1).
+- Johnson, Hashtroudi & Lindsay (1993), Psychological Bulletin 114(1):3-28,
+  doi:10.1037/0033-2909.114.1.3 -- source memory is not item memory (SHAM=0).
+- Tulving & Thomson (1973), Psychological Review 80(5):352-373,
+  doi:10.1037/h0020071 -- encoding specificity: no gold trace in the declared
+  channel means no source-admitted channel can answer (redesign argument).
+Mapping a symbolic read path to hippocampus/neocortex is ANALOGY, and treating
+a forced pick as "transfer" is EXTRAPOLATION.

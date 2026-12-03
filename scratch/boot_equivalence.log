@@ -1,0 +1,141 @@
+  [GloVe] Loaded 400001 projected vectors from cache (100D -> 64D)
+  [Loaded] Remembered 2167 words from before!
+ARM=off FLAG=None DUAL=True CACHE_ENABLED=False
+  [ground_query] input='lion is a cat.'
+  [ground_query] pfc qtype='general' groups=['lion is a cat']
+  [ground_query] query_phrase='lion is a cat' words=['lion', 'cat']
+  [ground_query] input='what is a lion?'
+  [ground_query] pfc qtype='what_is' groups=['a lion']
+  [ground_query] query_phrase='a lion' words=['lion']
+  [consult_internal] subject='lion'
+  [consult_internal] MISS subject='lion'
+  [ground_query] input='what is a lion?'
+  [ground_query] pfc qtype='what_is' groups=['a lion']
+  [ground_query] query_phrase='a lion' words=['lion']
+  [ground_query] input='what is a lion?'
+  [ground_query] pfc qtype='what_is' groups=['a lion']
+  [ground_query] query_phrase='a lion' words=['lion']
+  [ground_query] input='what is a lion?'
+  [ground_query] pfc qtype='what_is' groups=['a lion']
+  [ground_query] query_phrase='a lion' words=['lion']
+  [ground_query] input='heat causes steam.'
+  [ground_query] pfc qtype='general' groups=['heat causes steam']
+  [ground_query] query_phrase='heat causes steam' words=['heat', 'causes', 'steam']
+  [ground_query] input='heat causes steam.'
+  [ground_query] pfc qtype='general' groups=['heat causes steam']
+  [ground_query] query_phrase='heat causes steam' words=['heat', 'causes', 'steam']
+  [ground_query] input='heat causes steam.'
+  [ground_query] pfc qtype='general' groups=['heat causes steam']
+  [ground_query] query_phrase='heat causes steam' words=['heat', 'causes', 'steam']
+  [ground_query] input='what causes steam?'
+  [ground_query] pfc qtype='hypothetical' groups=['what causes steam']
+  [ground_query] query_phrase='what causes steam' words=['causes', 'steam']
+  [consult_internal] subject='steam'
+  [consult_internal] HIT definition len=56 preview='directed against these blades, causing the rotor to spin'
+  [ground_query] input='what causes steam?'
+  [ground_query] pfc qtype='hypothetical' groups=['what causes steam']
+  [ground_query] query_phrase='what causes steam' words=['causes', 'steam']
+  [ground_query] input='what causes steam?'
+  [ground_query] pfc qtype='hypothetical' groups=['what causes steam']
+  [ground_query] query_phrase='what causes steam' words=['causes', 'steam']
+  [ground_query] input='what causes steam?'
+  [ground_query] pfc qtype='hypothetical' groups=['what causes steam']
+  [ground_query] query_phrase='what causes steam' words=['causes', 'steam']
+ARM_RESULT={"arm": "off", "bind_cache_entries": 0, "digest": "e160be7220344999add82a93cda3b7b35780a38cf82cbd25e106ffbc64f8a7be", "edges": 18995, "flag": null, "hrr_facts": 7, "parts": {"digest": "e160be7220344999add82a93cda3b7b35780a38cf82cbd25e106ffbc64f8a7be", "edges": "563289f2afeb584a387880d8d5425551366148a17b0a76b94bf74819d05eb963", "facts": "0af20a9a9b57236cbbb1016b128879e14b20fe2937fb47c871a8f74f2fd0bbb5", "nodes": "a8beb49247cc8831cd9222baffabede5ccdbdf11bfeb533a94c53eed4411ba52"}, "replies": ["noted.", "honestly, lion is a bit outside what i know right now i'd love to hear your take first.", "i don't really have a solid grasp on that so far what do you make of it.", "sun leads to heat, and heat leads to steam"]}
+  [GloVe] Loaded 400001 projected vectors from cache (100D -> 64D)
+  [Loaded] Remembered 2167 words from before!
+ARM=off2 FLAG=None DUAL=True CACHE_ENABLED=False
+  [ground_query] input='lion is a cat.'
+  [ground_query] pfc qtype='general' groups=['lion is a cat']
+  [ground_query] query_phrase='lion is a cat' words=['lion', 'cat']
+  [ground_query] input='what is a lion?'
+  [ground_query] pfc qtype='what_is' groups=['a lion']
+  [ground_query] query_phrase='a lion' words=['lion']
+  [consult_internal] subject='lion'
+  [consult_internal] MISS subject='lion'
+  [ground_query] input='what is a lion?'
+  [ground_query] pfc qtype='what_is' groups=['a lion']
+  [ground_query] query_phrase='a lion' words=['lion']
+  [ground_query] input='what is a lion?'
+  [ground_query] pfc qtype='what_is' groups=['a lion']
+  [ground_query] query_phrase='a lion' words=['lion']
+  [ground_query] input='what is a lion?'
+  [ground_query] pfc qtype='what_is' groups=['a lion']
+  [ground_query] query_phrase='a lion' words=['lion']
+  [ground_query] input='heat causes steam.'
+  [ground_query] pfc qtype='general' groups=['heat causes steam']
+  [ground_query] query_phrase='heat causes steam' words=['heat', 'causes', 'steam']
+  [ground_query] input='heat causes steam.'
+  [ground_query] pfc qtype='general' groups=['heat causes steam']
+  [ground_query] query_phrase='heat causes steam' words=['heat', 'causes', 'steam']
+  [ground_query] input='heat causes steam.'
+  [ground_query] pfc qtype='general' groups=['heat causes steam']
+  [ground_query] query_phrase='heat causes steam' words=['heat', 'causes', 'steam']
+  [ground_query] input='what causes steam?'
+  [ground_query] pfc qtype='hypothetical' groups=['what causes steam']
+  [ground_query] query_phrase='what causes steam' words=['causes', 'steam']
+  [consult_internal] subject='steam'
+  [consult_internal] HIT definition len=56 preview='directed against these blades, causing the rotor to spin'
+  [ground_query] input='what causes steam?'
+  [ground_query] pfc qtype='hypothetical' groups=['what causes steam']
+  [ground_query] query_phrase='what causes steam' words=['causes', 'steam']
+  [ground_query] input='what causes steam?'
+  [ground_query] pfc qtype='hypothetical' groups=['what causes steam']
+  [ground_query] query_phrase='what causes steam' words=['causes', 'steam']
+  [ground_query] input='what causes steam?'
+  [ground_query] pfc qtype='hypothetical' groups=['what causes steam']
+  [ground_query] query_phrase='what causes steam' words=['causes', 'steam']
+ARM_RESULT={"arm": "off2", "bind_cache_entries": 0, "digest": "e160be7220344999add82a93cda3b7b35780a38cf82cbd25e106ffbc64f8a7be", "edges": 18995, "flag": null, "hrr_facts": 7, "parts": {"digest": "e160be7220344999add82a93cda3b7b35780a38cf82cbd25e106ffbc64f8a7be", "edges": "563289f2afeb584a387880d8d5425551366148a17b0a76b94bf74819d05eb963", "facts": "0af20a9a9b57236cbbb1016b128879e14b20fe2937fb47c871a8f74f2fd0bbb5", "nodes": "a8beb49247cc8831cd9222baffabede5ccdbdf11bfeb533a94c53eed4411ba52"}, "replies": ["noted.", "honestly, lion is a bit outside what i know right now i'd love to hear your take first.", "i don't really have a solid grasp on that so far what do you make of it.", "sun leads to heat, and heat leads to steam"]}
+  [GloVe] Loaded 400001 projected vectors from cache (100D -> 64D)
+  [Loaded] Remembered 2167 words from before!
+ARM=on FLAG=1 DUAL=True CACHE_ENABLED=True
+  [ground_query] input='lion is a cat.'
+  [ground_query] pfc qtype='general' groups=['lion is a cat']
+  [ground_query] query_phrase='lion is a cat' words=['lion', 'cat']
+  [ground_query] input='what is a lion?'
+  [ground_query] pfc qtype='what_is' groups=['a lion']
+  [ground_query] query_phrase='a lion' words=['lion']
+  [consult_internal] subject='lion'
+  [consult_internal] MISS subject='lion'
+  [ground_query] input='what is a lion?'
+  [ground_query] pfc qtype='what_is' groups=['a lion']
+  [ground_query] query_phrase='a lion' words=['lion']
+  [ground_query] input='what is a lion?'
+  [ground_query] pfc qtype='what_is' groups=['a lion']
+  [ground_query] query_phrase='a lion' words=['lion']
+  [ground_query] input='what is a lion?'
+  [ground_query] pfc qtype='what_is' groups=['a lion']
+  [ground_query] query_phrase='a lion' words=['lion']
+  [ground_query] input='heat causes steam.'
+  [ground_query] pfc qtype='general' groups=['heat causes steam']
+  [ground_query] query_phrase='heat causes steam' words=['heat', 'causes', 'steam']
+  [ground_query] input='heat causes steam.'
+  [ground_query] pfc qtype='general' groups=['heat causes steam']
+  [ground_query] query_phrase='heat causes steam' words=['heat', 'causes', 'steam']
+  [ground_query] input='heat causes steam.'
+  [ground_query] pfc qtype='general' groups=['heat causes steam']
+  [ground_query] query_phrase='heat causes steam' words=['heat', 'causes', 'steam']
+  [ground_query] input='what causes steam?'
+  [ground_query] pfc qtype='hypothetical' groups=['what causes steam']
+  [ground_query] query_phrase='what causes steam' words=['causes', 'steam']
+  [consult_internal] subject='steam'
+  [consult_internal] HIT definition len=56 preview='directed against these blades, causing the rotor to spin'
+  [ground_query] input='what causes steam?'
+  [ground_query] pfc qtype='hypothetical' groups=['what causes steam']
+  [ground_query] query_phrase='what causes steam' words=['causes', 'steam']
+  [ground_query] input='what causes steam?'
+  [ground_query] pfc qtype='hypothetical' groups=['what causes steam']
+  [ground_query] query_phrase='what causes steam' words=['causes', 'steam']
+  [ground_query] input='what causes steam?'
+  [ground_query] pfc qtype='hypothetical' groups=['what causes steam']
+  [ground_query] query_phrase='what causes steam' words=['causes', 'steam']
+ARM_RESULT={"arm": "on", "bind_cache_entries": 18, "digest": "e160be7220344999add82a93cda3b7b35780a38cf82cbd25e106ffbc64f8a7be", "edges": 18995, "flag": "1", "hrr_facts": 7, "parts": {"digest": "e160be7220344999add82a93cda3b7b35780a38cf82cbd25e106ffbc64f8a7be", "edges": "563289f2afeb584a387880d8d5425551366148a17b0a76b94bf74819d05eb963", "facts": "0af20a9a9b57236cbbb1016b128879e14b20fe2937fb47c871a8f74f2fd0bbb5", "nodes": "a8beb49247cc8831cd9222baffabede5ccdbdf11bfeb533a94c53eed4411ba52"}, "replies": ["noted.", "honestly, lion is a bit outside what i know right now i'd love to hear your take first.", "i don't really have a solid grasp on that so far what do you make of it.", "sun leads to heat, and heat leads to steam"]}
+OFF_VS_OFF2_PARTS={"digest": true, "edges": true, "facts": true, "nodes": true}
+OFF_VS_OFF2_EDGE_DIFFS=0 FIRST=[]
+OFF_VS_ON_PARTS={"digest": true, "edges": true, "facts": true, "nodes": true}
+OFF_VS_ON_EDGE_DIFFS=0 FIRST=[]
+BASELINE_CONTROL_PASS=True
+BOOT_REPLIES_EQUAL=True
+BOOT_DIGEST_OFF=e160be7220344999add82a93cda3b7b35780a38cf82cbd25e106ffbc64f8a7be
+BOOT_DIGEST_ON=e160be7220344999add82a93cda3b7b35780a38cf82cbd25e106ffbc64f8a7be
+BOOT_EQUIVALENCE=PASS

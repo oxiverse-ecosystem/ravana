@@ -1,0 +1,23 @@
+scratch+docs(rsi-cc0): rank-diverse unsaturated live run — F8 NO-GO, B1 keying defect
+
+Sequential checkpointed rank-diverse RSI-CC0 live A/B completed
+(FULL_DRIVER_EXIT=0). Three arms READ(m123)/SHAM/OFF on isolated fresh stores,
+compression --max-per-pool 14 --resume.
+
+- READ near/far: primary 1.000/1.000, sealed 0.9286/1.000 (sealed near de-saturated
+  from 1.000). SHAM flat 0/0 picks=0; OFF flat. Controls hold (READ>SHAM, SHAM==OFF).
+- Frozen repaired evaluator: NO-GO — INSTRUMENT INVALID: B1; fired F8, B1.
+  - F8 GENUINE: READ foil correct-reject 0.3571/0.4107 < REJECT_FLOOR 0.50. Reader
+    still endorses wrong foil options too often. The real blocker on mechanism PASS.
+  - B1 FALSE: reads confidence_write.values_remapped (absent in report schema) while
+    the ladder counter lives under unsat_ladder.counters.values_remapped = 989184 in
+    every arm with old_sum 593510 -> new_sum 343930. The remap fired; B1 is a
+    report-keying defect in the scratch evaluator, not a missing write.
+  - B2/B3/B4 PASS. No shipped gate/threshold/item/prompt/scorer/confidence changed.
+
+Named remaining gaps: (1) foil correct-reject below floor (capability); (2) ladder
+de-saturation weak at n=14 — all in-pool gold tiers clear the CC0 floor, sealed
+near only 1.000->0.9286; larger-n still the named measurement; (3) B1 key must read
+unsat_ladder.counters.values_remapped.
+
+DOCS-ONLY + scratch artifacts (git add -f). No production code touched.

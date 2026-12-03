@@ -1,0 +1,8 @@
+==============================================================================
+RAVANA-LEARN-5 / RSI-CC0 -- SEPARATE NEW BENCHMARK (shipped RSI untouched)
+==============================================================================
+  items=145 primary=69 sealed=76 manifest_sha256=04f9bc4a53efb774ac68bbcf4cb426aa1e709ec5c5f042ed106882885f642997
+  snapshot_sha256=4e9f0c92550d80b3e1e837b187d0e44c973f069ffc50d2d059714a23a5194cfb flag=RAVANA_RSI_CC0(enabled=False)
+
+FAKE ARM: C1-C8=OK decide=PASS | anti-fake=FAIL(expected) backend-live=FAIL(expected)
+FAKE ARM CONTROL VERDICT: CORRECT (exit 1 is the required outcome)
