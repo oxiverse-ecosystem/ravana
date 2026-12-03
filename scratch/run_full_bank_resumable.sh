@@ -12,12 +12,12 @@ BASE="C:/Users/Likhith/Documents/projects/ravana_trak_perf/scratch/full_bank_dat
 OUT="C:/Users/Likhith/Documents/projects/ravana_trak_perf/scratch/full_bank_out"
 mkdir -p "$BASE" "$OUT"
 echo "FULL_BANK_START $(date -u +%FT%TZ)" >> "$OUT/driver.log"
-for SPEC in "OFF:off1" "OFF2:off2" "M123:m123" "ARBITRATION:arb" "SHAM:sham"; do
+for SPEC in "OFF:off1" "OFF2:off2" "M1+M2+M3:m123" "ARBITRATION:arb" "SHAM:sham"; do
   A="${SPEC%%:*}"; T="${SPEC##*:}"
   REPORT="$OUT/trak_${T}.json"
   CP="$REPORT.checkpoints"
   echo "ARM_START $A $T $(date -u +%FT%TZ)" >> "$OUT/driver.log"
-  for N in $(seq 1 32); do
+  for N in $(seq 1 120); do
     timeout 2700 "$PY" scratch/m123_combined_runner.py --stage trak \
       --arm "$A" --tag "$T" --full-bank --resume \
       --base "$BASE" --out "$REPORT" >> "$OUT/run.log" 2>&1
