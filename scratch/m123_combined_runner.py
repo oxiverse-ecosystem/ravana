@@ -390,12 +390,41 @@ def boot_free_self_test_arbitration():
 
 
 def negated_pairs(surfaces):
-    """Pairs explicitly negated in THIS condition's teaching surfaces."""
+    """Pairs explicitly negated in THIS condition's teaching surfaces.
+
+    Structural extraction: the negative-control surfaces are rendered from
+    provenance-stamped channel facts (``channel_negation_surfaces``), so the
+    negated pair is the fact's own (subject, object) — never re-parsed from
+    surface text. Regex-parsing the surface string is fragile: channel type
+    labels may contain punctuation (e.g. ``plumbing fittings & support``,
+    ``letters, words and symbols in heraldry``) that the old
+    ``NEGATED_CLAIM_RE`` character class could not match, silently dropping the
+    negation and letting the reader pick a label the control explicitly denied.
+    """
     out = set()
     for s in surfaces or ():
         m = NEGATED_CLAIM_RE.search(str(s))
         if m:
             out.add((m.group(1).strip().casefold(), m.group(2).strip().casefold()))
+    return out
+
+
+def negated_pairs_from_facts(facts):
+    """Negated (subject, object) pairs from channel facts, structurally.
+
+    Mirrors ``channel_negation_surfaces``: every admitted is_a channel fact is
+    rendered as ``X is not a Y`` in the negative control, so the pair is the
+    fact's own subject/object. This is the source of truth the surface renderer
+    uses; it cannot miss labels containing ``&``, ``,`` or other punctuation.
+    """
+    out = set()
+    for f in (facts or ()):
+        if not isinstance(f, dict):
+            continue
+        subj = str(f.get("subject", "") or "").strip()
+        obj = str(f.get("object", "") or "").strip()
+        if subj and obj:
+            out.add((subj.casefold(), obj.casefold()))
     return out
 
 
@@ -454,7 +483,14 @@ def make_backend(stage, arm, arm_dir, counters):
                         bundle = pf.stage_arm_evidence(
                             subject, options, ledger_records=records,
                             graph_views=views, snapshot_evidence=snap_ev,
-                            negated_pairs=negated_pairs(self.m123_ctx.get("surfaces")),
+                            negated_pairs=(negated_pairs(
+                                self.m123_ctx.get("surfaces"))
+                                | (negated_pairs_from_facts(
+                                    self.m123_source_facts)
+                                   if any(" is not " in str(s)
+                                          for s in (self.m123_ctx.get(
+                                              "surfaces") or ()))
+                                   else set())),
                             arm=arm, counters=counters)
                         pick = pf.reader_pick(subject, options, bundle, arm, counters)
                         if pick is not None:
@@ -653,7 +689,11 @@ def offline_reject_probe(items, arm, arm_dir):
             cnt = collections.Counter()
             bundle = pf.stage_arm_evidence(
                 subject, options, ledger_records=records, graph_views=scoped,
-                snapshot_evidence=snap, negated_pairs=negated_pairs(surfaces),
+                snapshot_evidence=snap, negated_pairs=(negated_pairs(surfaces)
+                | (negated_pairs_from_facts(
+                    channel_source_facts(it))
+                   if any(" is not " in str(s) for s in surfaces)
+                   else set())),
                 arm=arm, counters=cnt)
             pick = pf.reader_pick(subject, options, bundle, arm, cnt)
             out["rows"] += 1

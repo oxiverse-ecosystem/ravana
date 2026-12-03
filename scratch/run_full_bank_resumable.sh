@@ -12,7 +12,7 @@ BASE="C:/Users/Likhith/Documents/projects/ravana_trak_perf/scratch/full_bank_dat
 OUT="C:/Users/Likhith/Documents/projects/ravana_trak_perf/scratch/full_bank_out"
 mkdir -p "$BASE" "$OUT"
 echo "FULL_BANK_START $(date -u +%FT%TZ)" >> "$OUT/driver.log"
-for SPEC in "OFF:off1" "OFF2:off2" "M123:m123" "ARBITRATION:arb" "SHAM:sham"; do
+for SPEC in "OFF:off1" "OFF2:off2" "M1+M2+M3:m123" "ARBITRATION:arb" "SHAM:sham"; do
   A="${SPEC%%:*}"; T="${SPEC##*:}"
   REPORT="$OUT/trak_${T}.json"
   CP="$REPORT.checkpoints"
