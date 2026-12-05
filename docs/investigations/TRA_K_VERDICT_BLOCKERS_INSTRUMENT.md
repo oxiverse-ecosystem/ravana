@@ -84,6 +84,37 @@ the six worst-drifted items at position 0 and at position N through the real
 re-run stays unproven until the drifted-item test reports identical digests
 **and** a re-run shows OFF == OFF2.
 
+### Determinism proven on the worst-drifted items (2026-12-05)
+
+`scratch/det_drifted_items.py` re-scored the **six worst-drifted items** at
+position 0 and at position N through the real `measure_tra_k.run_sweep` path,
+each from a fresh copy of the archived store:
+
+```
+  tra_k_0265: 449e3e1f9a17 vs 449e3e1f9a17 IDENTICAL=True
+  tra_k_0100: 8a09fcd02011 vs 8a09fcd02011 IDENTICAL=True
+  tra_k_0067: 7319cebbe40c vs 7319cebbe40c IDENTICAL=True
+  tra_k_0299: ecc07060fbb7 vs ecc07060fbb7 IDENTICAL=True
+  tra_k_0298: 57558f7a2791 vs 57558f7a2791 IDENTICAL=True
+  tra_k_0043: 144ff4662d0c vs 144ff4662d0c IDENTICAL=True
+DETERMINISM_ON_DRIFTED_ITEMS: PASS
+```
+
+These are precisely the items that previously disagreed with themselves across
+chunk positions (9, 8, 8, 7, 7 and 5 graded rows respectively). All six now
+produce byte-identical rows regardless of process position — so the
+`FunctionClass` singleton **was** the mechanism, and the residual-RNG
+hypothesis above is disproved by construction.
+
+Caveat: this proves the mechanism on the worst offenders, not the full bank.
+The formal S4 check still requires the OFF/OFF2 re-run.
+
+### S4 re-run launched (2026-12-05 06:17Z)
+`scratch/run_s4_rerun.sh` re-scores OFF and OFF2 from scratch with the fix
+(chunked at 2700 s, fully resumable, both reports and both checkpoint dirs
+backed up as `*.pre_s4fix_20261205T061700Z`), then re-runs the official
+evaluator. Expected wall clock ≈ 58 h from the measured 28.98 h/arm.
+
 ---
 
 ## Blocker 2 — S1 (`F5` reject leak) is over-scoped by the probe, not by the registered falsifier
