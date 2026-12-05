@@ -55,33 +55,34 @@ re-run. Measured cost from the OFF checkpoints: **28.98 h per 400-item arm**,
 i.e. **~58 h for OFF + OFF2**. A targeted re-run of only the 117 drifted items
 (x2) is **~25 h**.
 
-### IMPORTANT — the fix is necessary but may not be sufficient
-PR #596 closes the `FunctionClass` singleton, which is proven to matter. But a
-second, independent nondeterminism source exists in the **response generator**:
-`ravana/src/ravana/chat/response_gen.py` uses **unseeded global RNG** on the
-response path —
+### IMPORTANT — is the fix sufficient?
+PR #596 closes the `FunctionClass` singleton, which is proven to matter. The
+open question is whether it is the *only* process-position dependence.
 
-| line | call | effect |
-|---|---|---|
-| 8300 | `if random.random() < 0.5:` | appends one of 3 follow-up questions, or none |
-| 4644 | `random.choice([...])` + `random.random() < 0.5` | picks opener wording and closer |
-| 1827 | `if random.random() < 0.5:` | joins a sentence with "and " |
-| 683/833/876/900/924/939/1170/1176 | `np.random.randn(...)` | literal embedding vectors |
+**Global RNG is NOT a candidate.** `CognitiveChatEngine.__init__` already
+reseeds both globals on every construction:
 
-These draw from the **process-global** `random` / `numpy.random` streams, so how
-many draws an earlier engine consumed changes what a later engine emits. That
-is the same class of chunk-position dependence as the `FunctionClass` bug, via a
-different mechanism.
+```
+engine.py:912   def __init__(self, dim=64, seed=42, ...):
+engine.py:919       np.random.seed(seed)
+engine.py:943       random.seed(seed)      # "same seed + same inputs = same SHA256"
+```
 
-Whether these lines can change a *graded* field (`verdict` / `target`) or only
-the *surface text* is the open question — the 186 drifted rows are graded-field
-differences, but they may be downstream of a text-only draw that changes
-parse/slot behaviour.
+`RealBackend.reset_for_item` sets `self._engine = None`, so every item builds
+a fresh engine and therefore re-seeds the global streams to 42. The unseeded
+`random.random()` / `np.random.randn()` calls in `response_gen.py`
+(lines 683/833/876/900/924/939/1827/4644/8300) therefore draw from a stream
+that is reset per item, not from whatever an earlier engine left behind.
 
-**Status:** root-caused, not yet fixed. Any claim that S4 will go green after a
-re-run is **UNVERIFIED** until either (a) these draws are made deterministic
-(seeded per engine, or given a per-engine `RandomState`), or (b) a re-run
-empirically shows OFF == OFF2.
+So the residual candidate is **module-level mutable state other than
+`FunctionClass`**, or the drift is *fully* explained by the `FunctionClass`
+bug. That is being settled empirically: `scratch/det_drifted_items.py` re-scores
+the six worst-drifted items at position 0 and at position N through the real
+`measure_tra_k.run_sweep` path and compares row digests.
+
+**Status:** UNVERIFIED either way. Any claim that S4 will go green after a
+re-run stays unproven until the drifted-item test reports identical digests
+**and** a re-run shows OFF == OFF2.
 
 ---
 
