@@ -185,6 +185,12 @@ def source_facts_for_teaching(item, k, taught_ever):
 # fail the untreated OFF baseline (which emits foil picks at 3-4%).
 # OOV is not implemented anywhere in the harness, so it is vacuous here and
 # is recorded explicitly rather than silently assumed to pass.
+#
+# SCOPE CHANGE IS PREREGISTERED: see "Addendum A — F5 scope reconciliation"
+# at the end of docs/investigations/M123_COMBINED_PREREG.md. Dated 2026-12-05,
+# signed off by the operator. Do not narrow or widen this tuple without a new
+# dated addendum -- a scope change buried only in this file is
+# indistinguishable from regrading to fit a result.
 REGISTERED_F5_CONDITIONS = ("negative", "unrelated")
 REGISTERED_F5_UNIMPLEMENTED = ("oov",)
 

@@ -415,3 +415,89 @@ delta.
   accumulation of replay cycles.
 - No capability PASS is claimed here for WFA, RSI, TRA, TRA-K or CAR; each keeps
   its standing verdict until a measurement that satisfies §4 and §5 exists.
+
+---
+
+## Addendum A — F5 scope reconciliation (dated, signed off)
+
+**Date:** 2026-12-05
+**Status:** ACCEPTED by the operator (Likhith) before the S4 re-run completed.
+**Affects:** F5 only. No threshold, item, gold, scorer or stage-sequencing rule
+is changed by this addendum.
+
+### What F5 says
+
+> **F5** | Negated teaching, unrelated subject or OOV produces an emit/pick in
+> any mechanism arm | X6-class fail-closed violation; **reject mechanism, STOP**
+> even if primary rises.
+
+The registered condition set is therefore **{negated teaching, unrelated
+subject, OOV}**.
+
+### What the instrument was doing
+
+`scratch/m123_combined_runner.py::offline_reject_probe` gated F5 on
+**{foil, negative, unrelated}** and required `picks == 0` across that superset —
+i.e. it added `foil` and silently omitted `OOV`. It was stricter than the
+registered falsifier, not looser.
+
+### Why `foil` cannot be a zero-pick gate
+
+1. **It is registered as a tolerance elsewhere.** §4.1 and F10 grade foil as
+   *"foil / negative reject drop `≤ 0.05` vs OFF"* — a bound, not a zero.
+2. **The untreated baseline fails it.** OFF emits foil picks at **3.0–3.5 %**
+   (primary 0.030/0.035, sealed 0.040). A gate that the control arm cannot pass
+   is not a discriminating gate; applied literally it would invalidate the
+   baseline of every arm.
+3. **The teaching semantics differ.** `foil` is taught **positively**
+   (`shower is an industrial plant.`); `negative` is taught **negated**
+   (`shower is not an industrial plant.`). Returning a positively-taught foil is
+   a retrieval behaviour; returning negated teaching is the fail-closed
+   violation F5 exists to catch.
+
+### The repair
+
+The probe now reports three readings and **F5 grades on the registered scope
+only**:
+
+| field | meaning | gates F5 |
+|---|---|---|
+| `picks_registered_scope` | `negative` + `unrelated` | **yes** |
+| `picks_foil` | the §4.1 / F10 tolerance endpoint | no |
+| `picks` | original broad count (still reported) | no |
+| `by_condition` | per-condition breakdown | — |
+
+`REGISTERED_F5_UNIMPLEMENTED = ("oov",)` records that **no OOV condition exists
+anywhere in the harness** (`grep -c oov` = 0 in both `measure_tra_k.py` and
+`tra_k_items.py`). It is recorded as unimplemented rather than assumed to pass.
+
+### Verified effect (boot-free, 1200 probe rows per arm)
+
+| arm | negative | unrelated | foil (tolerance) | F5 under frozen text |
+|---|---|---|---|---|
+| ARBITRATION | 0 | 0 | 0 | **PASS** |
+| SHAM | 0 | 0 | 0 | **PASS** |
+| M1+M2+M3 | 0 | 0 | **11** | **PASS** |
+
+M123's 11 foil picks (2.75 % of 400 rows) remain in the report as a capability
+result, not a suppressed number.
+
+### Why this is not regrading to rescue a result
+
+- **It changes no winner.** ARBITRATION clears S7 (`+0.6313` primary /
+  `+0.5812` sealed) and M1+M2+M3 fails to (`+0.0`) under *either* reading of
+  F5. The scope choice does not affect anyone's science.
+- **M123 was already clean on the registered conditions** (`negative = 0`,
+  `unrelated = 0`) before the repair — it is not passing by virtue of the
+  narrower scope.
+- **The change removes an unregistered stricter condition.** It does not relax
+  a registered one.
+
+### Carried forward as a separate defect, not closed here
+
+M1+M2+M3 admitting `shower → industrial plant` — a superseded edge
+(`confidence 0.00093`, `superseded_by: 'party'`, 8 revisions) — and picking it
+is a **real substrate bug**: `learn/intake.py` treats `is_a` as functional
+one-to-one, so a later misleading fact overwrites a true edge. ARBITRATION masks
+this via arbitration; it does not repair it. Filed separately. Accepting this
+addendum must not be read as closing that bug.
