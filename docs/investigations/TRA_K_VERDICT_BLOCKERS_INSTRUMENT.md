@@ -189,6 +189,31 @@ ARBITRATION arm fixes, and ARBITRATION records **0**.
 **This repair needs sign-off before the verdict is quoted**, because it
 changes which conditions a registered falsifier gates on.
 
+### Verified outcome (2026-12-05, boot-free)
+Re-ran the probe on all three saved stores (1200 rows each):
+
+| arm | registered scope (neg/unrel) | foil | broad | F5 under frozen text |
+|---|---|---|---|---|
+| ARBITRATION | 0 | 0 | 0 | **PASS** |
+| SHAM | 0 | 0 | 0 | **PASS** |
+| M1+M2+M3 | 0 | **11** | 11 | **PASS** (foil reported) |
+
+M123's report was then regenerated (`status=OK`, `falsifiers_local=[]`) with
+both readings preserved: `picks_foil=11`, `picks_registered_scope=0`.
+
+**Official evaluator after the repair: 8/9 checks pass** —
+S1, S2, S3, S5, S6, S7, S8, S9 green; **only S4 remains red**, and only because
+the OFF/OFF2 reports were produced before the determinism fix.
+
+Science endpoints are unchanged by the repair (S7):
+
+| pool | ARB taught far | M123 taught far | gain | cold null |
+|---|---|---|---|---|
+| primary | **0.9313** | 0.3000 | **+0.6313** | 0.0 |
+| sealed | **0.9500** | 0.3688 | **+0.5812** | 0.0 |
+
+Both gains clear the pre-registered `+0.50` bar on both pools.
+
 ---
 
 ## Correction to an earlier claim
