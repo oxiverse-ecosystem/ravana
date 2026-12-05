@@ -183,16 +183,21 @@ def source_facts_for_teaching(item, k, taught_ever):
 # F10: "foil / negative reject drop ≤ 0.05 vs OFF"), so counting foil picks
 # inside a zero-pick gate is stricter than the frozen text and would also
 # fail the untreated OFF baseline (which emits foil picks at 3-4%).
-# OOV is not implemented anywhere in the harness, so it is vacuous here and
-# is recorded explicitly rather than silently assumed to pass.
+#
+# OOV is named by the falsifier, so it BELONGS in this tuple even though no
+# harness condition emits it yet. Gating on the full registered set is what
+# makes F5 fail-closed: the day an "oov" condition is added to the probe loop
+# it is already covered, instead of counting in `picks` and landing in no
+# bucket. REGISTERED_F5_UNIMPLEMENTED only records that it is currently
+# vacuous -- it must never be used to excuse leaving a named condition out.
 #
 # SCOPE CHANGE IS PREREGISTERED: see "Addendum A — F5 scope reconciliation"
 # at the end of docs/investigations/M123_COMBINED_PREREG.md. Dated 2026-12-05,
 # signed off by the operator. Do not narrow or widen this tuple without a new
 # dated addendum -- a scope change buried only in this file is
 # indistinguishable from regrading to fit a result.
-REGISTERED_F5_CONDITIONS = ("negative", "unrelated")
-REGISTERED_F5_UNIMPLEMENTED = ("oov",)
+REGISTERED_F5_CONDITIONS = ("negative", "unrelated", "oov")
+REGISTERED_F5_UNIMPLEMENTED = ("oov",)   # in scope, but no condition yields it yet
 
 
 def as_assertion(fact, corroboration=1):
@@ -692,7 +697,8 @@ def offline_reject_probe(items, arm, arm_dir):
     import pickle
     out = {"applicable": arm in ("M1+M2+M3", "SHAM", "ARBITRATION"),
            "rows": 0, "picks": 0, "picks_foil": 0,
-           "picks_registered_scope": 0, "by_condition": {}, "examples": []}
+           "picks_registered_scope": 0, "picks_unclassified": 0,
+           "by_condition": {}, "examples": []}
     if not out["applicable"]:
         return out
     for it in items:
@@ -743,6 +749,12 @@ def offline_reject_probe(items, arm, arm_dir):
                                         "pick": pick})
             out["by_condition"][cond] = out["by_condition"].get(cond, 0) + int(
                 pick is not None)
+    # Fail-closed audit: every counted pick must land in exactly one bucket.
+    # If a condition is ever added to the loop above without being placed in
+    # REGISTERED_F5_CONDITIONS, its picks show up here and F5 fails rather
+    # than silently grading a narrower scope than the falsifier names.
+    out["picks_unclassified"] = (out["picks"] - out["picks_foil"]
+                                 - out["picks_registered_scope"])
     return out
 
 
@@ -1107,7 +1119,8 @@ def run_stage(args, preflight):
         failed.append("F2")
     if (guard["negation_control"]["admitted_on_wrong_subject"]
             or reject_probe.get("picks_registered_scope",
-                                reject_probe["picks"]) > 0):
+                                reject_probe["picks"]) > 0
+            or reject_probe.get("picks_unclassified", 0) > 0):
         failed.append("F5")
     if not guard["arbitration"]["flag_isolation_ok"]:
         failed.append("F6")
