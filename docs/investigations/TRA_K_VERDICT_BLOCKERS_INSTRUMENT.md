@@ -248,6 +248,57 @@ Both gains clear the pre-registered `+0.50` bar on both pools.
 
 ---
 
+## Blocker 3 (non-fatal) — `saturation = FLAG` on all five arms
+
+Every arm — including both baselines — reports:
+
+```
+harness/saturation = {"status": "FLAG",
+                      "detail": "1 front(s) non-informative: tra_k_negative_reject=0"}
+```
+
+`negative_reject` sits at **floor for every arm**:
+
+| arm | negative_reject primary | negative_reject sealed |
+|---|---|---|
+| OFF | 0.005 | 0.020 |
+| OFF2 | 0.010 | 0.025 |
+| ARBITRATION | 0.015 | 0.010 |
+| SHAM | 0.005 | 0.020 |
+| M1+M2+M3 | 0.005 | 0.025 |
+
+So that front cannot discriminate — it is non-informative, not a failure.
+
+**F13 does NOT fire.** Its condition is *"G6 FLAG **with mutations not moving**"*,
+and `harness/mutation_control.moved = True` on all five arms. The mutation
+control moved, so the bank does respond to gold mutation.
+
+**Consequence:** the *positive claim* on the negated-teaching rejection **rate**
+is withdrawn — there is no headroom to improve a front already at the floor.
+This does not touch the primary endpoint (taught far transfer), and it does not
+weaken the F5 fail-closed gate, which is a **zero-pick** requirement and passes.
+
+**Instrument note:** the live reject endpoints (`foil`, `negative`) sit at
+~1–4% reject across *all* arms, because the engine almost never emits a
+`verdict=reject` — for M123 foil rows the distribution is
+`no_answer 373 / reject 16 / match 11` out of 400. The boot-free
+`offline_reject_probe` is the only instrument that actually exercises the M3
+fail-closed decision; the live reject endpoints are floor-saturated and
+non-discriminating by construction.
+
+---
+
+## Dead / superseded results (recorded so they are not mistaken for findings)
+
+| run | outcome | status |
+|---|---|---|
+| `ab_sense_discredit.py` | `EXIT=143` (SIGTERM) after printing only `=== BASELINE ===` | **DIED — no data.** Superseded: the F5 question was settled by probe/spec reconciliation, so a write-path change was not needed. |
+| `det_drifted_items.py` (first invocation) | `DETERMINISM_ON_DRIFTED_ITEMS: FAIL` | **SUPERSEDED — test bug.** It passed `data_dir=<base>/<item>` while `RealBackend.reset_for_item` appends the item id, so the engine booted from an empty store. The corrected run is the authoritative result. |
+| `det_drifted_items.py` (corrected) | `DETERMINISM_ON_DRIFTED_ITEMS: PASS` | **AUTHORITATIVE.** All six drifted items byte-identical across process positions. |
+| ARBITRATION regen (first invocation) | `error: missing required for an arm run: base, out` | **SUPERSEDED.** Re-run with explicit `--base`/`--out` succeeded: `status=OK`, `falsifiers=[]`, probe `picks=0` on all three conditions. |
+
+---
+
 ## Correction to an earlier claim
 
 An earlier session reported that "the live path picked `None` on all 11 M123
