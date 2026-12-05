@@ -420,13 +420,15 @@ except Exception:  # pragma: no cover - defensive
 # failure here is a bug in RAVANA's own module, so it is reported at ERROR
 # severity rather than papered over (see the silent-import-guard doctrine).
 try:
-    from .topic_head import (default_function_class as _default_function_class,
+    from .topic_head import (FunctionClass as _FunctionClass,
+                             default_function_class as _default_function_class,
                              referent_head as _referent_head,
                              expand_contractions as _expand_contractions,
                              _INTRANSITIVE_PREDICATE_SEED)
     _HAS_TOPIC_HEAD = True
 except Exception as _exc:  # pragma: no cover - defensive
     _HAS_TOPIC_HEAD = False
+    _FunctionClass = None
     _default_function_class = None
     _referent_head = None
     _expand_contractions = None
@@ -1385,8 +1387,19 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # (observe_topic_token / learn) is per-engine and survives save/load
         # through the normal state path; the module default is the fallback
         # for engines built via __new__ (audit tests).
-        self._func_class = (_default_function_class()
-                            if _HAS_TOPIC_HEAD and _default_function_class
+        #
+        # NOTE: this MUST be a fresh instance, not the module singleton from
+        # _default_function_class(). That singleton is process-wide, so the
+        # first engine's turn would grow it (observe_topic_token demotes
+        # repeatedly-ungrounded tokens to grammatical after 2 hits) and every
+        # LATER engine in the same process would then ground queries with the
+        # mutated class -- producing run-to-run nondeterminism that depends only
+        # on how many engines preceded this one in the process. That is exactly
+        # the OFF != OFF2 divergence observed in the TRA-K full-bank run (76/400
+        # items, every one at a different chunk position). A fresh per-engine
+        # class keeps each engine's grounding a pure function of its own store.
+        self._func_class = (_FunctionClass()
+                            if _HAS_TOPIC_HEAD and _FunctionClass
                             else None)
         # Fold the engine's EXISTING verb vocabularies into the referent
         # class so clause-head reduction sees the same predicates the rest of

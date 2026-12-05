@@ -300,3 +300,53 @@ def test_no_hardcoded_reply_strings_in_the_capability():
             if len(s) >= 25 and " " in s and s.strip().endswith("."):
                 prose.append(s)
     assert not prose, f"prose literals found in capability module: {prose}"
+
+
+
+def test_each_engine_owns_a_fresh_function_class():
+    """Grounding must be a pure function of an engine's own store.
+
+    Regression (TRA-K full-bank OFF != OFF2): the engine used to assign the
+    PROCESS-WIDE ``topic_head._DEFAULT`` singleton to ``self._func_class``.
+    The first engine's turn grows that shared class via
+    ``_observe_topic_token`` (a token proposed as a topic twice with no
+    grounding evidence is demoted to grammatical). Every LATER engine in the
+    same process then grounded queries with the mutated class, so the same
+    input grounded differently depending only on how many engines preceded it.
+    Under chunked resume this surfaced as run-to-run nondeterminism keyed to
+    chunk position (76/400 items, all at different chunk offsets).
+
+    The invariant: two engines in one process must not share a FunctionClass,
+    and growing one must not change the other's answers.
+    """
+    import ravana.chat.topic_head as th
+    from ravana.chat.engine import CognitiveChatEngine
+
+    def _mk(suffix):
+        return CognitiveChatEngine(dim=64, seed=42, baby_mode=True,
+                                   user_suffix=suffix)
+
+    e1 = _mk("test_t159df91e_fc_isolation_a")
+    e2 = _mk("test_t159df91e_fc_isolation_b")
+    try:
+        fc1, fc2 = e1._function_class(), e2._function_class()
+        assert fc1 is not None and fc2 is not None
+        # Not the process singleton.
+        assert fc1 is not th._DEFAULT, "engine must not own the process singleton"
+        assert fc2 is not th._DEFAULT, "engine must not own the process singleton"
+        # Independent instances.
+        assert fc1 is not fc2, "two engines must not share a FunctionClass"
+        # Growing e1's class leaves e2's answers untouched.
+        before = fc2.is_function("zibble")
+        for _ in range(3):
+            fc1.observe_topic_token("zibble", grounded=False)
+        assert fc1.is_function("zibble"), "growth path did not fire on e1"
+        assert fc2.is_function("zibble") == before,             "growth in one engine leaked into another engine's class"
+        # The process singleton is also untouched by per-engine growth.
+        assert not th._DEFAULT.is_function("zibble"),             "per-engine growth leaked into the module singleton"
+    finally:
+        for e in (e1, e2):
+            try:
+                e.stop_background_learning()
+            except Exception:
+                pass
