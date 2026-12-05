@@ -395,8 +395,14 @@ class FunctionClass:
                     continue
 
 
-# Process-wide class so growth observed by one call site benefits every other
-# call site in the session (the same pattern as pet_slots / relation_attrs).
+# Fallback class for engines built via ``__new__`` (audit tests) that never run
+# ``__init__``. A normally constructed ``CognitiveChatEngine`` owns its OWN
+# ``FunctionClass`` (see engine.py ``self._func_class``) so the online growth
+# path is per-engine: all call sites within one engine share their class, but
+# one engine's growth never leaks into another engine in the same process.
+# Sharing this singleton across engines is a determinism hazard -- the first
+# engine's ``observe_topic_token`` demotions would then change how every later
+# engine grounds the same query.
 _DEFAULT = FunctionClass()
 
 
