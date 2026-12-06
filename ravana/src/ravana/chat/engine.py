@@ -8351,6 +8351,24 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # still consuming the context for exactly one turn.
         self._source_gate_ctx = None
         _staged_source_context = getattr(self, "_pending_source_context", None)
+        if _staged_source_context is None and os.environ.get("RAVANA_ENGINE_SOURCE_RECONSTRUCT", "0") == "1":
+            try:
+                from .source_evaluation import claim_act_key, reconstruct_context_from_graph
+                _claim_txt = str(user_input or "").strip()
+                for _line in _claim_txt.splitlines():
+                    _low = _line.strip().lower()
+                    if _low.startswith("claim:"):
+                        _claim_txt = _line.split(":", 1)[1].strip()
+                        break
+                _prior = getattr(self, "_source_act_trace", {}).get(claim_act_key(_claim_txt))
+                _reconstructed = reconstruct_context_from_graph(
+                    getattr(self, "graph", None), _claim_txt,
+                    prior_decision=_prior, cue_present=False,
+                )
+                if _reconstructed is not None:
+                    _staged_source_context = (_claim_txt, _reconstructed)
+            except Exception:
+                _staged_source_context = None
         if _staged_source_context is not None:
             from types import SimpleNamespace
             self._source_gate_ctx = SimpleNamespace(

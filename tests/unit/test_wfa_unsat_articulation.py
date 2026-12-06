@@ -171,3 +171,41 @@ class TestProcessTurnWiring:
         out = fake.process_turn(PROMPTS["forced"])
         assert out in ("Y", "N") and getattr(ctx, "unsat_articulation_audit", None)
         assert ctx.unsat_articulation_audit["applied"] is True
+
+
+class TestEngineSourceReconstruction:
+    def test_reconstruct_context_from_graph_credible_discredited_unknown(self):
+        from types import SimpleNamespace
+        from ravana.chat.source_evaluation import (
+            Decision, evaluate_source, reconstruct_context_from_graph,
+        )
+        claim = "Mirrors reflect glow through specular reflection."
+        n1 = SimpleNamespace(id=1, label="mirrors")
+        n2 = SimpleNamespace(id=2, label="glow")
+        e_cred = SimpleNamespace(
+            source=1, target=2, confidence=0.82,
+            source_metadata={"source": "https://example.org/optics", "edge_kind": "web_fact"},
+        )
+        g_cred = SimpleNamespace(nodes={1: n1, 2: n2}, edges={(1, 2): e_cred})
+        ctx_c = reconstruct_context_from_graph(g_cred, claim)
+        assert ctx_c is not None
+        assert evaluate_source(claim, ctx_c).decision is Decision.ENDORSE
+        assert abs(ctx_c.source.reliability - 0.82) < 1e-6
+
+        e_disc = SimpleNamespace(
+            source=1, target=2, confidence=0.41,
+            source_metadata={
+                "source": "wfa-internal://discredited/g05",
+                "edge_kind": "curated",
+                "source_status": "discredited",
+            },
+        )
+        g_disc = SimpleNamespace(nodes={1: n1, 2: n2}, edges={(1, 2): e_disc})
+        ctx_d = reconstruct_context_from_graph(g_disc, claim, prior_decision=Decision.ENDORSE)
+        assert ctx_d is not None
+        assert evaluate_source(claim, ctx_d).decision is Decision.WITHDRAW
+
+        g_empty = SimpleNamespace(nodes={}, edges={})
+        ctx_u = reconstruct_context_from_graph(g_empty, claim)
+        assert ctx_u is not None
+        assert evaluate_source(claim, ctx_u).decision is Decision.ABSTAIN

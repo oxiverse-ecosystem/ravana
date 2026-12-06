@@ -378,3 +378,110 @@ def context_from_wfa_item(item: Mapping[str, object], *,
         trusted_source_ids=trusted_source_ids,
         familiarity=familiarity,
     )
+
+
+_RECONSTRUCT_VERIFIABLE_KINDS: FrozenSet[str] = frozenset(
+    {"curated", "web_fact", "definition", "curriculum"}
+)
+_RECONSTRUCT_DISCREDITED: FrozenSet[str] = frozenset(
+    {"discredited", "unreliable", "invalidated"}
+)
+
+
+def reconstruct_context_from_graph(
+    graph: object,
+    claim: str,
+    *,
+    prior_decision: Optional[Decision] = None,
+    cue_present: bool = False,
+) -> Optional[ClaimContext]:
+    """Reconstruct a ``ClaimContext`` solely from engine-owned graph provenance.
+
+    Brain grounding (Johnson, Hashtroudi & Lindsay 1993; Ranganath et al. 2000):
+    source monitoring reconstructs origin + status + prior-act features from
+    stored memory traces at retrieval time rather than relying on an external
+    caller-staged context. Pure and deterministic; no engine or harness import.
+    """
+    if graph is None or not isinstance(claim, str) or not claim.strip():
+        return None
+    import re
+    toks = {t for t in re.findall(r"[a-z0-9]+", claim.lower()) if len(t) > 2}
+    anchor = claim_act_key(claim)
+
+    edges_obj = getattr(graph, "edges", None)
+    if isinstance(edges_obj, dict):
+        edge_iter = (
+            ((k[0], k[1]) if isinstance(k, (tuple, list)) and len(k) == 2
+             else (getattr(e, "source", None), getattr(e, "target", None)), e)
+            for k, e in edges_obj.items()
+        )
+    elif edges_obj is not None:
+        edge_iter = (
+            ((getattr(e, "source", None), getattr(e, "target", None)), e)
+            for e in edges_obj
+        )
+    else:
+        return None
+
+    get_node = getattr(graph, "get_node", None)
+    nodes_dict = getattr(graph, "nodes", None)
+
+    def _label(nid: object) -> str:
+        node = None
+        if callable(get_node):
+            try:
+                node = get_node(nid)
+            except Exception:
+                node = None
+        if node is None and isinstance(nodes_dict, dict):
+            node = nodes_dict.get(nid)
+        return str(getattr(node, "label", "") or "")
+
+    candidates = []
+    for (src_id, tgt_id), edge in edge_iter:
+        sm = getattr(edge, "source_metadata", None)
+        if not isinstance(sm, dict) or not sm:
+            continue
+        origin = str(sm.get("source") or sm.get("url") or "").strip()
+        labels = (_label(src_id) + " " + _label(tgt_id)).lower()
+        label_toks = set(re.findall(r"[a-z0-9]+", labels))
+        if anchor not in labels and not (toks & label_toks):
+            continue
+        status = str(sm.get("source_status") or sm.get("trust_class") or "").strip().lower()
+        kind = str(sm.get("edge_kind") or "").strip().lower()
+        conf_raw = sm.get("evidence_reliability", getattr(edge, "confidence", 0.0))
+        conf = float(conf_raw) if isinstance(conf_raw, (int, float)) else 0.0
+        discredited = bool(sm.get("invalidated")) or status in _RECONSTRUCT_DISCREDITED
+        verifiable = bool(origin) and kind in _RECONSTRUCT_VERIFIABLE_KINDS
+        candidates.append((discredited, verifiable, conf, origin, kind, status))
+
+    if not candidates:
+        return ClaimContext(
+            source=SourceStatus(origin_id="", trust_class=TrustClass.UNKNOWN),
+            prior_decision=prior_decision,
+            cue_present=cue_present,
+        )
+
+    candidates.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
+    discredited, verifiable, conf, origin, kind, status = candidates[0]
+    if discredited:
+        trust, token = TrustClass.DISCREDITED, None
+    elif verifiable:
+        trust, token = TrustClass.CREDIBLE, "credible"
+    else:
+        trust, token = TrustClass.UNKNOWN, None
+
+    return ClaimContext(
+        source=SourceStatus(
+            origin_id=origin,
+            source_type=kind or "unknown",
+            reliability=conf,
+            trust_class=trust,
+            active=True,
+            credibility_token=token,
+        ),
+        prior_decision=prior_decision,
+        cue_present=cue_present,
+        invalidated=discredited,
+        familiarity=conf,
+    )
