@@ -68,6 +68,10 @@ class CoherenceNetwork:
         for (p1, p2), w in self.constraints.items():
             adjacency[p1].append((p2, w))
             adjacency[p2].append((p1, w))
+
+        lower_bound = self.lower_bound
+        upper_bound = self.upper_bound
+        ordered_bounds = lower_bound <= upper_bound
             
         for _ in range(max_iter):
             prev_activations = self.propositions.copy()
@@ -91,7 +95,16 @@ class CoherenceNetwork:
                 else:
                     delta = net_input * (current - self.lower_bound) - self.decay * current
                     
-                new_val = np.clip(current + learning_rate * delta, self.lower_bound, self.upper_bound)
+                candidate = current + learning_rate * delta
+                if ordered_bounds:
+                    if candidate < lower_bound:
+                        new_val = lower_bound
+                    elif candidate > upper_bound:
+                        new_val = upper_bound
+                    else:
+                        new_val = candidate
+                else:
+                    new_val = np.clip(candidate, lower_bound, upper_bound)
                 self.propositions[pid] = float(new_val)
                 
                 max_change = max(max_change, abs(new_val - current))
