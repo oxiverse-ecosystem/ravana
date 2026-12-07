@@ -400,6 +400,16 @@ def test_fake_backend_cannot_emit_capability(items, rows, summary, checks, backe
     assert backend.api_calls["process_turn"] == 0
 
 
+def test_chance_is_the_guess_floor_not_a_live_probe(summary):
+    """Addendum B: `chance` is 1/|candidates|, independent of engine rows."""
+    for pool in ("primary", "sealed"):
+        d = summary[pool]
+        assert d["chance"] == 0.25                    # 4-way forced choice
+        assert d["far_minus_chance"] == round(0.8 - 0.25, 4)
+        # the old value is preserved, not discarded
+        assert "chance_probe" in d
+
+
 def test_summary_endpoints_and_retention(summary):
     for pool in ("primary", "sealed"):
         d = summary[pool]
@@ -409,7 +419,11 @@ def test_summary_endpoints_and_retention(summary):
         assert d["near"] == 0.8 and d["far"] == 0.8
         assert d["by_k"]["0"]["near"] == 0.0 and d["by_k"]["8"]["near"] == 1.0
         assert d["foil"] == 1.0 and d["negative_reject"] == 1.0
-        assert d["chance"] == 0.0
+        # `chance` is the analytic guess floor 1/|candidates| (4-way options ->
+        # 0.25), per Addendum B. The live probe that used to be reported under
+        # this key is kept as `chance_probe`; on the fake oracle it is 0.0.
+        assert d["chance"] == 0.25
+        assert d["chance_probe"] == 0.0
         assert d["monotonic_max_drop"] == 0.0
         assert d["graded_max_drop"] == 0.0
         assert d["delayed_retention"] == 1.0
