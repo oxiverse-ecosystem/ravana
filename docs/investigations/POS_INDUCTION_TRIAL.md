@@ -127,3 +127,40 @@ context (Redington, Chater & Finch 1998) or frequent-frame clustering
 
 That is a bigger piece of work than replacing a dictionary, and it should be sized
 as such rather than started as a two-line heuristic.
+
+## The proper method works — frequent frames, no annotation
+
+`scripts/probe_frequent_frames.py` implements Mintz's frame clustering directly:
+take the ordered context pair around a slot, collect the words that fill it. No
+labels, no discriminator, no threshold on parts of speech.
+
+Top frames on the same 556K-token corpus:
+
+```
+the _ is    (n=1677, 540 members)  decoder, gate, fix, mechanism, capability,
+                                   gap, failure, change, chain, subject     [nouns]
+the _ of    (n=690,  287 members)  number, feeling, source, role, psychology,
+                                   unit, opposite, absence, shape            [nouns]
+not _ the   (n=665,  312 members)  in, just, change, make, by, from, contain,
+                                   move, to                                  [verbs/function]
+line _ class(n=877,  277 members)  agent, agentstate, metacognition,
+                                   beliefconfig, conflictsignal              [code classes]
+```
+
+The categories are coherent by inspection, and they were not authored. This is the
+result that matters: **the two-signal heuristic failed where frame clustering
+succeeds**, because the frame carries the whole local context rather than two
+hand-picked neighbours.
+
+## What this settles about step 2 of the D22 migration
+
+- The static lexicon is the wrong representation (ambiguity, measured).
+- A hand-written discriminator does not fix it (measured, with the reason).
+- Frame clustering produces coherent categories without annotation (measured).
+- Therefore the replacement is **frame clustering over the input stream**, giving
+  a category inventory plus per-occurrence assignment — not a better dictionary.
+
+Remaining work before it can replace `_concept_pos`: cluster membership needs to
+be attached per occurrence at inference time, and the engine has to consume the
+induced inventory instead of the hand table. Both are package changes and need
+sign-off; nothing here touched the package.
