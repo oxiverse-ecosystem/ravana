@@ -586,14 +586,17 @@ Every item has exactly **4 candidates**, so the analytic guess floor is exactly
 | M1+M2+M3 | sealed | 0.3688 | +0.1188 |
 | OFF | primary | 0.3063 | +0.0563 |
 
-**Proposed, for explicit sign-off — not applied:** define `chance` as the
+**Accepted by the operator on 2026-12-07 and applied:** `chance` is now the
 analytic guess floor `1/|candidates|` (= 0.25) instead of the live half-teaching
-probe. `C4`'s threshold (0.20) and cap (0.35) stay exactly as frozen; only the
-quantity they are compared against changes, from a mislabelled engine
-measurement to the quantity the check was written to mean.
+probe; the probe value is retained as `chance_probe`. `C4`'s threshold (0.20)
+and cap (0.35) stay exactly as frozen; only the quantity they are compared
+against changes, from a mislabelled engine measurement to the quantity the check
+was written to mean.
 
-For the record: this makes C4 pass for ARBITRATION (+0.68) and fail for M1+M2+M3
-(+0.05) — it separates the arms, which the live-probe version could not.
+For the record, on the saved rows `C4` reads (it uses overall `far`, not
+`taught_far`): ARBITRATION 0.745 − 0.25 = **+0.495**, M1+M2+M3 0.240 − 0.25 =
+**−0.010**, OFF 0.245 − 0.25 = **−0.005**. It separates the treatment arm from
+every control, which the live-probe version could not.
 
 ### B.4 Not changed
 
