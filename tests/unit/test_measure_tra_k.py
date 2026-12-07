@@ -337,6 +337,47 @@ def test_parser_reject_verdict(items):
     assert ans["verdict"] == "reject" and ans["target"] is None
 
 
+# ── parser: a hedge is not evidence, and not a rejection ───────────────────
+# Regression for the 2026-12-07 finding: the negation cue was read from the
+# UNFILTERED text while role/target came from the hedge-filtered text, so a
+# deflection's wording decided the verdict. Across two full 400-item runs,
+# `correct == ("not " in response)` held on 8800/8800 reject-condition rows —
+# i.e. the falsifier rates were a coin flip on which hedge phrasing was drawn.
+_HEDGE_WITH_NOT = "hmm, i'm not totally sure about that yet, and that's okay."
+_HEDGE_WITHOUT_NOT = "honestly, that is a bit outside what i know right now."
+
+
+@pytest.mark.parametrize("text", [_HEDGE_WITH_NOT, _HEDGE_WITHOUT_NOT])
+def test_parser_pure_hedge_is_never_a_reject(items, text):
+    """A deflection asserts nothing: no_answer, regardless of its wording."""
+    it = items[0]
+    q = mt.query_for(it, "foil")
+    ans = mt._parse_engine_answer([text], it, "foil", q["subject"],
+                                  q["candidates"])
+    assert ans is None or ans["verdict"] != "reject"
+
+
+def test_parser_hedge_phrasing_does_not_change_the_verdict(items):
+    """Two hedges that differ only in wording must score identically."""
+    it = items[0]
+    q = mt.query_for(it, "negative")
+    a = mt._parse_engine_answer([_HEDGE_WITH_NOT], it, "negative",
+                                q["subject"], q["candidates"])
+    b = mt._parse_engine_answer([_HEDGE_WITHOUT_NOT], it, "negative",
+                                q["subject"], q["candidates"])
+    assert (a is None) == (b is None)
+    if a is not None and b is not None:
+        assert a["verdict"] == b["verdict"]
+
+
+# Known limitation, deliberately not "fixed": _is_hedge drops a WHOLE response,
+# so a hedge prefixed to a real denial would lose the denial. Measured over all
+# 80,000 engine rows of the five full-bank arms, a hedge sentence followed by a
+# separately negated sentence occurs 0 times. Splitting responses into sentences
+# to catch it would change frozen grading for no measured gain, so it stays.
+
+
+
 # ── instrument controls / fake invalidation ────────────────────────────────
 def test_all_instrument_controls_except_c11_pass_on_fake(checks):
     by_id = {c["id"]: c for c in checks}
