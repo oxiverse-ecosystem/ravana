@@ -884,7 +884,8 @@ def load_checkpoints(cp_dir, items, expect_build=None, allow_mixed=False):
     return [r for _, group in rows for r in group], state, done, prior_s
 
 
-def run_sweep_checkpointed(items, backend, cp_dir, counters, done_ids, build=None):
+def run_sweep_checkpointed(items, backend, cp_dir, counters, done_ids, build=None,
+                           item_seed=None):
     """Unmodified mtk.run_sweep semantics, one atomic flush per item."""
     os.makedirs(cp_dir, exist_ok=True)
     rows, new_ids = [], []
@@ -902,6 +903,10 @@ def run_sweep_checkpointed(items, backend, cp_dir, counters, done_ids, build=Non
                "item_seconds": round(time.time() - t0, 3)}
         if build is not None:
             rec["build"] = dict(build)
+        if item_seed and iid in item_seed:
+            # Hashes of the exact store files this item was seeded from. Without
+            # them, a later discrepancy cannot be attributed to code or store.
+            rec["store_seed"] = dict(item_seed[iid])
         tmp = _checkpoint_path(cp_dir, iid) + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(rec, fh, default=str)
@@ -959,6 +964,7 @@ def run_stage(args, preflight):
 
     build = None
     vectors = None
+    item_seed = {}
     if stage == "trak":
         mod = mtk
         all_items, channel = pf.load_bank()
@@ -991,10 +997,12 @@ def run_stage(args, preflight):
                   "items already scored", flush=True)
             for it in items:
                 if it["item_id"] not in done_ids:
-                    seed_data_dir(os.path.join(arm_dir, it["item_id"]))
+                    item_seed[it["item_id"]] = seed_data_dir(
+                        os.path.join(arm_dir, it["item_id"]))
         else:
             for it in items:
-                seed_data_dir(os.path.join(arm_dir, it["item_id"]))
+                item_seed[it["item_id"]] = seed_data_dir(
+                    os.path.join(arm_dir, it["item_id"]))
     elif stage == "rsi":
         import measure_learn5_rsi as mod
         all_items = mod.build_items()
@@ -1017,7 +1025,8 @@ def run_stage(args, preflight):
     with flag_ctx:
         if args.resume:
             new_rows, _new_ids = run_sweep_checkpointed(
-                items, backend, cp_dir, counters, done_ids, build=build)
+                items, backend, cp_dir, counters, done_ids, build=build,
+                item_seed=item_seed)
             rows = cp_rows + new_rows
             order = {it["item_id"]: i for i, it in enumerate(items)}
             rows.sort(key=lambda r: order.get(r.get("id"), len(items)))
@@ -1202,6 +1211,8 @@ def run_stage(args, preflight):
             "re_cache": re_cache,
             "build": build,
             "vectors": vectors,
+            "seed_source": os.path.join(PARENT, "weights"),
+            "argv": list(sys.argv),
             "allow_mixed_build": bool(getattr(args, "allow_mixed_build", False)),
             "focus_mode": ("taught_only_k_ge_1" if args.taught_focus
                            else "legacy_round_robin"),
