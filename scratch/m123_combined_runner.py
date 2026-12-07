@@ -58,6 +58,7 @@ for _p in (WT, os.path.join(WT, "scripts"), os.path.join(WT, "ravana", "src"),
 import m123_preflight as pf           # noqa: E402  (boot-free shared primitives)
 import front_gates                    # noqa: E402
 import measure_tra_k as mtk           # noqa: E402
+import build_fingerprint as bfp       # noqa: E402  (source identity for checkpoints)
 from ravana.chat import durable_provenance as dp   # noqa: E402
 from ravana.chat.schema_induction import typed_slot_views_from_graph  # noqa: E402
 from ravana.chat.response_gen import parse_forced_choice  # noqa: E402
@@ -770,8 +771,16 @@ def _restore_state(backend, counters, snap):
     backend._all_provenance_views = [dict(v) for v in b["all_provenance_views"]]
 
 
-def load_checkpoints(cp_dir, items):
-    """Rebuild rows + cumulative counter state from per-item DETAIL rows."""
+def load_checkpoints(cp_dir, items, expect_build=None, allow_mixed=False):
+    """Rebuild rows + cumulative counter state from per-item DETAIL rows.
+
+    ``expect_build`` is the fingerprint of the CURRENT source tree. Every
+    checkpoint records the build that produced it; if any differ, resuming
+    would silently stitch two codebases into one arm. That happened on
+    2026-12-06: ARBITRATION/SHAM/M1+M2+M3 were scored before #596 and OFF/OFF2
+    after it, every arm reported status=OK, and the comparison between them was
+    invalid. Refusing here is the whole point of the fingerprint.
+    """
     rows, done, state, state_seq, prior_s = [], set(), None, -1, 0.0
     if not os.path.isdir(cp_dir):
         return rows, state, done, prior_s
@@ -785,6 +794,10 @@ def load_checkpoints(cp_dir, items):
         if (rec.get("schema") != CHECKPOINT_SCHEMA or iid not in valid
                 or rec.get("seq") != valid[iid]):
             raise RuntimeError("incompatible checkpoint: %s" % name)
+        if expect_build is not None and not allow_mixed:
+            rec_build = rec.get("build")
+            if bfp.digest_of(rec_build) != bfp.digest_of(expect_build):
+                raise bfp.BuildMismatch(rec_build or {}, expect_build)
         if iid in done:
             raise RuntimeError("duplicate checkpoint: %s" % iid)
         if len(rec.get("rows", [])) != expected_rows_per_item():
@@ -798,7 +811,7 @@ def load_checkpoints(cp_dir, items):
     return [r for _, group in rows for r in group], state, done, prior_s
 
 
-def run_sweep_checkpointed(items, backend, cp_dir, counters, done_ids):
+def run_sweep_checkpointed(items, backend, cp_dir, counters, done_ids, build=None):
     """Unmodified mtk.run_sweep semantics, one atomic flush per item."""
     os.makedirs(cp_dir, exist_ok=True)
     rows, new_ids = [], []
@@ -814,6 +827,8 @@ def run_sweep_checkpointed(items, backend, cp_dir, counters, done_ids):
         rec = {"schema": CHECKPOINT_SCHEMA, "item_id": iid, "seq": seq,
                "rows": item_rows, "state": _state_snapshot(backend, counters),
                "item_seconds": round(time.time() - t0, 3)}
+        if build is not None:
+            rec["build"] = dict(build)
         tmp = _checkpoint_path(cp_dir, iid) + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(rec, fh, default=str)
@@ -869,14 +884,25 @@ def run_stage(args, preflight):
     os.makedirs(args.base, exist_ok=True)
     start_hashes = seed_data_dir(arm_dir, wipe=not args.resume)
 
+    build = None
     if stage == "trak":
         mod = mtk
         all_items, channel = pf.load_bank()
         cap = len(all_items) if args.full_bank else (args.max_per_pool or 2)
         items = select_items(stage, mod, all_items, cap, args.taught_focus)
+        # Identity of the source tree that will score these items. Stamped into
+        # every checkpoint so a resume can refuse to mix builds.
+        build = bfp.fingerprint(WT)
+        print("BUILD", json.dumps(build, sort_keys=True), flush=True)
+        if not build.get("files"):
+            raise RuntimeError(
+                "build fingerprint hashed 0 files -- DEFAULT_PATHS is wrong and "
+                "the mixed-build guard would be blind")
         cp_dir = _checkpoint_dir(args.out) if args.resume else None
         if args.resume:
-            cp_rows, cp_state, done_ids, prior_s = load_checkpoints(cp_dir, items)
+            cp_rows, cp_state, done_ids, prior_s = load_checkpoints(
+                cp_dir, items, expect_build=build,
+                allow_mixed=getattr(args, "allow_mixed_build", False))
             print("CHECKPOINT_RESUME", len(done_ids), "of", len(items),
                   "items already scored", flush=True)
             for it in items:
@@ -907,7 +933,7 @@ def run_stage(args, preflight):
     with flag_ctx:
         if args.resume:
             new_rows, _new_ids = run_sweep_checkpointed(
-                items, backend, cp_dir, counters, done_ids)
+                items, backend, cp_dir, counters, done_ids, build=build)
             rows = cp_rows + new_rows
             order = {it["item_id"]: i for i, it in enumerate(items)}
             rows.sort(key=lambda r: order.get(r.get("id"), len(items)))
@@ -1088,6 +1114,8 @@ def run_stage(args, preflight):
             "checkpoint_dir": cp_dir,
             "glove_memo": getattr(args, "glove_memo", "1"),
             "re_cache": re_cache,
+            "build": build,
+            "allow_mixed_build": bool(getattr(args, "allow_mixed_build", False)),
             "focus_mode": ("taught_only_k_ge_1" if args.taught_focus
                            else "legacy_round_robin"),
             "items": [it.get("item_id") for it in items],
@@ -1273,6 +1301,11 @@ def main(argv=None):
     ap.add_argument("--resume", action="store_true",
                     help="TRA-K only: checkpoint each scored item beside --out and "
                          "skip completed items on later invocations")
+    ap.add_argument("--allow-mixed-build", action="store_true",
+                    help="TRA-K only: permit resuming checkpoints recorded under a "
+                         "different source fingerprint. Off by default; mixing two "
+                         "builds in one arm invalidates the comparison even when "
+                         "every arm reports status=OK.")
     ap.add_argument("--full-bank", action="store_true",
                     help="TRA-K only: score every item in the bank instead of the "
                          "silent 2-per-pool default")
