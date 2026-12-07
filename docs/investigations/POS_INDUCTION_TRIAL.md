@@ -89,3 +89,41 @@ not beat the static lexicon on ambiguous words (`form`, `run`, `change`, `split`
 then context does not carry enough signal here and D22 step 2 needs a different
 mechanism (e.g. an induced category inventory with soft membership rather than a
 hard per-token label).
+
+## Attempt to size the damage — and why the number is rejected
+
+I tried to scale the finding from 6 words to the whole lexicon
+(`scripts/probe_pos_lexicon_harm.py`): for every `_concept_pos` entry, compare the
+stored label against frame evidence in a 555K-token corpus.
+
+Reported output: 98 entries checked, 9 contradicted (9%), occurrence-weighted
+mislabel rate 9.1% of 27,864 occurrences.
+
+**That figure is an artefact of the instrument and is not a finding.** The
+offenders show why:
+
+| word | stored | verbFrac | why the test is wrong |
+|---|---|---|---|
+| `learning` | verb | 0.05 | a verb appears as "is learning"; the test only sees `to X` / `will X` |
+| `used` | verb | 0.00 | passive "is used" — invisible to the test |
+| `different` | noun | 1.00 | an adjective; "different to" is not a verb frame |
+| `now` | noun | 0.60 | an adverb |
+| `rather` | noun | 0.60 | a discourse connective |
+
+So the 9.1% mixes genuine errors (`land`, `include`, `changes`) with heuristic
+failures on passives, gerunds, adjectives and adverbs. **No quantified harm rate
+is established.** The only thing measured here with confidence is the *ambiguity*
+structure in the previous section, which does not depend on this heuristic
+(`form` shows both verb and noun frames regardless of what the test misses).
+
+## What this implies for the fix
+
+A two-signal heuristic is not a POS tagger. Distinguishing `is used` (verb,
+passive) from `the used car` (adjective) requires auxiliary/participle context, and
+distinguishing `is learning` from `machine learning` requires the copula. The real
+method is the one the literature uses — full distributional clustering over local
+context (Redington, Chater & Finch 1998) or frequent-frame clustering
+(Mintz 2003) — producing a category inventory, not a hand-written discriminator.
+
+That is a bigger piece of work than replacing a dictionary, and it should be sized
+as such rather than started as a two-line heuristic.
