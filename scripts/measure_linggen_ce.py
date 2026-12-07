@@ -24,7 +24,7 @@ TWO comparisons are reported, and they answer different questions.
 Promotion requires the decoder to win on the shared reference AND on the
 path-independent coherence check. Writes docs/LINGGEN_CE_COMPARISON.md.
 """
-import os, sys, json, re, math
+import os, sys, json, re, math, time
 os.environ.setdefault("RAVANA_OFFLINE", "1")
 PROJ = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 for p in (PROJ, os.path.join(PROJ, "ravana", "src"),
@@ -328,6 +328,10 @@ def main():
                     help="cap the pool (deterministic stride)")
     ap.add_argument("--bootstrap", type=int, default=2000,
                     help="bootstrap resamples for the CI (0 disables)")
+    ap.add_argument("--tag", default=None,
+                    help="isolation tag; becomes part of the user store name. "
+                         "Defaults to a UTC timestamp. Never reuse a tag if you "
+                         "want independent measurements.")
     args = ap.parse_args()
     probes = _load_probes(args.probes_file, args.max_probes)
     print(f"  [probe] probe set: {len(probes)} queries"
@@ -336,8 +340,16 @@ def main():
         print(json.dumps({"error": "no probes"}, indent=2))
         return
 
+    # ISOLATION: a unique suffix per run. `user_suffix` names a PERSISTED store,
+    # and this probe used to reuse "linggenprobe" for every run while calling
+    # eng.save() at the end — so each run inherited the previous run's learning
+    # (docs/investigations/MEASUREMENT_HYGIENE_LEARNING_STATE.md). A fresh suffix
+    # per run means every measurement starts from the same seed graph.
+    _tag = args.tag or time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    _suffix = "linggenprobe_" + re.sub(r"[^A-Za-z0-9_]+", "_", _tag)
+    print(f"  [probe] isolated user store: {_suffix}", flush=True)
     eng = CognitiveChatEngine(dim=64, seed=42, baby_mode=True,
-                              user_suffix="linggenprobe")
+                              user_suffix=_suffix)
     dec = eng.neural_decoder
     if dec is None:
         print(json.dumps({"error": "no neural decoder"}, indent=2))
@@ -638,7 +650,10 @@ def main():
                         f"{result['N']} probes -- too few paired rows for an "
                         "interval. No conclusion.\n")
     print(json.dumps(result, indent=2))
-    eng.save()
+    # A measurement probe must leave no state behind. Saving here is what made
+    # every subsequent run inherit this run's learning (MEASUREMENT_HYGIENE...).
+    # The isolated per-run suffix already prevents inheritance; not saving
+    # prevents the leak entirely.
 
 
 if __name__ == "__main__":

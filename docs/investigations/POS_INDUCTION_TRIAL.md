@@ -1,0 +1,91 @@
+# POS induction trial — the representation is wrong, not just the labels
+
+Trial of D22 step 2 (replace the hand POS lexicon with an inducer).
+Probe: `scripts/probe_pos_induction.py`. Corpus: `docs/**/*.md` +
+`ravana/src/**/*.py` (555,253 tokens, 20,455 distinct words).
+
+## What was tested
+
+Two signals from local context frequency:
+
+- **verb evidence** — word follows `to` or a modal (`will/can/could/should/...`)
+- **noun evidence** — word follows a determiner (`the/a/an/this/...`)
+
+A per-word label is assigned by whichever evidence is larger.
+
+## Result 1 — the per-word classifier is not good enough
+
+| | count |
+|---|---|
+| fixes a wrong hand label | 2 (`detect`, `carry`) |
+| agrees with a correct hand label | 3 |
+| induced **wrong** | **5** (`form`, `split`, `run`, `change`, `heat`) |
+
+So a simple per-word distributional classifier does not beat the hand lexicon on
+this corpus. Taken alone that would argue *for* keeping the handwritten labels.
+
+## Result 2 — but the labels were never the problem: the representation is
+
+| word | n | verbFrac | nounFrac | verdict |
+|---|---|---|---|---|
+| form | 306 | 0.30 | 0.70 | **AMBIGUOUS** |
+| run | 1344 | 0.17 | 0.83 | mostly noun |
+| change | 596 | 0.24 | 0.76 | mostly noun |
+| split | 191 | 0.23 | 0.77 | mostly noun |
+| build | 193 | 0.86 | 0.14 | mostly verb |
+| learn | 853 | 0.98 | 0.02 | mostly verb |
+| detect | 76 | 0.95 | 0.05 | mostly verb |
+| carry | 122 | 0.85 | 0.15 | mostly verb |
+| ocean | 126 | 0.10 | 0.90 | mostly noun |
+| heat | 34 | 1.00 | 0.00 | mostly verb |
+
+`form` occurs 30% in verb frames and 70% in noun frames. **No single label is
+correct for it**, and the same is true of `run`, `change` and `split` in this
+corpus. A static word→POS dictionary is therefore the wrong data structure: it
+must be wrong for every ambiguous word, no matter how carefully it is authored.
+
+That is a stronger conclusion than "the labels are wrong". It means replacing the
+hand labels with better hand labels would also fail.
+
+## Result 3 — the corpus decides, so induction must run on the corpus in use
+
+`run`, `change` and `split` come out *mostly noun* here because this corpus is
+code documentation ("a run of the script", "the change is", "a split"). In
+child-directed speech they would be mostly verbs.
+
+Consequences:
+
+1. POS induction is only meaningful relative to the text the system actually
+   reads. Inducing on one corpus and applying to another reproduces the original
+   error in a new form.
+2. Any fixed lexicon — hand-made or induced-once — drifts from the corpus. The
+   induction has to be **online**, over the input stream, not a build step.
+
+## What to build instead
+
+Assign the category **per occurrence**, from the frame it appears in, not per
+word:
+
+- `to form` → verb; `the form` → noun; both correct, same word.
+- This is Mintz's frequent-frame evidence (2003, *Cognition* 90:91) used the way
+  it was intended: as a contextual cue, not a clustering key.
+
+The hand lexicon's real defect is that it answers "what is this word?" when the
+system needs "what is this word doing *here*?"
+
+## Honest limits
+
+- The two-evidence discriminator cannot separate adjective/adverb at all.
+- `heat` at verbFrac 1.00 in this corpus is corpus-specific ("heat" as verb in
+  physics prose); it says nothing about English.
+- No gold-standard per-occurrence annotation was used, so accuracy of a
+  per-occurrence classifier is **unmeasured** — only the ambiguity structure and
+  the per-word failure are measured here.
+
+## Falsifier
+
+If a per-occurrence frame classifier, evaluated on hand-checked occurrences, does
+not beat the static lexicon on ambiguous words (`form`, `run`, `change`, `split`),
+then context does not carry enough signal here and D22 step 2 needs a different
+mechanism (e.g. an induced category inventory with soft membership rather than a
+hard per-token label).
