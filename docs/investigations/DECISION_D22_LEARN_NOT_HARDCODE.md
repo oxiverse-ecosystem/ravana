@@ -28,10 +28,27 @@ fifth for social partners. Critically:
 > cognitive systems with signature properties and limits."
 > — same source
 
-So nobody is born with a list of concepts. Everybody is born with a small number
-of domain systems plus learning machinery. A list of 322 authored concepts is
+So nobody is born with a list of concepts. Everybody is born with a small number of
+domain systems plus learning machinery. A list of 322 authored concepts is
 **exactly the thing infants do not have** — it is authored content wearing the
 costume of knowledge.
+
+**Refinement (added after further review).** "Architecture, not content" is too
+clean. Spelke's systems are each "a set of principles that serves to individuate
+the entities in its domain and to support inferences about the entities'
+behavior" — that is a *little* content: representational primitives and
+inference principles. And Elman et al. (1996), *Rethinking Innateness*, state the
+architectural reading explicitly:
+
+> "constraints may operate at three different levels: representations,
+> architectures, and timing… it is much more likely that such constraints operate
+> at the level of architectures."
+> "almost all connectionist models assume innate architectural constraints, and
+> very few assume innate representations."
+
+So the accurate formulation is: **architecture plus a handful of domain
+principles, and no fact database.** RAVANA's 322 labels are a fact database;
+that is the part being rejected, not the existence of priors.
 
 ## 3. The mechanism that closes referential ambiguity
 
@@ -136,3 +153,85 @@ insufficient for *reference*. Stating it now prevents the next over-claim.
 - If cross-situational learning on text produces associations that do not improve
   retrieval on held-out queries, the text-only signal was insufficient (§5) and
   grounding must be added before scale.
+
+## 9. Evidence added after the decision was drafted
+
+Three literature reviews were run to stress-test D22. They strengthened it and
+produced one result that bears directly on the POS lexicon.
+
+### 9a. The word inventory itself is learnable — before any meaning
+
+> "this word segmentation was based on statistical learning from only 2 minutes of
+> exposure"
+> — Saffran, Aslin & Newport (1996), *Science* 274:1926
+
+Eight-month-olds segmented an unsegmented nonsense stream using only transitional
+probabilities (within-word 1.0 vs between-word 0.33). So the system does not need
+to be *given* a word list either — that is learnable before meaning is attached.
+
+### 9b. Hand-annotated parts of speech buy almost nothing
+
+> "adding expert-annotated parts of speech to the induction procedure had little
+> effect on coverage, with the exception of the category of noun."
+> — Bannard, Lieven & Tomasello (2009), *PNAS* 106:17284
+
+This is the empirical case against RAVANA's hand-labelled POS lexicon, and it is
+stronger than the argument from first principles. Distributional clustering
+(Redington, Chater & Finch 1998, *Cognitive Science* 22:425) and frequent frames
+(Mintz 2003, *Cognition* 90:91) recover categories from child-directed speech
+without annotation. RAVANA's lexicon is both hand-made **and** wrong (`form`,
+`detect`, `determine` tagged noun) — and the literature says the hand part was
+never needed.
+
+### 9c. Syntax is inducible, with two caveats
+
+Induction works: Elman (1990, *Cognitive Science* 14:179) showed categories emerge
+from next-item prediction with no syntactic prior, and Elman (1993) showed
+recursion is learned only when the network "starts small":
+
+> "Training fails in the case of networks which are fully formed and 'adultlike' in
+> their capacity. Training succeeds only when networks begin with limited working
+> memory and gradually 'mature' to the adult state."
+
+Perfors, Tenenbaum & Regier (2011, *Cognition* 118:306) induced hierarchical phrase
+structure from "a few hours" of child-directed speech; Abend et al. (2017,
+*Cognition* 164:116) learned lexicon and grammar jointly.
+
+Two caveats that matter for RAVANA:
+
+1. **Bare next-word prediction underlearns long-distance syntax** — "the language
+   modeling signal is insufficient for capturing syntax-sensitive dependencies"
+   (Linzen, Dupoux & Goldberg 2016, *TACL* 4:521). A distributional learner needs a
+   syntactic objective or a structure-biased architecture, not just next-token loss.
+2. **Induced syntax constrains but does not constitute meaning.** Gleitman's
+   argument is that observation alone underdetermines verb meaning; the seed that
+   closes it is the syntax–meaning correlation, i.e. *paired meaning context*.
+
+### 9d. Children do not learn words from definitions
+
+> "Certainly they do not do it by memorizing dictionary entries."
+> — Miller & Gildea (1987), *Scientific American* 257(3):94
+
+Children apply a substitution rule to definitions and produce errors. Bloom (2000)
+notes "at most a few words a week" come from explicit teaching while thousands per
+year come from context. **Implication for RAVANA:** the web-reading path is the
+right analogue; ingesting definitions is not, and a design that grows vocabulary
+from glossary entries would be running the mechanism humans demonstrably do not
+use.
+
+### 9e. Input volume is a real constraint
+
+A several-thousand-word lexicon is acquired from roughly 10⁶–10⁷ word tokens in the
+first 2–4 years (Gilkerson et al. 2017, *AJSLP* 26:248, measured ~12,300 adult words
+per 12-hour day). RAVANA's current input is orders of magnitude below this. Any
+plan that expects the learner to close a 322-label graph to useful coverage from a
+handful of documents is off by a large factor, and should be sized honestly.
+
+### Revised smallest seed
+
+From the three reviews, learning needs: (a) a stream of raw utterances; (b) a
+segmentation mechanism (prosodic or transitional-probability); (c) a distributional
+objective with structural bias; (d) a hierarchy-capable representation; (e) a
+starting-small schedule or explicit hypothesis space; and for semantics, (f) paired
+meaning context. Everything RAVANA currently authors sits inside (d)–(f) and could
+be learned; (a)–(c) are the genuinely architectural part.
