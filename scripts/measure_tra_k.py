@@ -316,7 +316,18 @@ def _parse_engine_answer(responses, item, condition, subject, candidates):
                 target = c
                 break
 
-    neg = any(tok in low for tok in
+    # Read the negation cue from the SAME text the role/target search uses.
+    #
+    # Reading it from `low` (which still contains hedges) made a deflection's
+    # wording decide the verdict: "i'm not sure" registered as a rejection
+    # because it contains "not", while "that is a bit outside what i know" did
+    # not. Since the engine picks a hedge phrasing at random, a reject-condition
+    # row was scored by a coin flip — verified as
+    #     correct == ("not " in response) on 8800/8800 reject rows, twice.
+    #
+    # A pure hedge asserts nothing, so it is `no_answer`, not `reject`. An
+    # explicit denial inside the graded text still counts.
+    neg = any(tok in ev_low for tok in
               ("not ", "n't", "never ", " no ", "cannot", "can't",
                "unknown", "reject", "no answer"))
     if verdict is None:
