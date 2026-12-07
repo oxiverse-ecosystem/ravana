@@ -70,3 +70,35 @@ excluding zero) should be **re-run with isolation** before it is quoted as final
 The finding may well survive — the gap was small and consistent — but it has not
 earned "established" yet, and this is the same class of error as the invalid
 self-scored metric: a number believed before the instrument was checked.
+
+## Outcome: the isolated re-run changed one conclusion and shrank another
+
+Isolation was implemented (`--tag` builds a unique `user_suffix` per run;
+`eng.save()` removed) and T2 was re-run over the same 120 queries on a fresh store
+(`linggenprobe_iso_t2_20261208`).
+
+| signal | contaminated run | isolated run |
+|---|---|---|
+| shared-ref CE delta | +0.0435, CI **[0.0114, 0.0763]** *excludes zero* | +0.0266, CI **[-0.0066, 0.0616]** *straddles zero* |
+| coherence delta | −0.0388, CI [−0.0631, −0.0171] | −0.0215, CI [−0.0405, −0.0048] |
+| N scored | 101 | 91 |
+| decision | `use_linggen = False` | `use_linggen = False` |
+
+**The CE deficit does not survive isolation.** The interval straddles zero, so the
+honest state is UNDETERMINED, not "decoder worse". The earlier exclusion-of-zero
+was produced by the inherited learning.
+
+**The coherence deficit survives**, but the effect is roughly halved (−0.0215 vs
+−0.0388). Its interval still excludes zero.
+
+The decision is unchanged — `use_linggen` stays False, because coherence still
+fails and an undetermined CE cannot pass. But the *reason* is now narrower and
+more defensible: the decoder's measurable handicap is **coherence**, and its
+perplexity difference is not established at n=91.
+
+## Lesson
+
+Contamination inflated both effect sizes and manufactured one significant result.
+The direction survived; the confidence did not. Any conclusion of the form "this
+path is measurably worse on X" has to be re-established after an isolation fix,
+not carried forward.
