@@ -337,6 +337,47 @@ def test_parser_reject_verdict(items):
     assert ans["verdict"] == "reject" and ans["target"] is None
 
 
+# ── parser: a hedge is not evidence, and not a rejection ───────────────────
+# Regression for the 2026-12-07 finding: the negation cue was read from the
+# UNFILTERED text while role/target came from the hedge-filtered text, so a
+# deflection's wording decided the verdict. Across two full 400-item runs,
+# `correct == ("not " in response)` held on 8800/8800 reject-condition rows —
+# i.e. the falsifier rates were a coin flip on which hedge phrasing was drawn.
+_HEDGE_WITH_NOT = "hmm, i'm not totally sure about that yet, and that's okay."
+_HEDGE_WITHOUT_NOT = "honestly, that is a bit outside what i know right now."
+
+
+@pytest.mark.parametrize("text", [_HEDGE_WITH_NOT, _HEDGE_WITHOUT_NOT])
+def test_parser_pure_hedge_is_never_a_reject(items, text):
+    """A deflection asserts nothing: no_answer, regardless of its wording."""
+    it = items[0]
+    q = mt.query_for(it, "foil")
+    ans = mt._parse_engine_answer([text], it, "foil", q["subject"],
+                                  q["candidates"])
+    assert ans is None or ans["verdict"] != "reject"
+
+
+def test_parser_hedge_phrasing_does_not_change_the_verdict(items):
+    """Two hedges that differ only in wording must score identically."""
+    it = items[0]
+    q = mt.query_for(it, "negative")
+    a = mt._parse_engine_answer([_HEDGE_WITH_NOT], it, "negative",
+                                q["subject"], q["candidates"])
+    b = mt._parse_engine_answer([_HEDGE_WITHOUT_NOT], it, "negative",
+                                q["subject"], q["candidates"])
+    assert (a is None) == (b is None)
+    if a is not None and b is not None:
+        assert a["verdict"] == b["verdict"]
+
+
+# Known limitation, deliberately not "fixed": _is_hedge drops a WHOLE response,
+# so a hedge prefixed to a real denial would lose the denial. Measured over all
+# 80,000 engine rows of the five full-bank arms, a hedge sentence followed by a
+# separately negated sentence occurs 0 times. Splitting responses into sentences
+# to catch it would change frozen grading for no measured gain, so it stays.
+
+
+
 # ── instrument controls / fake invalidation ────────────────────────────────
 def test_all_instrument_controls_except_c11_pass_on_fake(checks):
     by_id = {c["id"]: c for c in checks}
@@ -359,6 +400,16 @@ def test_fake_backend_cannot_emit_capability(items, rows, summary, checks, backe
     assert backend.api_calls["process_turn"] == 0
 
 
+def test_chance_is_the_guess_floor_not_a_live_probe(summary):
+    """Addendum B: `chance` is 1/|candidates|, independent of engine rows."""
+    for pool in ("primary", "sealed"):
+        d = summary[pool]
+        assert d["chance"] == 0.25                    # 4-way forced choice
+        assert d["far_minus_chance"] == round(0.8 - 0.25, 4)
+        # the old value is preserved, not discarded
+        assert "chance_probe" in d
+
+
 def test_summary_endpoints_and_retention(summary):
     for pool in ("primary", "sealed"):
         d = summary[pool]
@@ -368,7 +419,11 @@ def test_summary_endpoints_and_retention(summary):
         assert d["near"] == 0.8 and d["far"] == 0.8
         assert d["by_k"]["0"]["near"] == 0.0 and d["by_k"]["8"]["near"] == 1.0
         assert d["foil"] == 1.0 and d["negative_reject"] == 1.0
-        assert d["chance"] == 0.0
+        # `chance` is the analytic guess floor 1/|candidates| (4-way options ->
+        # 0.25), per Addendum B. The live probe that used to be reported under
+        # this key is kept as `chance_probe`; on the fake oracle it is 0.0.
+        assert d["chance"] == 0.25
+        assert d["chance_probe"] == 0.0
         assert d["monotonic_max_drop"] == 0.0
         assert d["graded_max_drop"] == 0.0
         assert d["delayed_retention"] == 1.0

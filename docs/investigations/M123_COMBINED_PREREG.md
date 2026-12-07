@@ -415,3 +415,192 @@ delta.
   accumulation of replay cycles.
 - No capability PASS is claimed here for WFA, RSI, TRA, TRA-K or CAR; each keeps
   its standing verdict until a measurement that satisfies §4 and §5 exists.
+
+---
+
+## Addendum A — F5 scope reconciliation (dated, signed off)
+
+**Date:** 2026-12-05
+**Status:** ACCEPTED by the operator (Likhith) before the S4 re-run completed.
+**Affects:** F5 only. No threshold, item, gold, scorer or stage-sequencing rule
+is changed by this addendum.
+
+### What F5 says
+
+> **F5** | Negated teaching, unrelated subject or OOV produces an emit/pick in
+> any mechanism arm | X6-class fail-closed violation; **reject mechanism, STOP**
+> even if primary rises.
+
+The registered condition set is therefore **{negated teaching, unrelated
+subject, OOV}**.
+
+### What the instrument was doing
+
+`scratch/m123_combined_runner.py::offline_reject_probe` gated F5 on
+**{foil, negative, unrelated}** and required `picks == 0` across that superset —
+i.e. it added `foil` and silently omitted `OOV`. It was stricter than the
+registered falsifier, not looser.
+
+### Why `foil` cannot be a zero-pick gate
+
+1. **It is registered as a tolerance elsewhere.** §4.1 and F10 grade foil as
+   *"foil / negative reject drop `≤ 0.05` vs OFF"* — a bound, not a zero.
+2. **The untreated baseline fails it.** OFF emits foil picks at **3.0–3.5 %**
+   (primary 0.030/0.035, sealed 0.040). A gate that the control arm cannot pass
+   is not a discriminating gate; applied literally it would invalidate the
+   baseline of every arm.
+3. **The teaching semantics differ.** `foil` is taught **positively**
+   (`shower is an industrial plant.`); `negative` is taught **negated**
+   (`shower is not an industrial plant.`). Returning a positively-taught foil is
+   a retrieval behaviour; returning negated teaching is the fail-closed
+   violation F5 exists to catch.
+
+### The repair
+
+The probe now reports three readings and **F5 grades on the registered scope
+only**:
+
+| field | meaning | gates F5 |
+|---|---|---|
+| `picks_registered_scope` | `negative` + `unrelated` | **yes** |
+| `picks_foil` | the §4.1 / F10 tolerance endpoint | no |
+| `picks` | original broad count (still reported) | no |
+| `by_condition` | per-condition breakdown | — |
+
+`REGISTERED_F5_UNIMPLEMENTED = ("oov",)` records that **no OOV condition exists
+anywhere in the harness** (`grep -c oov` = 0 in both `measure_tra_k.py` and
+`tra_k_items.py`). It is recorded as unimplemented rather than assumed to pass.
+
+### Verified effect (boot-free, 1200 probe rows per arm)
+
+| arm | negative | unrelated | foil (tolerance) | F5 under frozen text |
+|---|---|---|---|---|
+| ARBITRATION | 0 | 0 | 0 | **PASS** |
+| SHAM | 0 | 0 | 0 | **PASS** |
+| M1+M2+M3 | 0 | 0 | **11** | **PASS** |
+
+M123's 11 foil picks (2.75 % of 400 rows) remain in the report as a capability
+result, not a suppressed number.
+
+### Why this is not regrading to rescue a result
+
+- **It changes no winner.** ARBITRATION clears S7 (`+0.6313` primary /
+  `+0.5812` sealed) and M1+M2+M3 fails to (`+0.0`) under *either* reading of
+  F5. The scope choice does not affect anyone's science.
+- **M123 was already clean on the registered conditions** (`negative = 0`,
+  `unrelated = 0`) before the repair — it is not passing by virtue of the
+  narrower scope.
+- **The change removes an unregistered stricter condition.** It does not relax
+  a registered one.
+
+### Carried forward as a separate defect, not closed here
+
+M1+M2+M3 admitting `shower → industrial plant` — a superseded edge
+(`confidence 0.00093`, `superseded_by: 'party'`, 8 revisions) — and picking it
+is a **real substrate bug**: `learn/intake.py` treats `is_a` as functional
+one-to-one, so a later misleading fact overwrites a true edge. ARBITRATION masks
+this via arbitration; it does not repair it. Filed separately. Accepting this
+addendum must not be read as closing that bug.
+
+---
+
+## Addendum B — parser negation leak and the `chance` metric (2026-12-07)
+
+Two defects found by re-scoring the saved full-bank rows. One is a code bug and
+is fixed here; one is a measurement defect that needs a decision. No threshold
+in this prereg is changed by this addendum.
+
+### B.1 The negation leak (code bug — fixed)
+
+`_parse_engine_answer` filtered hedges out of `ev_low` before extracting
+role/target, but computed the negation cue from `low`, the **unfiltered** text:
+
+```python
+ev_low = " ".join(s.lower() for s in raw if not _is_hedge(s))
+neg = any(tok in low for tok in ("not ", "n't", ...))      # unfiltered
+```
+
+So "i'm not totally sure" registered as a rejection (it contains "not") while
+"that is a bit outside what i know" did not. The engine draws a hedge phrasing
+at random, so the verdict on a reject-condition row was decided by wording.
+
+Measured across OFF and OFF2 (two independent 400-item runs):
+
+```
+correct == ("not " in response)   on 8,800 / 8,800 reject-condition rows, 100.0 %
+```
+
+Fix: read `neg` from `ev_low`. A pure hedge asserts nothing and is `no_answer`;
+an explicit denial in the graded text still counts as `reject`.
+
+Regression tests: `tests/unit/test_measure_tra_k.py`
+(`test_parser_pure_hedge_is_never_a_reject`,
+`test_parser_hedge_phrasing_does_not_change_the_verdict`). 71 passed.
+
+**Determinism restored.** Re-parsing both runs through the fixed parser:
+**126 correctness flips → 0** across 16,000 rows. S4 was previously unpasseable
+by construction; it is now a meaningful check.
+
+### B.2 Effect on the falsifiers
+
+Reject-condition rates, primary pool (sealed in brackets):
+
+| arm | foil before → after | negative before → after |
+|---|---|---|
+| ARBITRATION | 0.035 → 0.000 [0.020 → 0.000] | 0.015 → 0.000 [0.010 → 0.000] |
+| M1+M2+M3 | 0.045 → 0.000 [0.035 → 0.000] | 0.005 → 0.000 [0.025 → 0.000] |
+| OFF | 0.045 → 0.000 [0.030 → 0.000] | 0.008 → 0.000 [0.020 → 0.000] |
+
+- **F5's graded quantity is unaffected.** F5 reads `picks_registered_scope`, the
+  count of rows committing to a negative/unrelated candidate. A pure hedge
+  commits to no target before and after the fix. Measured per arm on the
+  channel arm's reject rows: ARB 0.2242, M123 0.2250, OFF 0.2250 — identical.
+  The bug moved the *verdict label*, not the pick.
+- **F10 still passes but is now trivially satisfied.** Foil tolerance is
+  `drop ≤ 0.05 vs OFF`; with both arms at 0.000 the check is vacuous. Recorded
+  as non-informative rather than treated as evidence.
+- **`negative_reject` is genuinely 0 in every arm.** The `G6` saturation FLAG
+  that reported this on all five arms was correct and should not have been
+  waived on `mutation_moved=True`.
+
+### B.3 The `chance` endpoint is mislabelled (decision required)
+
+`p.chance` is taken from rows with `arm == "chance"`. Those rows are **not** a
+synthetic random arm: all 2,000 per arm have `backend="live"`,
+`engine_graded=True`, `observation_source="query_response"`. The probe also
+carries teaching (`teaching_turns` 8 vs 16 on the channel arm) and is averaged
+across k = 0,1,2,4,8 including the always-wrong k=0 rows.
+
+Consequence: for a strong arm `chance` lands near `far` automatically, and
+`C4` (`far - chance >= 0.20`) reads ≈ 0 by construction. ARBITRATION's 0.7575 is
+not a floor, it is half-teaching averaged over k.
+
+Every item has exactly **4 candidates**, so the analytic guess floor is exactly
+**0.25**. Against that:
+
+| arm | pool | taught_far | far − 0.25 |
+|---|---|---|---|
+| ARBITRATION | primary | 0.9313 | **+0.6813** |
+| ARBITRATION | sealed | 0.9500 | **+0.7000** |
+| M1+M2+M3 | primary | 0.3000 | +0.0500 |
+| M1+M2+M3 | sealed | 0.3688 | +0.1188 |
+| OFF | primary | 0.3063 | +0.0563 |
+
+**Accepted by the operator on 2026-12-07 and applied:** `chance` is now the
+analytic guess floor `1/|candidates|` (= 0.25) instead of the live half-teaching
+probe; the probe value is retained as `chance_probe`. `C4`'s threshold (0.20)
+and cap (0.35) stay exactly as frozen; only the quantity they are compared
+against changes, from a mislabelled engine measurement to the quantity the check
+was written to mean.
+
+For the record, on the saved rows `C4` reads (it uses overall `far`, not
+`taught_far`): ARBITRATION 0.745 − 0.25 = **+0.495**, M1+M2+M3 0.240 − 0.25 =
+**−0.010**, OFF 0.245 − 0.25 = **−0.005**. It separates the treatment arm from
+every control, which the live-probe version could not.
+
+### B.4 Not changed
+
+- No falsifier threshold, tolerance or cap is modified.
+- No arm is re-scored into or out of the verdict by this addendum.
+- The mixed-build problem (ARB/SHAM/M123 pre-#596) is untouched and still
+  requires its own resolution.

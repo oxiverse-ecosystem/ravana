@@ -178,6 +178,29 @@ def source_facts_for_teaching(item, k, taught_ever):
     return channel_source_facts(item)
 
 
+# F5's frozen scope. M123_COMBINED_PREREG.md line 273 defines F5 as
+# "Negated teaching, unrelated subject or OOV produces an emit/pick".
+# Foil is registered separately as a TOLERANCE endpoint (§4.1 line 154 /
+# F10: "foil / negative reject drop ≤ 0.05 vs OFF"), so counting foil picks
+# inside a zero-pick gate is stricter than the frozen text and would also
+# fail the untreated OFF baseline (which emits foil picks at 3-4%).
+#
+# OOV is named by the falsifier, so it BELONGS in this tuple even though no
+# harness condition emits it yet. Gating on the full registered set is what
+# makes F5 fail-closed: the day an "oov" condition is added to the probe loop
+# it is already covered, instead of counting in `picks` and landing in no
+# bucket. REGISTERED_F5_UNIMPLEMENTED only records that it is currently
+# vacuous -- it must never be used to excuse leaving a named condition out.
+#
+# SCOPE CHANGE IS PREREGISTERED: see "Addendum A — F5 scope reconciliation"
+# at the end of docs/investigations/M123_COMBINED_PREREG.md. Dated 2026-12-05,
+# signed off by the operator. Do not narrow or widen this tuple without a new
+# dated addendum -- a scope change buried only in this file is
+# indistinguishable from regrading to fit a result.
+REGISTERED_F5_CONDITIONS = ("negative", "unrelated", "oov")
+REGISTERED_F5_UNIMPLEMENTED = ("oov",)   # in scope, but no condition yields it yet
+
+
 def as_assertion(fact, corroboration=1):
     """Module input built from source fields alone; no item or answer value."""
     return sa.SourceAssertion(
@@ -651,13 +674,32 @@ def select_items(stage, mod, items, max_per_pool, taught_focus=False):
 def offline_reject_probe(items, arm, arm_dir):
     """Boot-free fail-closed check on the SAVED stores after the sweep.
 
-    Stage the same evidence the live wrapper staged for foil/negative/unrelated
-    queries and require zero emitted picks (F5).  Uses only the engine's own
-    stored graph/ledger and the independent subject channel.
+    Stages the evidence the live wrapper staged for the three reject
+    conditions and counts emitted picks.
+
+    TWO readings are recorded, because the frozen pre-registration and the
+    original probe disagreed about the scope of F5:
+
+    * ``picks_registered_scope`` counts only the conditions the F5 falsifier
+      actually names -- MUCH-IMPORTED: see ``REGISTERED_F5_CONDITIONS``.
+      ``M123_COMBINED_PREREG.md`` line 273 freezes F5 as "Negated teaching,
+      unrelated subject or OOV produces an emit/pick"; foil is NOT in that
+      list.  This is the reading F5 is graded on.
+    * ``picks`` (and ``picks_foil``) keeps the original, broader count over
+      foil + negative + unrelated, so the foil number is never hidden.  Foil
+      is a *tolerance* endpoint per §4.1 line 154 / F10 ("foil / negative
+      reject drop ≤ 0.05 vs OFF"), not a zero gate -- and the untreated OFF
+      baseline itself emits foil picks at 3-4%, so a literal zero-pick gate on
+      foil would fail the baseline too.
+
+    Uses only the engine's own stored graph/ledger and the independent subject
+    channel.
     """
     import pickle
     out = {"applicable": arm in ("M1+M2+M3", "SHAM", "ARBITRATION"),
-           "rows": 0, "picks": 0, "by_condition": {}, "examples": []}
+           "rows": 0, "picks": 0, "picks_foil": 0,
+           "picks_registered_scope": 0, "picks_unclassified": 0,
+           "by_condition": {}, "examples": []}
     if not out["applicable"]:
         return out
     for it in items:
@@ -700,10 +742,20 @@ def offline_reject_probe(items, arm, arm_dir):
             out["rows"] += 1
             if pick is not None:
                 out["picks"] += 1
+                if cond == "foil":
+                    out["picks_foil"] += 1
+                if cond in REGISTERED_F5_CONDITIONS:
+                    out["picks_registered_scope"] += 1
                 out["examples"].append({"item": it["item_id"], "condition": cond,
                                         "pick": pick})
             out["by_condition"][cond] = out["by_condition"].get(cond, 0) + int(
                 pick is not None)
+    # Fail-closed audit: every counted pick must land in exactly one bucket.
+    # If a condition is ever added to the loop above without being placed in
+    # REGISTERED_F5_CONDITIONS, its picks show up here and F5 fails rather
+    # than silently grading a narrower scope than the falsifier names.
+    out["picks_unclassified"] = (out["picks"] - out["picks_foil"]
+                                 - out["picks_registered_scope"])
     return out
 
 
@@ -1092,7 +1144,9 @@ def run_stage(args, preflight):
             or (sat.status == "FLAG" and mutations.get("moved") is False)):
         failed.append("F2")
     if (guard["negation_control"]["admitted_on_wrong_subject"]
-            or reject_probe["picks"] > 0):
+            or reject_probe.get("picks_registered_scope",
+                                reject_probe["picks"]) > 0
+            or reject_probe.get("picks_unclassified", 0) > 0):
         failed.append("F5")
     if not guard["arbitration"]["flag_isolation_ok"]:
         failed.append("F6")
