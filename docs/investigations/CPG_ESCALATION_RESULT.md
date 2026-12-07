@@ -11,6 +11,10 @@ nothing enabled in production, nothing written back.
 | **A** baseline (`_cpg_enabled=False`) | 4/15 | 8/15 |
 | **B** CPG only (`_cpg_enabled=True`, escalate off) | **4/15** | **8/15** |
 | **C** CPG + escalate (both on) | **1/15** | **13/15** |
+| **D** CPG + escalate + relation gating (`relation_words`) | **1/15** | 12/15 |
+
+Coherence means: A/B/C 0.2069, D 0.1747 — the metric's floor (below) makes these
+uninformative, so they are reported for completeness, not as evidence.
 
 Arm B is **byte-identical to A on every query**. Turning on the commitment gate
 alone changes nothing — the gate commits to propositions, but when it fails the
@@ -29,19 +33,39 @@ After:
 
 ## The one that survives — and why it matters
 
-`what causes frost` still fabricates in all three arms:
+`what causes frost` still fabricates in all four arms:
 
 > "It is linked to a wood. It is opposite to a rainfall. It partly intrinsically
 > guides a love rain."
 
-Escalation did not fire because a proposition **committed**. So the CPG criterion
-accepted a link between frost and "a wood". That is not an escalation bug: it is
-the commitment gate committing to something untrue.
+**Arm D was the documented "remaining lever"** — `BOOST_STRENGTH_NOT_THE_LEVER.md`
+concludes *"neither suppression nor a stronger boost moves the decoder. The
+remaining lever is where relations are selected, not how words are biased"*, and
+`CPGConfig.relation_words` (`committed_proposition.py:96`) is that lever. I
+populated it with the map already shipped in
+`scripts/eval_decoder_groundedness.py:1039-1047` (the `--cpg-relation` flag) and
+re-ran.
 
-Consequence for the repair plan: escalation alone is not sufficient. The pairing
-required is **escalation + a commit criterion that rejects ungrounded
-propositions**. Otherwise the path that fabricates most confidently is the one
-the gate waves through.
+**It made no difference to this query — the reply is byte-identical to arm A.**
+Same 1/15 fabrication, abstention 12/15 instead of 13/15.
+
+So three levers have now been tried on this failure and none of them touch it:
+
+| lever | status |
+|---|---|
+| raise `theta_base` | measured — coverage knob, not conservatism (`THETA_LOWER_IS_BETTER.md`) |
+| strengthen boost / enable suppression | measured — no improvement (`BOOST_STRENGTH_NOT_THE_LEVER.md`) |
+| gate the committed relation (`relation_words`) | **measured here — byte-identical output** |
+
+Why: escalation gates on `committed`, which is `bool(admissible_targets)`. **One**
+plausible proposition (frost ↔ rainfall) is enough to license free association
+for every other claim in the reply ("a wood", "a love rain"). Relation gating
+constrains which words realise the *committed* relation; it does not constrain
+claims that no proposition covers.
+
+The defect is therefore not in the criterion's strictness, in word biasing, or in
+relation surface forms. It is that **partial commitment is treated as full
+licence**. Any fix has to change that predicate, not the numbers feeding it.
 
 ## A defect in the coherence metric, found on the way
 
