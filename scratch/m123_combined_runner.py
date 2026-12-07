@@ -774,6 +774,27 @@ def endpoint_slice(summary, keys):
 CHECKPOINT_SCHEMA = "trak-runner-resume-v1"
 
 
+def glove_preflight(proj_root=None):
+    """Where the engine will get its vectors from, if anywhere.
+
+    2026-12-05..07: every TRA-K arm on this worktree ran with no GloVe vectors
+    (1,633 "No local GloVe file found" lines in one run log). The engine falls
+    back to lexical definitions, and near-transfer collapses 0.4300 -> 0.1200 —
+    which was misdiagnosed for two days as a code regression. linked worktrees do
+    not carry `data/`, so this is easy to hit and completely silent.
+    """
+    root = proj_root or WT
+    for rel in (os.path.join("data", "ravana_glove_cache.npz"),
+                os.path.join("data", "glove", "glove.6B.100d.txt"),
+                os.path.join("data", "glove", "glove.6B.50d.txt")):
+        p = os.path.join(root, rel)
+        if os.path.exists(p):
+            return {"available": True,
+                    "source": rel.replace(os.sep, "/"),
+                    "bytes": os.path.getsize(p)}
+    return {"available": False, "source": None, "bytes": 0}
+
+
 def _checkpoint_dir(out_path):
     return os.path.join(os.path.dirname(os.path.abspath(out_path)),
                         os.path.basename(out_path) + ".checkpoints")
@@ -937,6 +958,7 @@ def run_stage(args, preflight):
     start_hashes = seed_data_dir(arm_dir, wipe=not args.resume)
 
     build = None
+    vectors = None
     if stage == "trak":
         mod = mtk
         all_items, channel = pf.load_bank()
@@ -950,6 +972,16 @@ def run_stage(args, preflight):
             raise RuntimeError(
                 "build fingerprint hashed 0 files -- DEFAULT_PATHS is wrong and "
                 "the mixed-build guard would be blind")
+        vectors = glove_preflight()
+        print("VECTORS", json.dumps(vectors, sort_keys=True), flush=True)
+        if not vectors["available"] and not getattr(args, "allow_novec", False):
+            raise RuntimeError(
+                "no GloVe vectors available under data/ -- refusing to score.\n"
+                "Without vectors the engine answers with lexical definitions and "
+                "near-transfer collapses 0.4300 -> 0.1200; the number is unusable "
+                "and looks like a code regression. Restore data/glove (or a "
+                "repo-level data/ravana_glove_cache.npz), or pass --allow-novec "
+                "to score anyway and record that the run was degraded.")
         cp_dir = _checkpoint_dir(args.out) if args.resume else None
         if args.resume:
             cp_rows, cp_state, done_ids, prior_s = load_checkpoints(
@@ -1169,6 +1201,7 @@ def run_stage(args, preflight):
             "glove_memo": getattr(args, "glove_memo", "1"),
             "re_cache": re_cache,
             "build": build,
+            "vectors": vectors,
             "allow_mixed_build": bool(getattr(args, "allow_mixed_build", False)),
             "focus_mode": ("taught_only_k_ge_1" if args.taught_focus
                            else "legacy_round_robin"),
@@ -1360,6 +1393,12 @@ def main(argv=None):
                          "different source fingerprint. Off by default; mixing two "
                          "builds in one arm invalidates the comparison even when "
                          "every arm reports status=OK.")
+    ap.add_argument("--allow-novec", action="store_true",
+                    help="TRA-K only: score even when no GloVe vectors are "
+                         "available under data/. Off by default: without vectors "
+                         "the engine answers with lexical definitions and "
+                         "near-transfer collapses, which reads as a code "
+                         "regression rather than a missing input.")
     ap.add_argument("--full-bank", action="store_true",
                     help="TRA-K only: score every item in the bank instead of the "
                          "silent 2-per-pool default")
