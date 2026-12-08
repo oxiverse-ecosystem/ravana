@@ -829,3 +829,31 @@ per arm, benchmark-free window verified before each batch:
 
 All bars pass → flip PR follows (default ON via opt-out env) with
 full unit rerun. Any fail → flag stays OFF, failure recorded by name.
+
+### Measurement result — ALL BARS PASS (2026-12-08)
+
+`scripts/probe_concept_persistence.py`, sequential solo boots,
+benchmark-free verified, suffixes `persist_off_a` / `persist_on_a`:
+
+| measure | off | on | bar |
+|---|---|---|---|
+| labels teach boot→final | 322→416 | 322→417 | — |
+| ask boot labels (integrity) | 416 == 416 ✓ | 417 == 417 ✓ | exact |
+| `is_a` edges teach→ask boot | 20 | 31 → 31 ✓ | ≥ teach |
+| net pollution delta (teach end) | — | **+1** | ≤25 ✓ |
+| junk (ever terms ∉ off labels, POS≠noun) | — | 0/1 attributable ("clear") = 0% | ≤50% ✓ |
+| ask-after-reload resolved == target | 0/12 | **12/12** | ≥8/12 ✓ |
+| store bytes (weights+usermodel) | 37,646,884 | 35,366,105 (−2.28MB) | recorded |
+
+Ask-after-reload replies on-arm reproduce the in-session pattern
+(8 strict verified belief-definitions matching taught content,
+0 fabrication; off-arm 0 strict generated). Learner counts do not
+persist (by design); the broadened known-first guard fires from
+persisted labels alone, which is exactly the cross-session benefit
+measured. Ever-terms: 95 materialized on-arm, 94 of them also created
+by grounding in the off-arm — incremental pollution is one word
+("clear", a noun-classified adjective token from a teach sentence).
+
+**Decision:** all bars pass → default-flip PR follows (opt-out env
+semantics, full unit rerun incl. pinned recall suites under the new
+default). This measurement PR itself changes no defaults.
