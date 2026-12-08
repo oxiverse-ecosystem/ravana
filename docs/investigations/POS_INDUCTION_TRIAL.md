@@ -164,3 +164,143 @@ Remaining work before it can replace `_concept_pos`: cluster membership needs to
 be attached per occurrence at inference time, and the engine has to consume the
 induced inventory instead of the hand table. Both are package changes and need
 sign-off; nothing here touched the package.
+
+## Task 4a preregistration — frequent-frame inducer falsifier (2026-12-08)
+
+Written before the falsifier measurement was run, and before the hand-checked
+set was labelled. This fixes the protocol; results are appended below, not
+edited into this section.
+
+### What 4a lands (and does not)
+
+- `ravana/src/ravana/language/frequent_frames.py`: Mintz (2003) frequent-frame
+  clustering promoted from `scripts/probe_frequent_frames.py` into a package
+  module. It consumes a token stream **online** (counts accumulate per observed
+  sequence), and assigns a category **per occurrence** from the frame
+  `(left, right)` the word occurs in. A category is a frequent frame. There is
+  no word→POS output of any kind.
+- Home is `language/`, not `learn/`: the consumers of `_concept_pos`
+  (`syntactic_cell_assembly`, `cerebellar_ngram`, `surface_realizer`,
+  `prefrontal_workspace`) all live in `language/`; this supplies the same
+  kind of representation they consume. `learn/` holds learning mechanisms
+  (intake, plasticity), not linguistic representations.
+- Defaults carry over from the probe: `min_frame_count=15` (the probe's MIN
+  on this corpus), `min_frame_members=2` (a category needs at least two
+  distinct fillers; a single-member frame is a collocation — the probe's own
+  skip rule for display).
+- One disclosed deviation from the probe tokenizer: the module tokenizes with
+  `[a-z]+(?:['-][a-z]+)*`, which keeps one-letter words. The probe regex
+  required ≥2 letters, so `a`/`i` could never appear in a frame — frames like
+  `to _ a` were unrepresentable. Sequences are also bounded (a frame is never
+  taken across a sequence boundary), where the probe ran over one flat stream.
+- `_concept_pos` and every consumer are **untouched** in 4a. Swapping the
+  consumer is 4b, behind a flag, only after this falsifier passes.
+
+### Falsifier protocol (fixed before running)
+
+Question (from "Falsifier" above): on hand-checked occurrences, does the
+per-occurrence frame classifier beat the static lexicon on the ambiguous
+words `form`, `run`, `change`, `split`?
+
+- **Induction corpus:** `docs/**/*.md` + `ravana/src/**/*.py` (the corpus
+  stated at the top of this doc), tokenized and sequenced by the module
+  itself. The inducer observes every sequence, unlabeled, with module
+  defaults. Gold labels are never visible to the inducer. (Batch-after-stream,
+  as in Mintz-style clustering; a strictly prequential protocol is a 4b
+  question.)
+- **Hand-checked set:** occurrences of the exact tokens `form`, `run`,
+  `change`, `split` in `docs/**/*.md` sentences, taken by deterministic
+  stride sampling (up to 48 per word), each labelled `noun` / `verb` /
+  `other` by reading its sentence. Single annotator (this session, reading
+  each context); the inducer's output was not consulted while labelling.
+  `other` (adjective/gerund/unclear) occurrences are excluded from the
+  primary metric and counted in the report.
+- **Split:** within each word × gold-class cell, occurrences alternate
+  calibration / eval in corpus order (even → calibration, odd → eval).
+- **Category→gold mapping:** majority gold label of a category in the
+  calibration half. Ties and categories unseen in calibration are
+  *unassigned*. The mapping is an evaluation translation fitted on
+  calibration data only; the inducer itself uses no labels.
+- **Baseline:** the static lexicon exactly as seeded — `classify_word_pos`
+  in `ravana/chat/constants.py`, which is the logic `_build_concept_pos`
+  implements (`form`/`run`/`split` → noun, `change` → verb). The engine is
+  not booted for this measurement (single-engine rule); the baseline is the
+  seed function, stated here so the comparison is attributable.
+- **Primary metric:** accuracy pooled over the four words on the eval half.
+  Unassigned inducer predictions count as **incorrect** (conservative).
+  **Pass iff inducer accuracy > static accuracy.**
+- **Also reported:** per-word accuracies, coverage (fraction assigned),
+  accuracy on assigned occurrences only, per-class counts, exclusions.
+- **No tuning after the fact:** thresholds and protocol above are fixed. If
+  it fails, 4a stops here — no consumer swap (4b), and D22 step 2 needs soft
+  cluster membership instead of a hard per-token label (per the falsifier
+  above). A genuine implementation bug (contradicted by the module's fixture
+  tests) may be fixed and the measurement re-run, with the fix disclosed.
+
+### Result — FAIL (2026-12-08)
+
+Run once, exactly as preregistered (`scripts/measure_frequent_frame_falsifier.py`,
+gold in `scripts/frequent_frame_handchecked.json`: 182 occurrences, 160
+noun/verb + 22 other excluded; 82 calibration / 78 eval).
+
+| word | n (eval) | induced | static | coverage | assigned-acc |
+|---|---|---|---|---|---|
+| form | 22 | 0.0000 | 0.9545 | 0.0000 | — |
+| run | 20 | 0.0000 | 0.4500 | 0.0000 | — |
+| change | 20 | 0.0500 | 0.2000 | 0.0500 | 1.0000 (n=1) |
+| split | 16 | 0.0000 | 0.6875 | 0.0000 | — |
+| **pooled** | **78** | **0.0128** | **0.5769** | **0.0128** | 1.0000 (n=1) |
+
+**Verdict: FAIL.** Induced 0.0128 vs static 0.5769. The per-occurrence
+exact-frame classifier does not beat the static lexicon on the ambiguous
+words. By the preregistered rule: **4b does not proceed** — no consumer
+swap. `_concept_pos` is untouched and remains the production path.
+
+#### Diagnosis (why, and why it is not a bug)
+
+- Corpus: 590 tracked files, 1,241,700 tokens, 249,205 sequences; 4,407
+  frequent frames at defaults. The counter is correct — `(the, is)` totals
+  2,374 with 654 members, consistent with the probe's flat-stream count.
+- The failure is category repeatability. For hand-checked occurrences the
+  median frame total is **1**; 135/160 sit in frames occurring <15 times,
+  43 in frames occurring exactly once. Example: `to form syntactic
+  categories` — frame `(to, syntactic)` totals 7, below threshold.
+- Only 21/160 labelled occurrences fall in a frequent frame at all
+  (frame-assigned coverage 19.3% before mapping). Calibration exposed just
+  6 mapped categories; eval's frequent-frame occurrences span 15 distinct
+  categories, each seen once — the calibration mapping covered exactly 1
+  of 78 eval occurrences. Exact `(left, right)` pairs attached to content
+  words essentially never repeat in prose, so a category inventory of
+  exact frames does not transfer from calibration to eval.
+  The "assigned accuracy 1.0000" is n=1 and means nothing.
+
+#### Retraction
+
+The section above, "The proper method works — frequent frames, no
+annotation", concluded that frame clustering succeeds where the
+two-signal heuristic failed, on the evidence that frequent frames' member
+lists look coherent (`the _ is` → nouns). **That conclusion, read as
+"frequent frames are a working per-occurrence replacement for the static
+lexicon", is retracted.** Member-list coherence by eye is real (the probe
+still reproduces it), but coherent member lists do not make a usable
+per-occurrence classifier: at exact-frame granularity the categories do
+not repeat enough in prose to assign occurrences. What survives is only
+the weaker claim: frequent frames exist and their fillers are coherent
+categories.
+
+#### Consequence for D22 step 2
+
+Per the falsifier stated at the top of this doc: context at exact-frame
+granularity does not carry enough usable signal here, so step 2 needs a
+different mechanism — most plausibly Mintz's category formation proper
+(frames clustered by shared fillers, giving soft/coarser membership, e.g.
+`(the,is)`/`(the,of)`/`(a,of)` as one noun-ish category), preregistered
+as a new experiment before any consumer work. Thresholds were not tuned
+and the protocol was not re-run with looser settings; there is no second
+attempt hidden in this result.
+
+The module lands as a tested counting instrument (9 unit tests) with no
+consumer. That is deliberate: the frame-counting substrate is what a
+soft-membership redesign would build on, and the falsifier artifacts
+(hand-checked set + measurement script) are the honest record of why the
+hard-label version was stopped.
