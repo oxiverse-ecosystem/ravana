@@ -78,3 +78,17 @@ def test_process_turn_hook_materializes_on_first_mention(monkeypatch):
     subj, _conf, _method = eng._ground_query(
         "how does the harbor stay calm during storms outside?")
     assert subj == "harbor"
+
+
+def test_verb_tier_requires_higher_evidence(monkeypatch):
+    """Pollution mitigation: non-noun types need evidence >= 20 to
+    materialize; a single varied mention (evidence ~6) is not enough,
+    repeated use is."""
+    monkeypatch.setenv("RAVANA_CONCEPT_LEARNER", "1")
+    eng = _boot("tier")
+    sent = "the running stream sparkles in morning light"
+    eng._observe_concept_stream(sent)
+    assert "running" not in eng._concept_labels
+    for _ in range(4):
+        eng._observe_concept_stream(sent)
+    assert "running" in eng._concept_labels
