@@ -163,6 +163,42 @@ Secondaries unchanged (learning curves for both predictors at
 {0.01, 0.05, 0.20, 0.50, 1.00}, vocabulary coverage vs seed size).
 Stage A is unaffected by this amendment.
 
-### Result
+### Result — PASS (2026-12-08)
 
-Appended after the step-1 run, in the next subsection.
+**Stage A:** solo dump (`scripts/dump_seed_labels.py`, fresh suffix
+`seeddump_20261208T020649Z`, no `save()`): **labels=322, keywords=338**,
+frost/tongue/kidney all absent — exact reproduction of the known
+clean-store state in `MEASUREMENT_HYGIENE_LEARNING_STATE.md`, verified
+before Stage B ran. Dump committed as `scripts/seed_concepts_dump.json`.
+
+**Stage B** (`scripts/probe_concept_learner_step1.py`, single run, all
+corpus, 658,568 test pair instances of which 99.3% involve ≥1 non-seed
+word):
+
+| fraction | induced overall | seed-restricted overall | induced non-seed (P1) | types seen |
+|---|---|---|---|---|
+| 0.01 | 0.0287 | 0.0003 | 0.0286 | 1,669 |
+| 0.05 | 0.0530 | 0.0006 | 0.0528 | 6,600 |
+| 0.20 | 0.0736 | 0.0024 | 0.0729 | 13,881 |
+| 0.50 | 0.0842 | 0.0031 | 0.0835 | 21,065 |
+| 1.00 | **0.0916** | **0.0034** | **0.0910** | 27,016 |
+
+- **P1 PASS:** induced recall@10 on non-seed-involving pairs = 0.0910 ≥ 0.05.
+  (Sanity: seed-restricted recall on that subset = 0.0000, exactly as
+  constructed — the amendment's reasoning verified in the output.)
+- **P2 PASS:** induced overall 0.0916 ≥ 2× seed-restricted 0.0034 (27×).
+- Caveat, stated plainly: P2's ratio mostly reflects vocabulary openness —
+  restricting associates to 322 seed words among 27,016 stream types
+  caps the seed predictor near zero on this corpus (99.3% of pair
+  instances involve a non-seed type). P1's absolute bar is the
+  substantive criterion; P2 confirms the seed inventory cannot express
+  this stream's co-occurrence structure. Induced overall (0.0916)
+  reproduces step-0's 0.0920, as it should.
+
+**Decision:** per the preregistered rule, the learner is promoted in a
+follow-up PR (package module + unit tests, consumer untouched — probe
+before package, promotion as its own step). The consumer swap (engine
+reading induced concepts) remains a further, separately flagged step,
+and Task 6 (claim coverage) remains gated on concepts actually existing
+as graph nodes in the engine — which this probe does not by itself
+establish.
