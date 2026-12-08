@@ -578,3 +578,21 @@ Written before implementation. Narrowest change targeting Layer 1:
   if benefit still fails with resolution fixed, Layer 2 (typed edges)
   is the sole remaining blocker and becomes the next preregistered
   design question — not auto-built here.
+
+### Amendment — guard v2 (2026-12-08, after v1 benefit re-run)
+
+V1 re-run result (recorded measurement, not hidden): battery 0 diffs
+(both sections), benefit on-arm still 0/12 resolved — identical
+phrases to baseline. Diagnosis from the recorded data: the
+exactly-one-known guard cannot fire on real sentences, because other
+content words (window, pane, …) are themselves known concepts, so
+`len(_known) == 1` is false precisely when the learner has just
+materialized the topic. The guard was wrong, not the bar.
+
+**Guard v2 (same pass bars, same battery):** fire iff `len(words) >= 3`,
+flag on, and `words[0]` is in the set of terms the learner
+materialized *this turn* (recorded by `_observe_concept_stream` at the
+wrapper hook). Seed-known first words are unaffected (not in that
+set), so regression behaviour is preserved by construction; the
+benefit battery remains the exact-match check. This is a disclosed
+guard correction between measurements, bars unchanged.
