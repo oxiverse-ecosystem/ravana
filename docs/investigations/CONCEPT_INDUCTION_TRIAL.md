@@ -356,3 +356,35 @@ solo boots):
    same-turn benefit claim still requires a follow-up reply-quality
    measurement — creation priority alone is not user-visible benefit,
    and none is claimed here.
+
+### Fix verification — A/B v2 attribution PASS, benefit unproven (2026-12-08)
+
+`scripts/probe_concept_consumer_v2.py`, sequential solo boots, hook
+wrapped to record per-turn creations; six first-mention question turns:
+
+| arm | learner-created targets (1st turn) | label after turn | reply mentions target | final labels |
+|---|---|---|---|---|
+| off | 0/6 | 6/6 (grounding) | 0/6 | 345 |
+| on | **6/6** | 6/6 | 0/6 | 345 |
+
+- **Attribution PASS:** on-arm learner created nodes on every target's
+  first turn (2–5 nodes/turn — the target plus sibling content words
+  crossing evidence ≥5 in the same sentence, at the 5/turn cap);
+  off-arm created none (flag off). The placement+threshold fix works
+  mechanically: materialization is now causally prior to same-turn
+  grounding/resolution.
+- **Benefit UNPROVEN, stated plainly:** first-turn replies mention the
+  target in **neither** arm, and final label counts are again identical
+  (345) — grounding adds the same set within the phase. An isolated
+  node with no edges apparently does not by itself produce a grounded
+  reply about the subject (consistent with Task 6's real blocker being
+  proposition anchoring, not node existence alone — see consumer
+  result above; the narrowing there now needs revision in one respect:
+  subjects *do* become nodes on first exposure via existing paths, and
+  replies still do not commit about them).
+- **Decision:** flag **remains default OFF**, now for a proven-reason
+  (no measured user-visible benefit) rather than a broken-mechanism
+  reason. The fix merges as correct placement + attribution-verified
+  firing. Enablement requires a reply-quality follow-up (claim
+  extractor over replies, multi-turn) showing on-arm committed-claim
+  coverage above off-arm — not started here, not claimed.
