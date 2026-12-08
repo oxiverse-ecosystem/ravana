@@ -870,3 +870,17 @@ default: **32/32 pass** — consumer (3), learner (8), frequent-frames
 the recall suites being the critical regression check for the
 now-default-on echo gate. Zero-default-flip breakage observed;
 full CI suite remains the merge gate via auto-merge.
+
+**Correction (2026-12-08, CI failure on #619):** the Step-1
+*broadened* guard (any known first word) is **reverted** to the
+narrow materialized-ever guard. CI shard 3 caught
+`test_conditional_compound_subject_extraction`: "what happens if
+time travel possible" resolved to bare "time" instead of retaining
+"time travel" — the broadening collapses seed compounds, exactly
+the regression class the battery's 15 queries were too short to
+cover (all ≤2 content words or len<3 after filtering). The narrow
+guard retains the proven benefit (benefit/teach-ask resolution via
+learner-materialized words) with seed compounds untouched; battery
+hypothetical diffs from broadening (ocean/gravity/water/sun/brain)
+are likewise reverted to baseline phrases. Default ON semantics
+unchanged; guard scope narrowed back.
