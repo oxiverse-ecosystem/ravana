@@ -903,6 +903,45 @@ class MemoryMixin:
         scored.sort(key=lambda item: item[1], reverse=True)
         return scored
 
+    def _world_subject_has_semantic_content(self, qn: str) -> bool:
+        """Task 5 echo-gate skip (flag-gated): True when a how/why world
+        question's subject candidate already has semantic content (a
+        stored definition or an outgoing typed edge), so episodic echo
+        should yield to generation. Caller gates first-person framing;
+        this checks how/why shape + candidate content. Fail-open."""
+        try:
+            if os.environ.get("RAVANA_CONCEPT_LEARNER") != "1":
+                return False
+            if not re.match(r"\s*(how|why)\b", qn or ""):
+                return False
+            _skip = {"how", "why", "does", "do", "did", "is", "are",
+                     "was", "were", "the", "can", "could", "would", "will"}
+            toks = [t for t in re.findall(r"[a-z']+", qn)
+                    if len(t) > 2 and t not in _skip]
+            if not toks:
+                return False
+            cand = toks[0]
+            if cand in (getattr(self, "_definitions", {}) or {}):
+                return True
+            ids = (getattr(self, "_concept_keywords", {}) or {}).get(cand)
+            if not ids:
+                return False
+            try:
+                from ravana.learn.linearization import VACUOUS_RELATIONS
+            except Exception:
+                return False
+            graph = getattr(self, "graph", None)
+            if graph is None:
+                return False
+            for e in getattr(graph, "edges", {}).values():
+                if (getattr(e, "source", None) == ids[0]
+                        and getattr(e, "relation_type", "")
+                        not in VACUOUS_RELATIONS):
+                    return True
+            return False
+        except Exception:
+            return False
+
     def _self_cued_episodic(self, query: str) -> Optional[str]:
         # A cue question about a word taught in conversation is a request to
         # DEPLOY that word, not to recall the user's disclosure about it.
@@ -994,6 +1033,8 @@ class MemoryMixin:
         # `tests/unit/test_recall_evidence_fusion.py` pins that it must recall.
         if not re.search(r"\b(i|me|my|mine|we|our)\b", qn):
             if _is_definitional_question(qn):
+                return None
+            if self._world_subject_has_semantic_content(qn):
                 return None
         store = self._episodic_transcript or []
         if not store:
@@ -1224,6 +1265,8 @@ class MemoryMixin:
         _q = (query or "").strip().lower()
         if _q and not re.search(r"\b(i|me|my|mine|we|our)\b", _q):
             if _is_definitional_question(_q):
+                return None
+            if self._world_subject_has_semantic_content(_q):
                 return None
         if not store:
             # Post-load: the transcript is NOT persisted, so after a reload it

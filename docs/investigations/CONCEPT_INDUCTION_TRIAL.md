@@ -760,3 +760,27 @@ exactly. Bars unchanged: teach-ask on-arm strict verified-committed
 ≥6/12 and > off-arm; pinned recall suites
 (`test_self_cued_episodic_recall.py`, `test_recall_evidence_fusion.py`)
 must pass; grounding battery flag-on 0 diffs vs baseline.
+
+### Echo-gate fix result — benefit PASS (2026-12-08)
+
+Route trace (ask turns, on-arm): planner called 0/12, replies were
+episodic echoes via `_self_cued_episodic` (engine_memory.py:906)
+firing on content-cue majority — its definitional gate deliberately
+excludes how/why forms (pinned recall behavior). Fix: shared
+flag-gated helper `_world_subject_has_semantic_content` consulted at
+both recall gates — how/why-led question whose subject candidate has
+a stored definition or typed edge skips echo (first-person recall
+unaffected). Pinned recall suites pass (15/15 with consumer tests).
+
+Teach-then-ask on-arm with fix: ask resolution 12/12; replies
+transformed from echoes to generated belief-framed definitions for
+8 targets (tongue, kidney, harbor, meadow, willow, marble, cobalt,
+saffron — objects match taught definitions exactly, zero
+fabrication); frost/lantern/ember definition fragments; waves
+abstains (no definition was stored for it — teach definition failed
+novel-term gates in both arms, recorded). **Strict verified-committed
+8/12 ≥ bar 6/12 and > off-arm 0/12 → benefit PASS** at the reply
+layer, conditional on taught content existing (as it must: the engine
+commits only what intake stored). Flag remains OFF pending the
+pollution/persistence measurement; ungating is a separate decision
+with recall-regression evidence now in hand (pinned suites pass).
