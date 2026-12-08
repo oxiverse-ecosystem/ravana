@@ -137,6 +137,32 @@ not worked around.
   step. No threshold changes after seeing step-1 results; any change is
   a new preregistration.
 
+### Amendment (pre-run, 2026-12-08) — primary metric was degenerate
+
+The Stage B primary above ("induced ≥2× seed-restricted on pairs involving
+≥1 non-seed word") is vacuous as written: a predictor whose targets *and*
+associates are restricted to the seed set scores **exactly 0** on that
+subset by construction, so any positive induced recall passes trivially.
+Caught by inspection before Stage A/B were run (no step-1 numbers exist
+yet). Replaced, before any measurement, with a two-part primary — both
+parts at full train volume, both required:
+
+- **P1 (recovery, absolute):** induced (NPMI-min5, open vocabulary)
+  recall@10 on held-out test pair instances involving ≥1 non-seed word
+  ≥ **0.05**. (Bar fixed here a priori: roughly half of step-0's overall
+  0.0920 — the learner must predict pairs the seed cannot express at
+  better than half its overall rate, and well above plain PMI's 0.022.)
+- **P2 (seed comparison, overall):** induced overall recall@10 ≥ **2×**
+  seed-restricted overall recall@10 on *all* test pair instances, where
+  seed-restricted uses the identical NPMI computation and counts but
+  targets restricted to seed words and candidate associates restricted
+  to seed words (top-10 among seed associates with count ≥ 5; non-seed
+  targets are automatic misses).
+
+Secondaries unchanged (learning curves for both predictors at
+{0.01, 0.05, 0.20, 0.50, 1.00}, vocabulary coverage vs seed size).
+Stage A is unaffected by this amendment.
+
 ### Result
 
 Appended after the step-1 run, in the next subsection.
