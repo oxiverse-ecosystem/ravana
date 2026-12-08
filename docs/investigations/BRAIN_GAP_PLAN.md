@@ -388,3 +388,21 @@ unproven — live teach-turn intake writes the causal edges, sleep
 drain's own contribution is still not isolated by this probe; the
 next honest isolation is a buffer-only teach path (new
 preregistration), not more gate loosening.
+
+**Isolation probe result (2026-12-08,
+`scripts/probe_concept_drain_isolation.py`):** buffer-only triple
+(`zorblat portower --causes--> kelvin depot`, conf 0.8) injected
+directly, no teach turns. After fillers (sleep=2): fact
+consolidated, **typed causal edge zorblat portower→kelvin depot on
+the real nodes — transfer PASS** (drain writes it via intake once
+nodes are ensured; before the ensure-fix it silently wrote nothing
+and still marked consolidated). Ask reply is generated but names
+the wrong neighbour ("reaches into a portower…grows out of
+students" — episodic-binder edges from filler turns pollute planner
+candidates; excluding `episodic` from the planner typed pool did
+not change the pick, narrative route realization dominates).
+**Answer bar FAIL** on neighbour selection; transfer bar PASS.
+Fixes shipped this cycle: determiner-safe subject fallback, OOV
+hash-vector materialization, drain node-ensure + verify-before-mark,
+graph-neighbour substance/reference exemptions, planner episodic
+exclusion. Suites: consumer+pinned recall 18/18 pass.

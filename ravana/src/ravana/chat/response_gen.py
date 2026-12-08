@@ -8823,7 +8823,8 @@ class ResponseGenMixin(ChainWalkerMixin):
         # skipped rather than asserted -- the brain hedges rather than
         # committing at chance. At TH=0.35 the plan route fires on 29/40
         # subjects at unsupported=0.000, up from 15/40.
-        typed = [c for c in cands if c[0] not in VACUOUS_RELATIONS]
+        typed = [c for c in cands
+                 if c[0] not in VACUOUS_RELATIONS and c[0] != "episodic"]
         # ONLINE TYPING IS MEASURED AND DISABLED.
         #
         # The idea: type an untyped ('semantic') edge at query time with

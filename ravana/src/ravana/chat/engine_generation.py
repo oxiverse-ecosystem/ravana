@@ -1311,6 +1311,27 @@ class GenerationMixin:
         # hippocampal -> neocortex during sleep) and are marked consolidated so
         # they are not re-drained next cycle.
         try:
+            # Replay reactivation (CLS): a sleep cycle rehearses
+            # high-confidence buffer traces, incrementing their rehearsal
+            # counts so the >=2 graduation bar below is reachable by
+            # sleep alone. Previously only retrieval queries incremented
+            # rehearsal (HippocampalReplay keeps its own disjoint
+            # buffer), so buffer-only facts could never drain (P2
+            # isolation probe, BRAIN_GAP_PLAN.md).
+            try:
+                _all_facts = list(
+                    getattr(self.hippocampal_buffer, "_all_facts", []) or [])
+                if not _all_facts:
+                    _all_facts = [f for v in (
+                        getattr(self.hippocampal_buffer, "facts", {})
+                        or {}).values() for f in (v or [])]
+                for _f in _all_facts:
+                    if (float(getattr(_f, "confidence", 0.0) or 0.0) >= 0.7
+                            and not getattr(_f, "consolidated", False)):
+                        _f.rehearsal_count = int(
+                            getattr(_f, "rehearsal_count", 1) or 1) + 1
+            except Exception:
+                pass
             _cands = self.hippocampal_buffer.get_consolidation_candidates()
             _graduated = 0
             _user_skipped = 0
@@ -1371,6 +1392,19 @@ class GenerationMixin:
                         # toward the corroboration threshold.
                         _reh = int(getattr(_ft, 'rehearsal_count', 0) or 0)
                         _corr = _clamp01(_reh / 4.0)
+                        # Ensure endpoint nodes exist (mirrors the live
+                        # assertion path): the intake gate only LOOKS UP
+                        # nodes (_node_id), so a fact about new entities
+                        # would silently write nothing — and was then
+                        # marked consolidated anyway (P2 isolation probe).
+                        _ensure = getattr(
+                            self, "_ensure_assertion_node", None)
+                        if callable(_ensure):
+                            try:
+                                _ensure(_ft.subject)
+                                _ensure(_ft.object)
+                            except Exception:
+                                pass
                         _verdict = _intake.intake(
                             _fact, _Prov(source_type="retrieved",
                                          corroboration=_corr))
@@ -1382,6 +1416,18 @@ class GenerationMixin:
                             # changed (e.g. the incumbent was superseded).
                             _held += 1
                             continue
+                        # Verify the write landed before graduating: a
+                        # route that wrote nothing (missing nodes) must
+                        # not be marked consolidated (silent loss).
+                        try:
+                            _sid = _ensure(_ft.subject) if callable(_ensure) else None
+                            _oid = _ensure(_ft.object) if callable(_ensure) else None
+                            if (_sid is None or _oid is None
+                                    or self.graph.get_edge(_sid, _oid) is None):
+                                _held += 1
+                                continue
+                        except Exception:
+                            pass
                     else:
                         # Host without a gate (no _get_knowledge_intake): keep
                         # the legacy write. There is no gate to override here.
