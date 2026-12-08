@@ -596,3 +596,32 @@ wrapper hook). Seed-known first words are unaffected (not in that
 set), so regression behaviour is preserved by construction; the
 benefit battery remains the exact-match check. This is a disclosed
 guard correction between measurements, bars unchanged.
+
+**V1→v2 measurement record:** battery flag-on 0 diffs (both
+sections, direct calls). Benefit on-arm with v1 guard: 0/12 resolved
+(guard never fired — multiple known words per sentence). With v2
+guard: battery still 0 diffs; benefit on-arm **12/12** first-turn
+resolution == target (off-arm recorded 0/12), replies now abstain
+about the correct subject, target degree 3 (grounding edges now
+attach to the resolved target node). **Primary PASS.** Reply
+commitment still 0/12 — Layer 2 below. Follow-up turns unchanged
+(2/12 token-contains both arms; v2 guard is this-turn-only by design).
+
+### Teach-then-ask probe preregistration (2026-12-08, pre-run)
+
+Written before running. Question: with resolution fixed, do *taught*
+typed facts (the existing intake paths' output) produce committed
+replies end-to-end, on-arm vs off-arm?
+
+- `scripts/probe_concept_teach_ask.py --arm {on,off}`: solo boots,
+  fresh suffixes, sequential. Per target (same 12): two teach
+  statements (one copula definition: "<target> is a …"; one factual
+  verb statement), then the same how-question as the benefit probe.
+- Metrics per target ask turn: resolved subject == target
+  (exact + token-contains), extractor committed claims with
+  hand-verification against the teach statements (a claim counts
+  verified only if its object matches taught content), abstention.
+- **Benefit claimed iff** on-arm verified-committed ≥6/12 AND
+  > off-arm. Otherwise Layer 2 remains blocking even with taught
+  facts (planner/CPG gates are default-OFF per code trace — a likely
+  depth point this probe will expose, recorded either way).
