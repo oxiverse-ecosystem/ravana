@@ -388,3 +388,53 @@ wrapped to record per-turn creations; six first-mention question turns:
   firing. Enablement requires a reply-quality follow-up (claim
   extractor over replies, multi-turn) showing on-arm committed-claim
   coverage above off-arm — not started here, not claimed.
+
+## Benefit test preregistration — same-turn resolution + reply coverage (2026-12-08)
+
+Authorized as autonomous continuation (user at university; decisions
+recorded here as made). Written before the probe was built or run.
+
+**Question:** does wrapper-top materialization (attribution-verified in
+A/B v2) produce a measurable benefit at the layer it acts on — subject
+resolution during the *first* mention turn — and secondarily in
+first-turn reply commitment?
+
+### Frozen design (`scripts/probe_concept_benefit_ab.py --arm {on,off}`)
+
+- One solo boot per arm, fresh suffixes, sequential separate processes,
+  `RAVANA_OFFLINE=1`, no `save()`, no benchmark running (verified).
+- **12 targets**, all verified absent from the seed dump:
+  frost, tongue, kidney, harbor, lantern, meadow, waves, ember, willow,
+  marble, cobalt, saffron (probe asserts absence from
+  `seed_concepts_dump.json` before running).
+- Per target, in fixed order: one varied first-mention question
+  (≥8 tokens, target embedded) then one follow-up question. Same turns
+  in both arms. Instrumentation: `_ground_query` wrapped (records
+  resolved subject per turn), `_observe_concept_stream` wrapped
+  (per-turn creations), engine stdout suppressed during turns except
+  captured replies.
+- **Primary (resolution):** per target first turn, grounded subject
+  == target. **Pass: on-arm ≥8/12 AND on-arm ≥ off-arm + 3.**
+- **Secondary (reply):** `claim_extractor.extract_claims(reply,
+  query_subject=target)` on first-turn replies; committed = a claim
+  whose subject is the target, **hand-verified against the raw reply**
+  (extractor precondition, D21 — counts adjusted to hand-verified
+  values and both numbers reported). Fabrication = committed claim
+  while target node degree = 0 at reply time. Reported per arm;
+  interpretive, not pass-gated beyond: benefit is *claimed* only if
+  primary passes AND on-arm verified-committed > off-arm with no
+  fabrication increase.
+- **Negative control:** follow-up-turn resolution per target (both arms
+  have the node by then via grounding; large differences here indicate
+  contamination/order effects, not the fix).
+- **Floor-effect rule (predeclared):** if both arms score 0/12 verified
+  committed on first turns, reply layer is insensitive; verdict rests
+  on the primary resolution layer alone, and reply benefit remains
+  unproven either way.
+- **Default-flip decision rule (made now, autonomous):** the flag
+  default will **not** be flipped in this PR under any outcome —
+  one-mention evidence≥5 materializes sibling content words too
+  (2–5 nodes/first turn in A/B v2), and node-pollution/persistence
+  effects on saved stores are unmeasured. Flip requires a separate
+  preregistered pollution measurement. This PR can at most earn that
+  follow-up.
