@@ -367,6 +367,34 @@ is loosened; the pass bar below is stricter than v1's.
   promoted to the package module in a separate, tested step (probe
   before package); 4b consumer swap remains a further flagged step.
 
+### Spec amendment (pre-eval, 2026-12-08)
+
+Calibration-half results (mapping fitted on calibration, so these are
+in-sample and optimistic; eval half not computed yet). Corpus: 591 tracked
+files, 1,243,871 tokens; 3,624 frequent generalized frames at W=300.
+Static on calibration: pooled 0.5732, balanced 0.4492 (n=82).
+
+| T | clusters | calib balanced | calib pooled | coverage |
+|---|---|---|---|---|
+| 0.1 | 160 | 0.4038 | 0.5488 | 0.7195 |
+| 0.2 | 447 | 0.4038 | 0.5488 | 0.7195 |
+| 0.3 | 965 | 0.4492 | 0.5732 | 0.7195 |
+| 0.4 | 1530 | 0.4492 | 0.5732 | 0.7195 |
+| 0.5 | 2094 | **0.4720** | **0.5854** | 0.7195 |
+
+- **Selected T = 0.5** by the preregistered rule (max calibration balanced
+  accuracy, tie → larger T). W stays 300; no other parameter changed.
+- Recorded caveats, before eval: T=0.5 is the grid edge (finer clustering
+  trended better on calibration, but the grid was fixed in the
+  preregistration and is not extended after seeing calibration results);
+  the calibration margin over static is small (+0.023 balanced) and
+  in-sample, so an eval regression is entirely possible. Coverage 0.7195
+  at all T (vs v1's mapped 1.3% on eval) shows the soft fallback assigns;
+  assignment quality is what eval will judge.
+- Implementation tie-handling, as built: gold-weight ties predict
+  unassigned (incorrect); cluster gold-vote ties leave the cluster
+  unmapped.
+
 ### Result
 
 Appended after the single eval run, in the next subsection.
