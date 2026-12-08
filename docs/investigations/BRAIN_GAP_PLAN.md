@@ -650,3 +650,29 @@ passes `successful=True` because no emission verdict exists at that
 call site yet; it needs its own probe. And `_walk_chain` remains
 unwired into the chat pipeline — making it reachable is a separate
 preregistered step, not a side effect of this repair.
+
+### P0 continued — full linggen-mode retrain (preregistered 2026-12-08)
+
+Why: the identity-refit test showed the decoder was TRAINED under the
+collapsed `W_sm` (effective rank 6.93); identity conditioning applied
+only at inference is off-distribution, which is why CE (+0.0456) and
+coherence (−0.0284) both failed despite the refit curing the collapse
+statistically (rank 59.04).
+
+Run: `scripts/train.py --mode linggen --dim 64 --seed 42` — fits
+identity conditioning FIRST (`train_decoder_grounded` →
+`nd.set_linggen_projection(conditioner._W)`), then trains the decoder
+under it (40 passes, pp=200, freeze_core=True, scheduled sampling
+0.25, aux λ 0.5, resumable at `data/linggen_checkpoint.npz`; ~296 s
+per pass ⇒ ~3.3 h).
+
+Artifacts backed up before the run: `data/linggen_wsm.npz.bak_20261208`,
+`data/linggen_checkpoint.npz.bak_20261208`.
+
+**Falsifier, unchanged from the promotion doc (no tuning):** promotion
+requires CE delta excluding zero IN THE DECODER'S FAVOR **and**
+coherence delta excluding zero in the decoder's favor, measured by
+`scripts/measure_linggen_ce.py` on the isolated substrate. A run that
+completes training but fails either bar is a FAIL for free-form
+generation and gets recorded as such — the retrain is not allowed to
+"pass" on shape alone.
