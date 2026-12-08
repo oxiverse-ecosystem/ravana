@@ -388,3 +388,103 @@ wrapped to record per-turn creations; six first-mention question turns:
   firing. Enablement requires a reply-quality follow-up (claim
   extractor over replies, multi-turn) showing on-arm committed-claim
   coverage above off-arm — not started here, not claimed.
+
+## Benefit test preregistration — same-turn resolution + reply coverage (2026-12-08)
+
+Authorized as autonomous continuation (user at university; decisions
+recorded here as made). Written before the probe was built or run.
+
+**Question:** does wrapper-top materialization (attribution-verified in
+A/B v2) produce a measurable benefit at the layer it acts on — subject
+resolution during the *first* mention turn — and secondarily in
+first-turn reply commitment?
+
+### Frozen design (`scripts/probe_concept_benefit_ab.py --arm {on,off}`)
+
+- One solo boot per arm, fresh suffixes, sequential separate processes,
+  `RAVANA_OFFLINE=1`, no `save()`, no benchmark running (verified).
+- **12 targets**, all verified absent from the seed dump:
+  frost, tongue, kidney, harbor, lantern, meadow, waves, ember, willow,
+  marble, cobalt, saffron (probe asserts absence from
+  `seed_concepts_dump.json` before running).
+- Per target, in fixed order: one varied first-mention question
+  (≥8 tokens, target embedded) then one follow-up question. Same turns
+  in both arms. Instrumentation: `_ground_query` wrapped (records
+  resolved subject per turn), `_observe_concept_stream` wrapped
+  (per-turn creations), engine stdout suppressed during turns except
+  captured replies.
+- **Primary (resolution):** per target first turn, grounded subject
+  == target. **Pass: on-arm ≥8/12 AND on-arm ≥ off-arm + 3.**
+- **Secondary (reply):** `claim_extractor.extract_claims(reply,
+  query_subject=target)` on first-turn replies; committed = a claim
+  whose subject is the target, **hand-verified against the raw reply**
+  (extractor precondition, D21 — counts adjusted to hand-verified
+  values and both numbers reported). Fabrication = committed claim
+  while target node degree = 0 at reply time. Reported per arm;
+  interpretive, not pass-gated beyond: benefit is *claimed* only if
+  primary passes AND on-arm verified-committed > off-arm with no
+  fabrication increase.
+- **Negative control:** follow-up-turn resolution per target (both arms
+  have the node by then via grounding; large differences here indicate
+  contamination/order effects, not the fix).
+- **Floor-effect rule (predeclared):** if both arms score 0/12 verified
+  committed on first turns, reply layer is insensitive; verdict rests
+  on the primary resolution layer alone, and reply benefit remains
+  unproven either way.
+- **Default-flip decision rule (made now, autonomous):** the flag
+  default will **not** be flipped in this PR under any outcome —
+  one-mention evidence≥5 materializes sibling content words too
+  (2–5 nodes/first turn in A/B v2), and node-pollution/persistence
+  effects on saved stores are unmeasured. Flip requires a separate
+  preregistered pollution measurement. This PR can at most earn that
+  follow-up.
+
+### Benefit test result — FAIL primary; reply floor (2026-12-08)
+
+`scripts/probe_concept_benefit_ab.py`, sequential solo boots, fresh
+suffixes, no benchmark running, no `save()`.
+
+| measure (first turn, n=12 targets) | off | on |
+|---|---|---|
+| grounded subject == target (exact) | 0/12 | 0/12 |
+| grounded subject contains target token | 1/12 | 1/12 |
+| learner-created on first turn | 0/12 | 12/12 |
+| extractor committed claims (raw) | 3 | 3 |
+| verified committed (hand-checked) | **0/12** | **0/12** |
+| target node degree after turn | 4–6 (11/12) | 0 (11/12) |
+| final labels | 405 | 406 |
+
+- **Primary FAIL:** pass required on ≥8/12 and ≥off+3; on = off = 0/12
+  exact (1/12 under the token-contains sensitivity reading, tongue,
+  both arms). Resolved subjects are **identical phrases across arms**
+  per target (e.g. frost → "form window pane", kidney → "filter blood
+  minute"): `_ground_query` extracts a verb-phrase subject from the
+  query syntax; whether a target node already exists does not enter
+  that extraction. The fix's causal priority (attribution-verified in
+  A/B v2) does not reach the resolution layer at all for these forms.
+- **Reply layer insensitive (floor rule triggered):** extractor raw
+  counts (3/arm) are false positives on hand-check — the three
+  committed-looking claims have reply subjects earth/ocean/rainfall,
+  mapped to the query subject by the extractor's pronoun/residue
+  fallback. Verified committed = 0/12 both arms; remaining first
+  replies are abstentions/deflections that don't mention the target.
+- **Negative control clean:** follow-up resolution identical across
+  arms (2/12 token-contains both), replies still abstaining — no
+  contamination signature; the arms genuinely differ only in *who
+  created the node first*, which neither layer can see.
+- **Degree observation (recorded, not over-claimed):** on-arm target
+  nodes have degree 0 after their first turn (11/12) vs off-arm 4–6 —
+  learner-created isolated nodes do not receive the grounding edges
+  in that turn. Whatever benefit node existence might have once gave
+  in the off-arm came with grounding's edges, not from existence alone.
+
+**Decision (autonomous):** benefit is **not demonstrated at either
+layer**; flag remains default OFF (unchanged). The remaining plausible
+mechanism — materializing NPMI-associate *edges*, not just nodes — is
+a different consumer design requiring its own preregistration and
+probe; it is not auto-started here, because two benefit layers have
+now returned nil for node existence and edge-building without a
+generation-side consumption path measured first would repeat the
+pattern this trial doc exists to break. Next honest step if pursued:
+instrument where reply generation actually consumes graph structure
+for a subject, preregister against that hook, then build.
