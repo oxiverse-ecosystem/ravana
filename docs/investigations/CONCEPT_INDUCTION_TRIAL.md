@@ -312,3 +312,79 @@ per standing rules) in any future attempt.
   instrumentation (which path created each label, at which turn), then a
   turns-to-materialize A/B. Until that exists, enablement claims for
   this flag are not measurable and must not be made.
+
+## Consumer fix investigation — root cause and amendment (2026-12-08)
+
+Instrumented diagnosis (per-turn label snapshots + hook wrapper counts,
+statements and questions separately; scratch diagnostics, sequential
+solo boots):
+
+- Hook fired on **36/36 turns** in both regimes — placement after
+  early-return branches was *not* the cause for these inputs (though
+  the mid-impl site remains unreachable for definitional/KB early
+  returns generally, per the wrapper's own comments).
+- Every target entered `_concept_labels` at its **first mention turn**
+  (turns 1–6) in **both** arms. Learner evidence at first mention:
+  7–8 pair instances. Threshold ≥20 crosses around the 3rd mention —
+  by then the label already exists, so `created_total = 0` in both
+  diagnostic runs despite final evidence of 41–48.
+- **Root cause:** a race the learner structurally loses. Existing
+  grounding/conversation learning labels a term on first exposure
+  (statements *and* questions); an evidence≥20 threshold can only fire
+  ~3 mentions later. Final-state A/B can therefore never show a
+  difference, whatever the threshold within reason — the mechanism is
+  redundant *for end-of-turn label existence*.
+
+### Fix design (amended before re-running)
+
+1. **Placement:** move the hook from mid-`_process_turn_impl` to the
+   top of the `process_turn` wrapper (the codebase's own
+   guaranteed-every-turn location, beside style conditioning), exactly
+   once per turn. This makes materialization causally prior to
+   same-turn grounding/resolution instead of after early-return
+   branches.
+2. **Threshold:** evidence ≥ **5** (from 20) — crossed within a first
+   varied mention (diagnostic: 7–8), matching the NPMI protocol's
+   min-count constant. Junk controls unchanged: clean-key gate,
+   GloVe-required, ≤5 new nodes/turn, current-input types only.
+3. **New A/B metric (attribution, not final state):** one varied
+   question turn per target (6 turns, fresh engines per arm in separate
+   processes, hook wrapped to record per-turn creations). **Pass:**
+   on-arm learner-attributable creations ≥4/6 targets on their first
+   turn. Secondary: first-turn replies mentioning the target in both
+   arms; final label counts. If on-arm attribution passes, the
+   same-turn benefit claim still requires a follow-up reply-quality
+   measurement — creation priority alone is not user-visible benefit,
+   and none is claimed here.
+
+### Fix verification — A/B v2 attribution PASS, benefit unproven (2026-12-08)
+
+`scripts/probe_concept_consumer_v2.py`, sequential solo boots, hook
+wrapped to record per-turn creations; six first-mention question turns:
+
+| arm | learner-created targets (1st turn) | label after turn | reply mentions target | final labels |
+|---|---|---|---|---|
+| off | 0/6 | 6/6 (grounding) | 0/6 | 345 |
+| on | **6/6** | 6/6 | 0/6 | 345 |
+
+- **Attribution PASS:** on-arm learner created nodes on every target's
+  first turn (2–5 nodes/turn — the target plus sibling content words
+  crossing evidence ≥5 in the same sentence, at the 5/turn cap);
+  off-arm created none (flag off). The placement+threshold fix works
+  mechanically: materialization is now causally prior to same-turn
+  grounding/resolution.
+- **Benefit UNPROVEN, stated plainly:** first-turn replies mention the
+  target in **neither** arm, and final label counts are again identical
+  (345) — grounding adds the same set within the phase. An isolated
+  node with no edges apparently does not by itself produce a grounded
+  reply about the subject (consistent with Task 6's real blocker being
+  proposition anchoring, not node existence alone — see consumer
+  result above; the narrowing there now needs revision in one respect:
+  subjects *do* become nodes on first exposure via existing paths, and
+  replies still do not commit about them).
+- **Decision:** flag **remains default OFF**, now for a proven-reason
+  (no measured user-visible benefit) rather than a broken-mechanism
+  reason. The fix merges as correct placement + attribution-verified
+  firing. Enablement requires a reply-quality follow-up (claim
+  extractor over replies, multi-turn) showing on-arm committed-claim
+  coverage above off-arm — not started here, not claimed.

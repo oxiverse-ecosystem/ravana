@@ -2772,7 +2772,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         Flagged and default-OFF (RAVANA_CONCEPT_LEARNER=1). When enabled,
         types first seen in conversation accumulate within-window pair
         counts online; a type that is not already a concept, passes the
-        clean-key gate, and reaches evidence >= 20 becomes a graph node
+        clean-key gate, and reaches evidence >= 5 becomes a graph node
         exactly as the novel-term path creates one (GloVe vector
         required — no fabricated vectors; stability 0.9; label and
         keyword index). At most 5 new nodes per turn. Existing concepts
@@ -2802,7 +2802,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 break
             if len(term) < 3 or term in labels:
                 continue
-            if learner.evidence(term) < 20:
+            if learner.evidence(term) < 5:
                 continue
             if not self._is_clean_concept_key(term):
                 continue
@@ -8390,6 +8390,17 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     self.apply_style_conditioning(self._style_context)
         except Exception:
             self._style_context = None  # conditioning must never break a turn
+        # Task 5 consumer step (flagged, default OFF): observe the turn in
+        # the stream ConceptLearner and materialize graph nodes BEFORE any
+        # early-return path, so earned concepts are available to this same
+        # turn's grounding/resolution. Fail-open like the style hook above;
+        # a no-op unless RAVANA_CONCEPT_LEARNER=1. (Root-cause fix: the hook
+        # previously sat mid-_process_turn_impl, after ~55 early returns
+        # and after same-turn resolution — see CONCEPT_INDUCTION_TRIAL.md.)
+        try:
+            self._observe_concept_stream(user_input)
+        except Exception:
+            pass
         # Stamp the turn that is ABOUT to produce a reply, so
         # notify_user_idle's stale-reply guard (web_learning.py) can tell a
         # same-turn record from a leftover buffer entry.
@@ -9155,14 +9166,6 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # branch-local hook missed it.
         try:
             self.learn_novel_term_from_turn(user_input)
-        except Exception:
-            pass
-        # Task 5 consumer step (flagged, default OFF): observe the turn in
-        # the stream ConceptLearner and materialize graph nodes for types
-        # with enough accumulated evidence. Fail-open like the hook above;
-        # a no-op unless RAVANA_CONCEPT_LEARNER=1.
-        try:
-            self._observe_concept_stream(user_input)
         except Exception:
             pass
         # M7: count USE as well as definition. A term the user keeps using is

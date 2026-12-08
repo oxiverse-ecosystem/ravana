@@ -38,8 +38,9 @@ def test_flag_off_is_noop(monkeypatch):
     assert "harbor" not in eng._concept_labels
     for sent in HARBOR_SENTENCES:
         assert eng._observe_concept_stream(sent) == 0
+    # Even a full turn through the wrapper must not create a learner.
+    eng.process_turn("what is a harbor used for by fishing boats?")
     assert getattr(eng, "_concept_learner", None) is None
-    assert "harbor" not in eng._concept_labels
 
 
 def test_flag_on_materializes_after_evidence(monkeypatch):
@@ -54,3 +55,18 @@ def test_flag_on_materializes_after_evidence(monkeypatch):
     nodes = [n for n in eng.graph.nodes.values()
              if str(getattr(n, "label", "")).lower() == "harbor"]
     assert nodes, "expected a graph node labelled harbor"
+
+
+def test_process_turn_hook_materializes_on_first_mention(monkeypatch):
+    """Root-cause fix regression test: the hook lives at the process_turn
+    wrapper top with evidence>=5, so a single varied question turn both
+    observes into the learner and materializes the subject in that same
+    turn (before _process_turn_impl grounding/resolution runs)."""
+    monkeypatch.setenv("RAVANA_CONCEPT_LEARNER", "1")
+    eng = _boot("turn")
+    assert "harbor" not in eng._concept_labels
+    eng.process_turn("what is a harbor used for by fishing boats?")
+    learner = getattr(eng, "_concept_learner", None)
+    assert learner is not None
+    assert learner.evidence("harbor") >= 5
+    assert "harbor" in eng._concept_labels
