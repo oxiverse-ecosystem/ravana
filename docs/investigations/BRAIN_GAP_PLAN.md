@@ -573,3 +573,39 @@ Measured (`scripts/probe_code_explain.py` + full-turn check):
   **0 regression diffs**.
 - **(d) PASS** — consumer + pinned recall + brain-fix suites:
   **42 passed, 1 skipped** (ConceptNet ontology absent, unrelated).
+
+### P5 preregistration — wiring debts, with the debt re-scoped (2026-12-08)
+
+Measured before changing anything (`scratch/probe_chain_walk_p5.py`):
+
+- `_walk_chain` has **zero callers in the chat pipeline** (only
+  `scripts/triple_eval.py`), and calling it raises
+  `AttributeError: 'CognitiveChatEngine' object has no attribute
+  '_classify_triple'`.
+- Three more attributes the same method calls do not exist anywhere in
+  the repository: `_thalamic_gate`, `_apply_activation_fatigue`,
+  `_prefrontal_gate_candidates`.
+- `_prefrontal_buffer` is read in four places and **appended to
+  nowhere** — it is permanently empty, which is why the missing gate
+  method never crashed.
+
+So "populate the prefrontal buffer or remove its gate" cannot be done
+as written: populating it would have raised on the first non-empty
+buffer. Scope now:
+
+1. Implement the four missing methods for real (scoring gates, no
+   authorship): `_classify_triple` (RLMv2 confidence from the stored
+   edge), `_thalamic_gate` (soft salience filter, never empties the
+   candidate set), `_apply_activation_fatigue` (fatigue penalty),
+   `_prefrontal_gate_candidates` (soft goal-bias re-rank, never drops).
+2. Populate `_prefrontal_buffer` from the resoved topic, bounded to 4.
+3. Cerebellar `successful=True` → the emission verdict (sentence
+   non-empty AND not word-salad).
+4. VSA `realize_sentence` result → used as a surface fallback when the
+   surface realizer produced nothing (it was computed and discarded).
+
+**Bars (pre-run):** (a) `_walk_chain("ocean", …)` returns without
+raising and yields a path when the graph has one; (b) buffer non-empty
+after a turn and bounded at 4; (c) VSA fallback fires only when the
+primary sentence is empty; (d) grounding battery on vs off: 0
+regression diffs; (e) consumer + pinned recall + brain-fix suites pass.
