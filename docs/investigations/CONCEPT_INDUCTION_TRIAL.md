@@ -784,3 +784,48 @@ layer, conditional on taught content existing (as it must: the engine
 commits only what intake stored). Flag remains OFF pending the
 pollution/persistence measurement; ungating is a separate decision
 with recall-regression evidence now in hand (pinned suites pass).
+
+## Pollution/persistence measurement preregistration (2026-12-08)
+
+Written before running, per user direction. Last gate before any
+default-flip decision for `RAVANA_CONCEPT_LEARNER`. The flag flip
+itself is **not** in this PR even on pass — it is a separate small PR
+after this measurement merges.
+
+### Design (`scripts/probe_concept_persistence.py`)
+
+Two phases, separate processes, sequential solo boots, fresh suffix
+per arm, benchmark-free window verified before each batch:
+
+- **Teach phase:** 24 teach turns (TEACH_ASK definitions+facts ×12
+  targets). Record: baseline/final label counts, learner
+  materialized-ever terms (on-arm), `is_a` edge count, definitions
+  stored for targets. Then `eng.save()`; record on-disk sizes of
+  `ravana_weights{suffix}.pkl` + user-model pkl.
+- **Ask phase (new process, same suffix):** boot loads persisted
+  state. Record boot label count (persistence integrity), then the
+  12 benefit how-questions: resolved subject (wrapped
+  `_ground_query`), extractor claims (hand-verified in analysis
+  against teach content, same counting as teach-ask: strict =
+  generated belief/definition commits, quote-echoes excluded).
+  Note: learner counts are in-memory only (not persisted by design);
+  the broadened known-first guard does not depend on them, the
+  materialized-ever set does — after reload that set is empty, which
+  is precisely what this phase measures around.
+
+### Pass bars (fixed here)
+
+- **Integrity:** ask-phase boot labels == teach-phase final labels
+  (exact, both arms); on-arm `is_a` edges after reload ≥ teach count.
+- **Cross-session benefit:** ask-after-reload resolved == target
+  ≥8/12 on-arm (same bar as in-session).
+- **Pollution:** net labels delta (on − off at teach end) ≤ **25**,
+  and junk fraction ≤ **50%** — junk = learner-materialized-ever terms
+  absent from off-arm final labels with `classify_word_pos != noun`.
+- Store-size delta reported without a bar (recorded for the flip
+  decision).
+
+### Decision rule
+
+All bars pass → flip PR follows (default ON via opt-out env) with
+full unit rerun. Any fail → flag stays OFF, failure recorded by name.
