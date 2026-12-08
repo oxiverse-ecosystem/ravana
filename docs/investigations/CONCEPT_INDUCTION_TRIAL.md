@@ -202,3 +202,58 @@ reading induced concepts) remains a further, separately flagged step,
 and Task 6 (claim coverage) remains gated on concepts actually existing
 as graph nodes in the engine — which this probe does not by itself
 establish.
+
+## Consumer step preregistration — flagged engine wiring (2026-12-08)
+
+Written before implementation. Promotion PR (#612) carries the module;
+this step stacks on it.
+
+### Design (fixed here)
+
+- **Flag:** env `RAVANA_CONCEPT_LEARNER=1` enables; anything else (incl.
+  unset) disables. Default OFF — no behaviour change unless opted in.
+- **Hook:** beside the existing unconditional novel-term hook in
+  `_process_turn_impl` (`learn_novel_term_from_turn` call site), a
+  fail-open `try/except` call to `_observe_concept_stream(user_input)`,
+  mirroring that hook's pattern exactly.
+- **Observe:** tokenize the turn with the measured-protocol tokenizer
+  (`ravana.language.frequent_frames.tokenize`) and feed the turn's
+  tokens to a lazily created per-engine `ConceptLearner`.
+- **Materialize:** for token types in the current input that are not
+  already in `_concept_labels`, are ≥3 chars, pass the engine's existing
+  `_is_clean_concept_key` gate, and have learner evidence (total pair
+  count as target) ≥ **20**, create a graph node exactly as the
+  novel-term path does: `_glove_vector(term)` (skip if None — no
+  fabricated vectors), `graph.add_node`, `stability=0.9`,
+  `_concept_labels.add`, `_concept_keywords` index. At most **5** new
+  nodes per turn. Existing concepts are never modified or overwritten.
+- **Persistence:** none added. Learner counts are in-memory per engine
+  instance; materialized nodes persist only through the engine's
+  existing save/load of its graph (unchanged). No `save()` behaviour is
+  altered anywhere.
+
+### A/B probe (frozen)
+
+`scripts/probe_concept_consumer_ab.py --arm {on,off}`: one solo engine
+boot per invocation, fresh unique suffix, `RAVANA_OFFLINE=1`, no
+`save()`. Arms run **sequentially in separate processes** (no concurrent
+engine boots; check no benchmark is running before each).
+
+- **Learning phase:** 36 fixed statement turns (6 per target, round-robin),
+  targets = frost, tongue, kidney, harbor, lantern, meadow — all verified
+  absent from the 322 seed dump. Statements embed the target mid-sentence
+  in varied contexts and deliberately avoid definitional frames
+  ("<target> is …" at turn start) so the pre-existing novel-term path
+  cannot be the cause of any node creation in either arm.
+- **Measurement:** per target: present in `_concept_labels` after the
+  learning phase (and graph node found by label). Plus total label count.
+- **Pass:** on-arm materializes ≥ **4 of 6** targets **and** strictly more
+  than off-arm. **Fail:** on ≤ off → wiring does not deliver coverage at
+  this exposure; flag stays off by default and the result is recorded
+  (D22 falsifier: coverage was not inventory-bound at this level).
+- Secondary: label counts per arm; whether off-arm created any target
+  via pre-existing paths (attribution check).
+
+### Result
+
+Appended after the A/B run, in the next subsection.
