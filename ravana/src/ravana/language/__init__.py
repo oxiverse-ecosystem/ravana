@@ -14,3 +14,4 @@ from .prefrontal_workspace import PrefrontalWorkspace, DiscourseIntent, Discours
 from .syntactic_cell_assembly import SyntacticCellAssembly, SyntacticFrame
 from .surface_realizer import SurfaceRealizer, DiscourseState
 from .verb_lexicon import VerbLexicon
+from .frequent_frames import FrequentFrameInducer
