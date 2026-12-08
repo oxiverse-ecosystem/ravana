@@ -487,3 +487,38 @@ after a real restart with a live search" CANNOT be measured right now
 — the local IntentForge gateway at :4000 is down and `RAVANA_OFFLINE=1`
 disables the live path. That half is reported as blocked, not as
 passed.
+
+**P3 result (2026-12-08) — (a)(b)(c)(d) PASS; live e2e BLOCKED.**
+
+`scripts/probe_web_def_persistence.py`:
+
+- **(a) PASS** — `_store_web_definition` mirrors an accepted snippet
+  into `_definitions`; `consult_internal('basalt')` then returns
+  source `definition` with the spoken text.
+- **(a2) PASS** — quality guard refuses the downgrade: a junk value
+  ("Basalt is a thing.") can no longer displace the good one.
+- **(b) PASS** — `consult_internal("rains")` hits the BeliefStore key
+  `rain` (source `belief`), which previously missed because
+  singularization was scoped to `_definitions` only.
+- **(c) PASS** — CognitiveDB `save_metadata("definitions")` →
+  `load_metadata` round-trip carries the mirrored value (16 keys).
+- **(d) PASS** — grounding battery on vs off: 0 regression diffs;
+  consumer+pinned recall 18/18; brain-fix suites 71 passed, 1 skipped
+  (ConceptNet ontology absent, unrelated).
+- **BLOCKED** — the live half ("France follow-up after a real
+  restart with a live search") cannot be measured: IntentForge
+  gateway :4000 is down and `RAVANA_OFFLINE=1` disables the live path.
+  Reported blocked, not passed.
+
+**Defect found by the probe that was NOT in the plan:
+`_definition_quality` inverted the ranking.** "Basalt is a thing."
+scored **1.200** (short-clause bonus) against **0.800** for the real
+definition ("a dark fine-grained volcanic rock that forms from rapid
+cooling of lava…"). Every overwrite guard requires *strictly* greater
+quality, so the content-free value beat every real replacement
+forever — in extraction, in the rehydrator, and in the new mirror
+path. Fix: a definition must *discriminate* (information, not shape);
+score the content words after the copula and subtract 0.6 when the
+predicate adds at most one non-placeholder content word. Fail-open if
+the clause cannot be parsed. No thresholds tuned to make a probe pass —
+the probe measured the defect and the metric was repaired.
