@@ -322,7 +322,24 @@ surfaces"). Two corrections, same bars:
    (align with `_ensure_relation` hash fallback) so invented compounds
    can materialize — traded against GloVe-gate offenders, measured by
    the same probe (bar: post-sleep typed zorblat→kelvin edge on the real
-   node + generated answer; regression: grounding battery + recall suites).
+   node + generated answer; regression: grounding battery + recall   suites).
++
++### P2 isolation probe preregistration — buffer-only drain transfer (2026-12-08)
++
++Written before running. Live-intake confound removed by construction:
++triples are injected directly into the hippocampal buffer
++(`buffer.store(subject="zorblat portower", predicate="causes",
++object="kelvin depot", confidence=0.8)`) with **no** `process_turn`
++teach statements, so no live intake/grounding edges can exist.
++25 filler turns trigger sleep; checkpoints before/after measure
+buffer fact (rehearsal/consolidated) and graph edges on the
+"zorblat portower" node. Ask: "what does the zorblat portower
++connect to?" with `_ground_query` wrapping.
++
++**Bars:** transfer PASS iff post-sleep a typed (causal/is_a/
++physical_cause) edge zorblat portower→kelvin depot exists on the
++real nodes; answer PASS iff ask reply is generated (not abstention/
++echo) naming kelvin/depot. Probe: `scripts/probe_concept_drain_isolation.py`.
 
    ### P2-fix implementation record (2026-12-08)
 
