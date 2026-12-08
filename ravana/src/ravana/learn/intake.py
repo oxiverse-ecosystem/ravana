@@ -49,6 +49,7 @@ retraining from scratch, CPU-resident.
 from __future__ import annotations
 
 import math
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -726,11 +727,25 @@ class KnowledgeIntake:
                 pass
             meta = getattr(existing, "source_metadata", None)
             if isinstance(meta, dict):
-                meta.update(v.provenance.as_metadata())
-                meta["last_revised"] = self._now()
-                meta["revisions"] = int(meta.get("revisions", 0)) + 1
-                meta["edge_kind"] = _EDGE_KIND_FOR_SOURCE.get(
-                    v.provenance.source_type, "learned")
+                existing_origin = str(
+                    meta.get("source") or meta.get("url") or ""
+                ).strip()
+                preserve_origin = (
+                    v.provenance.extractor == "conversational-assertion"
+                    and bool(existing_origin)
+                )
+                if preserve_origin:
+                    # Source monitoring (Johnson et al. 1993): a conversational
+                    # re-mention of an already-attributed fact must not erase
+                    # its original external origin or trust/status bundle.
+                    meta["last_revised"] = self._now()
+                    meta["revisions"] = int(meta.get("revisions", 0)) + 1
+                else:
+                    meta.update(v.provenance.as_metadata())
+                    meta["last_revised"] = self._now()
+                    meta["revisions"] = int(meta.get("revisions", 0)) + 1
+                    meta["edge_kind"] = _EDGE_KIND_FOR_SOURCE.get(
+                        v.provenance.source_type, "learned")
             # Reconsolidation (Nader, Schafe & LeDoux 2000, Nature 406:722-726):
             # retrieving an existing association opens a labile window in which
             # NEW information is written INTO that trace. If the incumbent is a
@@ -806,16 +821,28 @@ class KnowledgeIntake:
         # a superseded record so "you said X before" stays answerable.
         edge_type = self.gate._edge_type_for(v.fact)
         graph = getattr(self.ge, "graph", None)
+        pattern_separate = os.environ.get("RAVANA_INTAKE_PATTERN_SEPARATE", "0") == "1"
+        incoming_origin = str(v.provenance.source or v.provenance.url or "").strip()
         for e in self.gate._out_edges(self.ge, subj_id):
             if self.gate._edge_relation(e) != edge_type:
                 continue
             if self.gate._target_label(self.ge, e) != con.old_value:
                 continue
+            meta = getattr(e, "source_metadata", None)
+            incumbent_origin = (
+                str(meta.get("source") or meta.get("url") or "").strip()
+                if isinstance(meta, dict) else ""
+            )
+            if (pattern_separate and incumbent_origin and incoming_origin
+                    and incumbent_origin != incoming_origin):
+                # Pattern separation (Yassa & Stark 2011; Frey & Morris 1997):
+                # distinct source contexts coexist without halving or
+                # superseding the prior source's trace.
+                break
             try:
                 e.confidence = clamp01(self.gate._edge_confidence(e) * 0.5)
             except Exception:
                 pass
-            meta = getattr(e, "source_metadata", None)
             if isinstance(meta, dict):
                 meta["superseded_by"] = con.new_value
                 meta["superseded_at"] = self._now()
