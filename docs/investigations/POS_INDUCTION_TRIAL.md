@@ -164,3 +164,79 @@ Remaining work before it can replace `_concept_pos`: cluster membership needs to
 be attached per occurrence at inference time, and the engine has to consume the
 induced inventory instead of the hand table. Both are package changes and need
 sign-off; nothing here touched the package.
+
+## Task 4a preregistration — frequent-frame inducer falsifier (2026-12-08)
+
+Written before the falsifier measurement was run, and before the hand-checked
+set was labelled. This fixes the protocol; results are appended below, not
+edited into this section.
+
+### What 4a lands (and does not)
+
+- `ravana/src/ravana/language/frequent_frames.py`: Mintz (2003) frequent-frame
+  clustering promoted from `scripts/probe_frequent_frames.py` into a package
+  module. It consumes a token stream **online** (counts accumulate per observed
+  sequence), and assigns a category **per occurrence** from the frame
+  `(left, right)` the word occurs in. A category is a frequent frame. There is
+  no word→POS output of any kind.
+- Home is `language/`, not `learn/`: the consumers of `_concept_pos`
+  (`syntactic_cell_assembly`, `cerebellar_ngram`, `surface_realizer`,
+  `prefrontal_workspace`) all live in `language/`; this supplies the same
+  kind of representation they consume. `learn/` holds learning mechanisms
+  (intake, plasticity), not linguistic representations.
+- Defaults carry over from the probe: `min_frame_count=15` (the probe's MIN
+  on this corpus), `min_frame_members=2` (a category needs at least two
+  distinct fillers; a single-member frame is a collocation — the probe's own
+  skip rule for display).
+- One disclosed deviation from the probe tokenizer: the module tokenizes with
+  `[a-z]+(?:['-][a-z]+)*`, which keeps one-letter words. The probe regex
+  required ≥2 letters, so `a`/`i` could never appear in a frame — frames like
+  `to _ a` were unrepresentable. Sequences are also bounded (a frame is never
+  taken across a sequence boundary), where the probe ran over one flat stream.
+- `_concept_pos` and every consumer are **untouched** in 4a. Swapping the
+  consumer is 4b, behind a flag, only after this falsifier passes.
+
+### Falsifier protocol (fixed before running)
+
+Question (from "Falsifier" above): on hand-checked occurrences, does the
+per-occurrence frame classifier beat the static lexicon on the ambiguous
+words `form`, `run`, `change`, `split`?
+
+- **Induction corpus:** `docs/**/*.md` + `ravana/src/**/*.py` (the corpus
+  stated at the top of this doc), tokenized and sequenced by the module
+  itself. The inducer observes every sequence, unlabeled, with module
+  defaults. Gold labels are never visible to the inducer. (Batch-after-stream,
+  as in Mintz-style clustering; a strictly prequential protocol is a 4b
+  question.)
+- **Hand-checked set:** occurrences of the exact tokens `form`, `run`,
+  `change`, `split` in `docs/**/*.md` sentences, taken by deterministic
+  stride sampling (up to 48 per word), each labelled `noun` / `verb` /
+  `other` by reading its sentence. Single annotator (this session, reading
+  each context); the inducer's output was not consulted while labelling.
+  `other` (adjective/gerund/unclear) occurrences are excluded from the
+  primary metric and counted in the report.
+- **Split:** within each word × gold-class cell, occurrences alternate
+  calibration / eval in corpus order (even → calibration, odd → eval).
+- **Category→gold mapping:** majority gold label of a category in the
+  calibration half. Ties and categories unseen in calibration are
+  *unassigned*. The mapping is an evaluation translation fitted on
+  calibration data only; the inducer itself uses no labels.
+- **Baseline:** the static lexicon exactly as seeded — `classify_word_pos`
+  in `ravana/chat/constants.py`, which is the logic `_build_concept_pos`
+  implements (`form`/`run`/`split` → noun, `change` → verb). The engine is
+  not booted for this measurement (single-engine rule); the baseline is the
+  seed function, stated here so the comparison is attributable.
+- **Primary metric:** accuracy pooled over the four words on the eval half.
+  Unassigned inducer predictions count as **incorrect** (conservative).
+  **Pass iff inducer accuracy > static accuracy.**
+- **Also reported:** per-word accuracies, coverage (fraction assigned),
+  accuracy on assigned occurrences only, per-class counts, exclusions.
+- **No tuning after the fact:** thresholds and protocol above are fixed. If
+  it fails, 4a stops here — no consumer swap (4b), and D22 step 2 needs soft
+  cluster membership instead of a hard per-token label (per the falsifier
+  above). A genuine implementation bug (contradicted by the module's fixture
+  tests) may be fixed and the measurement re-run, with the fix disclosed.
+
+### Result
+
+Appended after the run, in the next subsection.
