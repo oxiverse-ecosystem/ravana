@@ -16,6 +16,14 @@ from collections import deque, Counter
 from .constants import (STOP_WORDS, WEB_GARBAGE, INAPPROPRIATE_WORDS,
                          _is_question_phrase, junk_score)
 from .response_gen import ResponseGenMixin
+
+# Placeholder heads that carry no discriminating information. Used by
+# _definition_quality: "X is a thing" must not outrank a real definition.
+_DEFN_PLACEHOLDER = frozenset({
+    "thing", "things", "stuff", "something", "anything", "nothing",
+    "item", "items", "kind", "kinds", "sort", "sorts", "type", "types",
+    "one", "ones", "way", "ways", "part", "parts", "form", "forms",
+})
 # Compute project root (same logic as engine.py)
 _proj_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
@@ -1507,6 +1515,31 @@ class WebLearningMixin(ResponseGenMixin):
             score -= 1.0
         elif _ratio < 0.6:
             score -= 0.4
+        # MEASURED DEFECT (P3 probe, 2026-12-08): the brevity bonus INVERTED
+        # the ranking — "Basalt is a thing." scored 1.200 (short clause bonus)
+        # while the real definition ("...a dark fine-grained volcanic rock
+        # that forms from rapid cooling of lava...") scored 0.800. Because
+        # every overwrite guard requires strictly greater quality, the
+        # content-free value then beat every real replacement forever, and
+        # the same inversion also let the rehydrator and the web-mirror path
+        # keep the empty one.
+        #
+        # A definition must DISCRIMINATE (information, not shape): the
+        # predicate has to say something beyond the subject. Score the
+        # content words after the copula and penalise definitions that add
+        # nothing — one content word or none ("is a thing", "is stuff").
+        # Fail-open: if the clause cannot be parsed, leave the score alone.
+        try:
+            _post = re.split(r"\b(?:is|are|was|were|means?|refers?\s+to)\b", d,
+                             maxsplit=1)
+            if len(_post) == 2:
+                _tails = [w for w in re.findall(r"[a-z][a-z'-]+", _post[1])
+                          if len(w) > 2 and w not in STOP_WORDS
+                          and w not in _DEFN_PLACEHOLDER]
+                if len(_tails) <= 1:
+                    score -= 0.6
+        except Exception:
+            pass
         return score
 
     # ── Structural reality-monitoring (OFC/mPFC source-monitoring) ──────────
