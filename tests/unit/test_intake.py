@@ -538,3 +538,74 @@ def test_web_to_graph_writes_a_novel_fact_weakly():
     # and the ingestion is accounted for, so the EFE gap can close
     assert w2g.fact_count() == 1
     assert w2g._topic_edges.get("water", 0) >= 1
+
+
+def test_conversational_assertion_preserves_existing_origin():
+    """g05 regression: conversational-assertion on an already-attributed edge
+    must not overwrite its original source/url/edge_kind/source_type."""
+    ge = _engine(["mirrors", "glow"])
+    edge = _link(ge, "mirrors", "glow", rel="causes", conf=0.40725)
+    origin = "wfa-internal://discredited/f889f80bc0d6"
+    edge.source_metadata = {
+        "source": origin,
+        "url": origin,
+        "source_type": "seed",
+        "edge_kind": "curated",
+        "explicit_assertion": True,
+    }
+    ki = KnowledgeIntake(ge=ge)
+    prov = Provenance(
+        source="conversation",
+        source_type="user",
+        url="",
+        extractor="conversational-assertion",
+        operations=("taught-in-conversation",),
+    )
+    verdict = ki.intake(Fact(subject="mirrors", relation="causes", obj="glow",
+                             confidence=0.9), prov, salience=1.0)
+    assert verdict.route in ("fast_merge", "revise")
+    assert edge.source_metadata["source"] == origin
+    assert edge.source_metadata["url"] == origin
+    assert edge.source_metadata["source_type"] == "seed"
+    assert edge.source_metadata["edge_kind"] == "curated"
+    assert edge.source_metadata["revisions"] == 1
+
+
+def test_conversational_assertion_populates_unprovenanced_edge():
+    """An existing edge with no origin still receives conversational provenance."""
+    ge = _engine(["mirrors", "glow"])
+    edge = _link(ge, "mirrors", "glow", rel="causes", conf=0.4)
+    edge.source_metadata = {}
+    ki = KnowledgeIntake(ge=ge)
+    prov = Provenance(
+        source="conversation",
+        source_type="user",
+        url="",
+        extractor="conversational-assertion",
+        operations=("taught-in-conversation",),
+    )
+    ki.intake(Fact(subject="mirrors", relation="causes", obj="glow",
+                   confidence=0.9), prov, salience=1.0)
+    assert edge.source_metadata["source"] == "conversation"
+    assert edge.source_metadata["source_type"] == "user"
+    assert edge.source_metadata["edge_kind"] == "curated"
+
+
+def test_pattern_separate_preserves_distinct_source_on_revise(monkeypatch):
+    """Pattern separation (RAVANA_INTAKE_PATTERN_SEPARATE=1): distinct source
+    contexts coexist without halving confidence or stamping superseded_by."""
+    ge = _engine(["water", "liquid", "ice"])
+    inc = _link(ge, "water", "liquid", rel="is_a", conf=0.4)
+    inc.source_metadata = {"source": "source_A", "edge_kind": "curated"}
+    ki = KnowledgeIntake(ge=ge)
+    monkeypatch.setenv("RAVANA_INTAKE_PATTERN_SEPARATE", "1")
+    v = ki.intake(
+        Fact(subject="water", relation="is_a", obj="ice", confidence=0.9),
+        Provenance(source="source_B", source_type="user"),
+        salience=1.0,
+    )
+    assert v.route == "revise"
+    assert inc.confidence == 0.4
+    assert "superseded_by" not in inc.source_metadata
+    new_edge = ge.graph.get_edge(ge._all_labels["water"], ge._all_labels["ice"])
+    assert new_edge is not None

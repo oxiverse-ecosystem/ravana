@@ -24,7 +24,7 @@ TWO comparisons are reported, and they answer different questions.
 Promotion requires the decoder to win on the shared reference AND on the
 path-independent coherence check. Writes docs/LINGGEN_CE_COMPARISON.md.
 """
-import os, sys, json, re, math
+import os, sys, json, re, math, time
 os.environ.setdefault("RAVANA_OFFLINE", "1")
 PROJ = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 for p in (PROJ, os.path.join(PROJ, "ravana", "src"),
@@ -253,9 +253,103 @@ def _coherence(eng, query, reply):
     return score
 
 
+def _load_probes(probes_file, max_probes):
+    """Probe list for this run.
+
+    Default is the 10 hand-written PROBES. A bigger pool must come from a file
+    that already exists in the repo: authoring extra probes for a promotion
+    decision would let the author pick the population that flatters a path.
+    Accepts .jsonl with an "input" or "query" field, one object per line.
+    """
+    if not probes_file:
+        return list(PROBES)
+    import json as _json
+    out = []
+    with open(probes_file, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = _json.loads(line)
+            except Exception:
+                continue
+            q = obj.get("input") or obj.get("query") or obj.get("prompt")
+            if isinstance(q, str) and q.strip():
+                out.append(q.strip())
+    # Dedupe BEFORE the stride cap. Corpus files repeat a query once per claim,
+    # and counting the same query twice would narrow the bootstrap interval
+    # without adding information.
+    seen, uniq = set(), []
+    for q in out:
+        k = q.lower()
+        if k not in seen:
+            seen.add(k)
+            uniq.append(q)
+    out = uniq
+    if max_probes and len(out) > max_probes:
+        # Deterministic stride, not a random sample: same file must give the
+        # same probe set on every run.
+        stride = max(1, len(out) // max_probes)
+        out = out[::stride][:max_probes]
+    return out
+
+
+def _bootstrap_ci(deltas, n_boot=2000, alpha=0.05):
+    """Percentile bootstrap CI for the mean of paired differences.
+
+    Reported instead of a bare mean because N=10 could not separate 3.37 from
+    3.29; an interval makes 'undetermined' sayable.
+    """
+    import random as _random
+    vals = [d for d in deltas if d is not None]
+    if len(vals) < 3:
+        return None
+    rnd = _random.Random(42)
+    means = []
+    for _ in range(n_boot):
+        means.append(sum(vals[rnd.randrange(len(vals))] for _ in vals) / len(vals))
+    means.sort()
+    lo = means[int((alpha / 2) * len(means))]
+    hi = means[int((1 - alpha / 2) * len(means)) - 1]
+    return {"mean": round(sum(vals) / len(vals), 4),
+            "ci95": [round(lo, 4), round(hi, 4)],
+            "excludes_zero": bool(lo > 0 or hi < 0),
+            "n": len(vals)}
+
+
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description="LingGen CE promotion probe")
+    ap.add_argument("--probes-file", default=None,
+                    help="jsonl with an 'input'/'query' field; defaults to the "
+                         "10 built-in PROBES")
+    ap.add_argument("--max-probes", type=int, default=0,
+                    help="cap the pool (deterministic stride)")
+    ap.add_argument("--bootstrap", type=int, default=2000,
+                    help="bootstrap resamples for the CI (0 disables)")
+    ap.add_argument("--tag", default=None,
+                    help="isolation tag; becomes part of the user store name. "
+                         "Defaults to a UTC timestamp. Never reuse a tag if you "
+                         "want independent measurements.")
+    args = ap.parse_args()
+    probes = _load_probes(args.probes_file, args.max_probes)
+    print(f"  [probe] probe set: {len(probes)} queries"
+          + (f" from {args.probes_file}" if args.probes_file else " (built-in)"))
+    if not probes:
+        print(json.dumps({"error": "no probes"}, indent=2))
+        return
+
+    # ISOLATION: a unique suffix per run. `user_suffix` names a PERSISTED store,
+    # and this probe used to reuse "linggenprobe" for every run while calling
+    # eng.save() at the end — so each run inherited the previous run's learning
+    # (docs/investigations/MEASUREMENT_HYGIENE_LEARNING_STATE.md). A fresh suffix
+    # per run means every measurement starts from the same seed graph.
+    _tag = args.tag or time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    _suffix = "linggenprobe_" + re.sub(r"[^A-Za-z0-9_]+", "_", _tag)
+    print(f"  [probe] isolated user store: {_suffix}", flush=True)
     eng = CognitiveChatEngine(dim=64, seed=42, baby_mode=True,
-                              user_suffix="linggenprobe")
+                              user_suffix=_suffix)
     dec = eng.neural_decoder
     if dec is None:
         print(json.dumps({"error": "no neural decoder"}, indent=2))
@@ -281,7 +375,8 @@ def main():
     dec = eng.neural_decoder
 
     # Warm up (both paths) so cached state does not skew the first probe.
-    for q in PROBES:
+    # Capped at 5: warming every probe would double the run cost at large N.
+    for q in probes[:5]:
         eng.process_turn(q)
 
     rows = []
@@ -320,7 +415,7 @@ def main():
             return r
         owner._generate_with_situation_model = _counting_sm
 
-    for q in PROBES:
+    for q in probes:
         eng.use_linggen = False
         template_reply = eng.process_turn(q) or ""
         eng.use_linggen = True
@@ -422,7 +517,7 @@ def main():
     promote = bool(ref_ok and coherence_ok and trained > 0)
 
     result = {
-        "N": len(PROBES),
+        "N": len(probes),
         "N_scored": len(rows),
         "N_skipped_identical": skipped_identical,
         "method": ("per-path surface forms scored by the same decoder "
@@ -462,37 +557,103 @@ def main():
             }
             for r in rows
         ],
+        # Paired differences with intervals. A mean alone could not separate
+        # 3.3746 from 3.2885 at N=7; the interval is what makes "undetermined"
+        # a state the report can express.
+        "ref_ce_delta_ci": _bootstrap_ci(
+            [r["decoder_ref_ce"] - r["template_ref_ce"]
+             for r in rows
+             if r.get("decoder_ref_ce") is not None
+             and r.get("template_ref_ce") is not None], args.bootstrap),
+        "coherence_delta_ci": _bootstrap_ci(
+            [r["decoder_coherence"] - r["template_coherence"]
+             for r in rows
+             if r.get("decoder_coherence") is not None
+             and r.get("template_coherence") is not None], args.bootstrap),
+        "probes_file": args.probes_file,
         "promote_use_linggen": promote,
     }
 
     out = os.path.join(PROJ, "docs", "LINGGEN_CE_COMPARISON.md")
     with open(out, "w") as f:
         f.write("# LingGen CE comparison\n\n")
-        f.write(f"N = {result['N']}\n\n")
+        f.write(f"N = {result['N']} (scored {result['N_scored']})\n\n")
         f.write(f"Method: {result['method']}\n\n")
-        f.write(f"decoder-CE = {decoder_ce}\n\n")
-        f.write(f"template-CE = {template_ce}\n\n")
-        f.write(f"decoder-CE <= template-CE: {ce_ok}\n\n")
+        # The decision signals come FIRST. Writing the self-scored column as the
+        # headline is what let a stale document justify keeping use_linggen off:
+        # it showed decoder-CE 3.0897 > template 2.4257 (a metric this script
+        # calls invalid) while the honest shared-reference numbers were absent.
+        f.write("## Decision signals (these decide the flag)\n\n")
+        f.write(f"decoder shared-reference CE = {decoder_ref_ce}\n\n")
+        f.write(f"template shared-reference CE = {template_ref_ce}\n\n")
+        f.write(f"decoder shared-ref CE <= template: {ref_ok}\n\n")
         f.write(f"decoder coherence = {decoder_coh}\n\n")
         f.write(f"template coherence = {template_coh}\n\n")
         f.write(f"decoder not worse on coherence: {coherence_ok}\n\n")
+        f.write("### Paired differences with 95% intervals\n\n")
+        f.write("CE delta is decoder minus template: POSITIVE means the decoder "
+                "is worse. Coherence delta: NEGATIVE means the decoder is worse.\n\n")
+        for _name, _ci in (
+                ("shared-ref CE delta (decoder - template)",
+                 result.get("ref_ce_delta_ci")),
+                ("coherence delta (decoder - template)",
+                 result.get("coherence_delta_ci"))):
+            if _ci:
+                f.write(f"{_name}: mean {_ci['mean']}, 95% CI {_ci['ci95']}, "
+                        f"excludes zero: {_ci['excludes_zero']} "
+                        f"(n={_ci['n']})\n\n")
+            else:
+                f.write(f"{_name}: not enough paired rows for an interval\n\n")
+        f.write("## Transparency only — NOT a valid comparison\n\n")
+        f.write("Both paths scored by the same decoder. A model always scores its\n"
+                "own samples higher, so this column says which path the decoder\n"
+                "happens to agree with, not which reply is better. Do not decide\n"
+                "anything from these numbers.\n\n")
+        f.write(f"decoder-CE (self-scored, invalid) = {decoder_ce}\n\n")
+        f.write(f"template-CE (self-scored, invalid) = {template_ce}\n\n")
+        f.write(f"decoder-CE <= template-CE (invalid): {ce_ok}\n\n")
         f.write(f"decoder training examples = {trained}\n\n")
         f.write(f"uniform baseline CE (ln 51) = {uniform_ce}\n\n")
-        f.write(f"replies produced: decoder {decoder_produced}/{len(PROBES)}, "
-                f"template {template_produced}/{len(PROBES)}\n\n")
+        f.write(f"decoder path: calls {reach['calls']}, returned "
+                f"{reach['returned']} (reachability "
+                f"{result['decoder_reachability']})\n\n")
+        f.write(f"replies produced: decoder {decoder_produced}/{len(probes)}, "
+                f"template {template_produced}/{len(probes)}\n\n")
         f.write(f"Decision: use_linggen = {promote}. ")
         if promote:
-            f.write("Decoder wins on both distribution fit and coherence.\n")
+            f.write("Decoder wins on shared-reference CE AND coherence.\n")
         elif trained == 0:
             f.write("Flag stays False. The decoder has never been trained "
                     "(0 examples), so there is no distribution to fit -- the "
                     "measurement is valid and the answer is genuinely no. "
                     "Run scripts/train.py first.\n")
         else:
-            f.write("Flag stays False: the decoder does not beat the template "
-                    "path on both signals.\n")
+            f.write("Flag stays False. Deciding signals: shared-reference CE "
+                    f"{'pass' if ref_ok else 'FAIL'} "
+                    f"({decoder_ref_ce} vs {template_ref_ce}), coherence "
+                    f"{'pass' if coherence_ok else 'FAIL'} "
+                    f"({decoder_coh} vs {template_coh}).\n")
+            _rc = result.get("ref_ce_delta_ci") or {}
+            _cc = result.get("coherence_delta_ci") or {}
+            if _rc.get("excludes_zero") and _cc.get("excludes_zero"):
+                f.write(f"\nNote: N_scored = {result['N_scored']} of "
+                        f"{result['N']} probes. Both intervals exclude zero at "
+                        "95%, so the DIRECTION is established. The magnitude is "
+                        "small (see the deltas) -- a narrow but real deficit.\n")
+            elif _rc or _cc:
+                f.write(f"\nNote: N_scored = {result['N_scored']} of "
+                        f"{result['N']} probes. At least one interval straddles "
+                        "zero: UNDETERMINED at this sample size. Do not resolve "
+                        "it in either direction.\n")
+            else:
+                f.write(f"\nNote: N_scored = {result['N_scored']} of "
+                        f"{result['N']} probes -- too few paired rows for an "
+                        "interval. No conclusion.\n")
     print(json.dumps(result, indent=2))
-    eng.save()
+    # A measurement probe must leave no state behind. Saving here is what made
+    # every subsequent run inherit this run's learning (MEASUREMENT_HYGIENE...).
+    # The isolated per-run suffix already prevents inheritance; not saving
+    # prevents the leak entirely.
 
 
 if __name__ == "__main__":
