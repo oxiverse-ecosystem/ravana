@@ -488,3 +488,93 @@ generation-side consumption path measured first would repeat the
 pattern this trial doc exists to break. Next honest step if pursued:
 instrument where reply generation actually consumes graph structure
 for a subject, preregister against that hook, then build.
+
+## Root-cause synthesis — why benefit was nil at both layers (2026-12-08)
+
+Three parallel traces (two code, one literature; file:line verified in
+codebase) plus main-thread reading converge on a two-layer cause.
+User-directed continuation: find root cause before designing further.
+
+### Layer 1 — resolution: `_ground_query` never consults the graph for ≥2-word queries
+
+`engine_generation.py:2029` `_ground_query`: token filter (2186–2191)
+keeps content words; for `len(words) >= 2` it immediately returns
+`words[-3:]` joined, conf 0.45, method `multi_word_unconnected`
+(return ~2249) — **before** the known/unknown compositional logic
+below it, and with no graph lookup anywhere in that branch. Hence
+"how does frost form on the window pane?" → subject
+`"form window pane"` (last-3 truncation drops the target itself;
+`form` survives every filter). The only graph-touching strategy
+(embedding scan, ~2274+) is unreachable whenever words survive.
+Downstream the split-brain: answer paths key on the raw phrase
+`"form window pane"` (not a node, no edges — nothing can retrieve),
+while the abstention gate `_topic_grounded` (`response_gen.py:5007`)
+normalizes via `_grounding_subject` (4849–4923) to head noun
+`"pane"` — a key no answer path uses. First-turn abstention
+(`_human_like_uncertainty` 7864, reached at 9536/9562 when
+`_topic_grounded` is False) is therefore guaranteed for how/why
+forms on novel subjects, in both arms, regardless of node creation
+timing. **This defect is upstream of the learner entirely.**
+
+### Layer 2 — commitment: existing edges are all vacuous-relation
+
+Nodes created during conversation (`_auto_expand_concepts`,
+`chain_walker.py:295`) get GloVe vectors, keyword/label entries, and
+top-neighbour edges — **all `relation_type="semantic"`**
+(435–437, 462–464), stability unset (0.5), no `_concept_pos` entry
+until periodic rebuild. The narrative planner
+(`response_gen.py:8707`) filters out `VACUOUS_RELATIONS =
+{"semantic","related","related_to",""}` (`learn/linearization.py:232`);
+with only semantic edges the typed pool is empty, no `_definitions`
+Source-B either, plan = None → abstention. Even a perfectly resolved
+subject with degree 4–6 cannot commit a claim through this path.
+Minimal missing ingredient: **one typed (non-vacuous) relation edge
+leaving the subject, or a stored definition.**
+
+### Literature check (cited; full ledger in session record)
+
+Fast mapping (Carey & Bartlett 1978) yields only partial, fragile
+entries; comprehension precedes production by months (Havron et al.
+2022); cross-situational statistics (Yu & Smith 2007; Smith & Yu
+2008) isolate reference over *varied* exposures; syntactic
+bootstrapping (Gleitman 1990; Naigles 1990) shows relations are
+learned from frames binding arguments/roles; spreading-activation
+networks (Collins & Loftus 1975) make an isolated node inferentially
+inert. Design implication, matching the code trace exactly: NPMI
+edges are the right statistics for isolating *reference* but carry no
+roles and cannot license a proposition; typed relational structure
+accrued over repeated varied exposures is the minimum for committed
+production. Abstention from a bare node is the correct behavior, not
+a defect — the defects are Layer 1 (subject never reaches the graph)
+and the absence of any typed-edge accrual path for stream-learned
+words (existing typed edges come only from taught propositions/
+definitions via intake).
+
+### Fix preregistration — grounding known-word ordering (flag-gated)
+
+Written before implementation. Narrowest change targeting Layer 1:
+
+- In `_ground_query`'s `len(words) >= 2` branch, **before** the
+  last-3-words return: compute known words (in `_concept_labels` or
+  `_concept_keywords`). If `len(words) >= 3`, exactly one content
+  word is known, and it is `words[0]`, return that word with the
+  existing compositional confidence formula instead of the phrase.
+  All other cases keep today's returns byte-identical (preserves
+  "ocean salty" / "speed light" multi-word subjects, which are
+  2-word phrases and also feed web grounding).
+- Gated under the existing `RAVANA_CONCEPT_LEARNER=1` flag for
+  measurement isolation: flag off = current behavior exactly.
+  (Rationale: the fix's benefit case is learner/grounding-materialized
+  first words; ungating is a follow-up decision after regression
+  evidence, not assumed here.)
+- **Regression battery** (`scripts/probe_grounding_battery.py`):
+  direct `_ground_query` calls on 15 known queries (ocean salty,
+  speed of light, sky blue, water, gravity, …) — flag-on subjects
+  must match flag-off baseline **exactly** (recorded pre-fix).
+- **Benefit re-run:** `probe_concept_benefit_ab.py --arm on` with fix:
+  primary pass IFF first-turn resolved == target ≥8/12 (same bar as
+  before). Off-arm already recorded (0/12).
+- If regression battery fails, fix does not merge (revert commit);
+  if benefit still fails with resolution fixed, Layer 2 (typed edges)
+  is the sole remaining blocker and becomes the next preregistered
+  design question — not auto-built here.
