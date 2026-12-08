@@ -952,3 +952,17 @@ benefit over 9 labels of legitimate noun growth would be
 bar-worship over intent. **Default ON stands.** Follow-up honesty
 note: at 5,000+ turns the relative-growth question should be
 re-measured; the tiered gate bounds junk rate, not total growth.
+
+**Correction (2026-12-08, CI failure on #619):** the Step-1
+*broadened* guard (any known first word) is **reverted** to the
+narrow materialized-ever guard. CI shard 3 caught
+`test_conditional_compound_subject_extraction`: "what happens if
+time travel possible" resolved to bare "time" instead of retaining
+"time travel" — the broadening collapses seed compounds, exactly
+the regression class the battery's 15 queries were too short to
+cover (all ≤2 content words or len<3 after filtering). The narrow
+guard retains the proven benefit (benefit/teach-ask resolution via
+learner-materialized words) with seed compounds untouched; battery
+hypothetical diffs from broadening (ocean/gravity/water/sun/brain)
+are likewise reverted to baseline phrases. Default ON semantics
+unchanged; guard scope narrowed back.
