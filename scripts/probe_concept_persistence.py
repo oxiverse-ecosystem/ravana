@@ -39,7 +39,7 @@ def boot_engine(arm, suffix):
     if arm == "on":
         os.environ["RAVANA_CONCEPT_LEARNER"] = "1"
     else:
-        os.environ.pop("RAVANA_CONCEPT_LEARNER", None)
+        os.environ["RAVANA_CONCEPT_LEARNER"] = "0"
     from ravana.chat.engine import CognitiveChatEngine
     with contextlib.redirect_stdout(io.StringIO()):
         eng = CognitiveChatEngine(dim=64, seed=42, baby_mode=True,

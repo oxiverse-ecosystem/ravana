@@ -2762,14 +2762,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             return 0
 
     def _concept_learner_enabled(self) -> bool:
-        """Task 5 consumer flag: RAVANA_CONCEPT_LEARNER=1 (default OFF)."""
-        return os.environ.get("RAVANA_CONCEPT_LEARNER") == "1"
+        """Task 5 consumer flag: RAVANA_CONCEPT_LEARNER=0 opt-out (default ON)."""
+        return os.environ.get("RAVANA_CONCEPT_LEARNER", "1") != "0"
 
     def _observe_concept_stream(self, user_input: str) -> int:
         """Feed this turn to the stream ConceptLearner; materialize nodes
         for types with enough accumulated evidence (Task 5 consumer step).
 
-        Flagged and default-OFF (RAVANA_CONCEPT_LEARNER=1). When enabled,
+        Enabled by default (opt out: RAVANA_CONCEPT_LEARNER=0). When enabled,
         types first seen in conversation accumulate within-window pair
         counts online; a type that is not already a concept, passes the
         clean-key gate, and reaches evidence >= 5 becomes a graph node
@@ -2980,7 +2980,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     # typed pool is non-empty for this subject (grounding
                     # writes semantic-only edges, which the planner
                     # filters as vacuous). See CONCEPT_INDUCTION_TRIAL.md.
-                    if os.environ.get("RAVANA_CONCEPT_LEARNER") == "1":
+                    if self._concept_learner_enabled():
                         self._add_definition_is_a_edge(term, definition, node)
             except Exception:
                 pass
@@ -8449,7 +8449,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # the stream ConceptLearner and materialize graph nodes BEFORE any
         # early-return path, so earned concepts are available to this same
         # turn's grounding/resolution. Fail-open like the style hook above;
-        # a no-op unless RAVANA_CONCEPT_LEARNER=1. (Root-cause fix: the hook
+        # a no-op only when RAVANA_CONCEPT_LEARNER=0. (Root-cause fix: the hook
         # previously sat mid-_process_turn_impl, after ~55 early returns
         # and after same-turn resolution — see CONCEPT_INDUCTION_TRIAL.md.)
         try:

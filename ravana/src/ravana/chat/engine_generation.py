@@ -2216,7 +2216,7 @@ class GenerationMixin:
             # pane") and never consults the graph. Guarded to len>=3 so
             # 2-word subjects ("ocean salty", "speed light") are preserved.
             if (words and len(words) >= 3
-                    and os.environ.get("RAVANA_CONCEPT_LEARNER") == "1"):
+                    and os.environ.get("RAVANA_CONCEPT_LEARNER", "1") != "0"):
                 if (words[0] in self._concept_labels
                         or words[0] in self._concept_keywords):
                     _ratio = 1.0 / len(words)
