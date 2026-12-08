@@ -304,3 +304,168 @@ consumer. That is deliberate: the frame-counting substrate is what a
 soft-membership redesign would build on, and the falsifier artifacts
 (hand-checked set + measurement script) are the honest record of why the
 hard-label version was stopped.
+
+## Task 4a-v2 preregistration — clustered soft frames (2026-12-08)
+
+Written before the v2 probe was built or run. Development may use the
+calibration half and unlabeled corpus statistics only; the eval half is
+computed **once**, after a committed amendment recording the final spec.
+
+### Why v2 is a different mechanism, not a retune
+
+v1 failed on category repeatability: exact `(left, right)` pairs attached
+to content words occur once or twice in prose. v2 attacks exactly that:
+neighbours are generalized, and frequent frames are **clustered by shared
+fillers** (Mintz's category formation), with soft fallback assignment for
+occurrences whose exact generalized frame is infrequent. No v1 threshold
+is loosened; the pass bar below is stricter than v1's.
+
+### Fixed structure
+
+1. **Corpus/sequencing:** identical to the v1 falsifier (tracked
+   `docs/**/*.md` + `ravana/src/**/*.py` via `git ls-files`, module
+   tokenizer and sentence sequencing), so induction is comparable.
+2. **Generalized frames:** `gen(w) = w` if `w` is among the W most frequent
+   stream words, else `<other>`; `gf = (gen(left), gen(right))`.
+   W is fixed at **300** here, a priori (frequency rank only — no hand
+   list; the top of any corpus's frequency list is overwhelmingly
+   closed-class). An amendment before the eval run may change W only on
+   calibration/unlabeled evidence, with the reason recorded.
+3. **Frequent generalized frames:** total ≥ 15, distinct fillers ≥ 2
+   (carried from v1/probe).
+4. **Clustering:** deterministic leader clustering over frequent
+   generalized frames in `(-total, frame)` order. Frame vector = filler
+   counts (square-root scaled, L2-normalized); a frame joins the first
+   cluster whose centroid cosine ≥ T, else starts a new cluster.
+   T is selected on the calibration half from the grid
+   {0.1, 0.2, 0.3, 0.4, 0.5} (recorded in the amendment; eval untouched
+   during selection).
+5. **Soft assignment:** an occurrence's generalized frame, if frequent,
+   weights its cluster 1.0. Otherwise, frequent generalized frames
+   sharing its gen-left or gen-right neighbour vote for their clusters
+   with weight `sqrt(frame_total)`; weights normalize over clusters.
+   No candidate frames → unassigned.
+6. **Mapping:** cluster → majority gold on calibration occurrences
+   (soft weights accumulate votes); tied clusters unmapped. Predicted
+   gold = argmax over golds of summed weights of clusters mapped to
+   them; zero mapped weight → unassigned → incorrect.
+
+### Evaluation (same hand-checked set, same split as v1)
+
+- Identical alternating calibration/eval split per word × gold cell
+  (`scripts/frequent_frame_handchecked.json`, frozen).
+- **Primary:** balanced accuracy (mean of noun-recall and verb-recall,
+  pooled over the four words). **Pass iff induced balanced accuracy >
+  static balanced accuracy AND induced pooled accuracy > static pooled
+  accuracy.** (v1 static: pooled 0.5769, balanced ≈0.455 — pooled alone
+  flatters a noun-biased baseline on noun-heavy gold.)
+- Also reported: per-word accuracies, coverage (mapped fraction),
+  cluster count/sizes, T selected and its calibration numbers.
+- **Stop rule:** if v2 fails, per-occurrence POS from local context at
+  this corpus scale is closed — no v3, no threshold shopping. Effort
+  moves to Task 5 (learned concepts). If v2 passes, the probe is
+  promoted to the package module in a separate, tested step (probe
+  before package); 4b consumer swap remains a further flagged step.
+
+### Spec amendment (pre-eval, 2026-12-08)
+
+Calibration-half results (mapping fitted on calibration, so these are
+in-sample and optimistic; eval half not computed yet). Corpus: 591 tracked
+files, 1,243,871 tokens; 3,624 frequent generalized frames at W=300.
+Static on calibration: pooled 0.5732, balanced 0.4492 (n=82).
+
+| T | clusters | calib balanced | calib pooled | coverage |
+|---|---|---|---|---|
+| 0.1 | 160 | 0.4038 | 0.5488 | 0.7195 |
+| 0.2 | 447 | 0.4038 | 0.5488 | 0.7195 |
+| 0.3 | 965 | 0.4492 | 0.5732 | 0.7195 |
+| 0.4 | 1530 | 0.4492 | 0.5732 | 0.7195 |
+| 0.5 | 2094 | **0.4720** | **0.5854** | 0.7195 |
+
+- **Selected T = 0.5** by the preregistered rule (max calibration balanced
+  accuracy, tie → larger T). W stays 300; no other parameter changed.
+- Recorded caveats, before eval: T=0.5 is the grid edge (finer clustering
+  trended better on calibration, but the grid was fixed in the
+  preregistration and is not extended after seeing calibration results);
+  the calibration margin over static is small (+0.023 balanced) and
+  in-sample, so an eval regression is entirely possible. Coverage 0.7195
+  at all T (vs v1's mapped 1.3% on eval) shows the soft fallback assigns;
+  assignment quality is what eval will judge.
+- Implementation tie-handling, as built: gold-weight ties predict
+  unassigned (incorrect); cluster gold-vote ties leave the cluster
+  unmapped.
+
+### Result — FAIL (2026-12-08)
+
+Single eval run at T=0.5 (`probe_frequent_frame_clusters.py --eval 0.5`),
+after the amendment commit above. Eval n=78.
+
+| word | n | pooled | balanced | coverage |
+|---|---|---|---|---|
+| form | 22 | 0.4545 | 0.2381 | 0.5000 |
+| run | 20 | 0.3000 | 0.3232 | 0.4500 |
+| change | 20 | 0.4000 | 0.2500 | 0.5000 |
+| split | 16 | 0.4375 | 0.3182 | 0.5000 |
+| **induced pooled** | **78** | **0.3974** | **0.2870** | 0.4872 |
+| static (same eval) | 78 | 0.5769 | 0.4549 | — |
+
+**Verdict: FAIL on both criteria** (balanced 0.2870 vs 0.4549; pooled
+0.3974 vs 0.5769), and not close. Calibration's in-sample 0.4720 balanced
+(vs static's 0.4492 on the same half) did not transfer: out-of-sample the
+cluster→gold mapping collapses (2,092 clusters, 82 calibration occurrences
+— most clusters carry zero or one calibration vote, mapped coverage falls
+0.72 → 0.49, and mapped assignments are wrong more often than the static
+lexicon). Even at coarse T (160 clusters) calibration never beat static
+out-of-sample-style margins; there was no T in the grid with real signal.
+
+**Stop rule executed.** Per-occurrence POS induction from local context,
+at this corpus scale, is closed: v1 exact frames failed on repeatability,
+v2 generalized+clustered frames fail on assignment quality. No v3, no
+threshold shopping, no package promotion (the v2 code stays a `scripts/`
+probe — probe-before-package means a failed probe does not become a
+module). `_concept_pos` remains the production path; the v1 counting
+module remains as an instrument only. D22's remaining step-2 content
+(learned categories) now lives or dies with Task 5's concept learning,
+where category structure is a by-product of concept formation rather
+than a per-token tagging problem.
+
+## Task 5 scoping measurement (2026-12-08)
+
+`scripts/measure_concept_cooccurrence_scoping.py` — measurement only, no
+learner built. Same tracked corpus (591 files, 1,243,871 tokens);
+test = every 10th sequence; window ±5; plain PMI top-10 associates;
+training fractions are prefixes of the train pool.
+
+| fraction | train tokens | types | token coverage | pair coverage | PMI recall@10 |
+|---|---|---|---|---|---|
+| 0.01 | 8,353 | 1,669 | 0.6436 | 0.6567 | 0.0204 |
+| 0.05 | 56,177 | 6,592 | 0.8696 | 0.8783 | 0.0186 |
+| 0.20 | 257,986 | 13,876 | 0.9520 | 0.9558 | 0.0188 |
+| 0.50 | 631,796 | 21,024 | 0.9812 | 0.9827 | 0.0205 |
+| 1.00 | 1,119,150 | 26,963 | 0.9909 | 0.9910 | 0.0220 |
+
+Reference: clean-store seed inventory = 322 labels
+(`MEASUREMENT_HYGIENE_LEARNING_STATE.md`). The seed set itself is built
+inside engine seeding paths, not a pure data list, so it is a size
+reference only here (extracting it without booting the engine was not
+attempted).
+
+Findings, stated with their limits:
+
+- **Coverage is not the bottleneck at this scale.** Token coverage reaches
+  0.87 by 56K tokens and 0.99 at full stream; even 1% of the stream
+  (8.4K tokens) already exposes 1,669 types — 5× the 322-label seed.
+  Whatever limits concept learning here, it is not raw token volume for
+  *this* closed technical vocabulary (1.24M tokens is at the low end of
+  the human 10⁶–10⁷ range, but this corpus is narrow-domain prose+code,
+  not open child-directed speech — do not generalize the saturation).
+- **Plain PMI association quality is.** Recall@10 is flat (~0.02) across a
+  100× volume increase. Volume does not rescue a weak association measure:
+  PMI's rare-context bias (top associates dominated by infrequent words)
+  is a known failure mode, and window pairs here include fragmented code
+  sequences. This scoping used plain PMI deliberately as the naive
+  baseline; **Task 5's preregistered falsifier must specify a better
+  association measure** (e.g. PPMI/NPMI with a minimum count, possibly
+  restricted to prose content words) and beat both this curve and the
+  seed baseline on held-out pairs. A flat-0.02 predictor beating nothing
+  is the bar to clear, stated before building anything.
