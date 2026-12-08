@@ -625,3 +625,19 @@ replies end-to-end, on-arm vs off-arm?
   > off-arm. Otherwise Layer 2 remains blocking even with taught
   facts (planner/CPG gates are default-OFF per code trace — a likely
   depth point this probe will expose, recorded either way).
+
+### Amendment — guard v3 (2026-12-08, after teach-then-ask v2 run)
+
+Teach-then-ask with v2 guard (recorded): off-arm definitions stored
+11/12, ask replies mostly teach-echoes ("you mentioned: …") or
+abstentions, verified committed ≈0 both arms; on-arm ask resolution
+**0/12** — the v2 guard requires materialization *this* turn, but at
+ask time targets were materialized during teach turns, so the guard
+cannot fire. Diagnosis: this-turn scoping was the flaw; the
+materialized-by-learner property is what matters, whenever it
+happened. **Guard v3:** fire iff flag on, len(words)≥3, and
+`words[0]` is in the learner-materialized-**ever** set (accumulated
+across turns, never reset per turn). Seed-known words unaffected.
+Same bars (primary ≥8/12 resolution on benefit re-run; teach-ask
+verified-committed ≥6/12 and > off-arm), same regression battery
+(direct calls, ever-set empty → identical outputs by construction).
