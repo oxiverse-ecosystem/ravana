@@ -254,6 +254,61 @@ engine boots; check no benchmark is running before each).
 - Secondary: label counts per arm; whether off-arm created any target
   via pre-existing paths (attribution check).
 
-### Result
+### Result — FAIL by the preregistered criterion (2026-12-08)
 
-Appended after the A/B run, in the next subsection.
+Both arms ran sequentially in separate processes, fresh suffixes, no
+`save()`, no benchmark running (verified before each boot). 36 learning
+turns each (~23s/arm).
+
+| arm | baseline labels | final labels | targets materialized |
+|---|---|---|---|
+| off | 322 | **475** | **6/6** |
+| on | 322 | **475** | **6/6** |
+
+**Verdict: FAIL.** Pass required on-arm ≥4/6 **and strictly more than
+off-arm**; on = off = 6/6, and final label counts are *identical* (475).
+The learner contributed no net new nodes under this protocol.
+
+#### Diagnosis — the preregistration's assumption was wrong, named
+
+The probe assumed avoiding definitional frames would keep the off-arm
+near zero, i.e. that the novel-term path was the only existing route to
+new labels. False: the engine's general grounding/conversation learning
+adds labels for terms used in statements (this is the same mechanism
+that contaminated the old `linggenprobe` store with frost/tongue/kidney).
+Off-arm gained 153 labels over 36 turns without the learner. Grounding
+apparently labels a target on early exposure, before the learner's
+evidence threshold (≥20 pair instances, crossed around a target's 3rd
+mention in round-robin order) can fire — so the learner never wins the
+race, and identical totals (475 = 475) suggest it added literally
+nothing net. Whether existing paths pre-empt it or the threshold is
+simply slower cannot be distinguished from final-state counts alone;
+that needs per-turn, per-path creation provenance (instrument first,
+per standing rules) in any future attempt.
+
+#### Consequences, stated plainly
+
+- **Flag stays OFF by default** (it already is; nothing changes unless
+  `RAVANA_CONCEPT_LEARNER=1`). The wiring merges as a flagged
+  instrument with passing unit tests — same precedent as the v1
+  frequent-frame module and the default-off linggen decoder — not as a
+  demonstrated coverage improvement. No claim of consumer benefit is
+  made anywhere in this PR.
+- **Retraction:** the preregistration's implicit premise — that without
+  the learner these targets would remain non-nodes after statement
+  exposure — is retracted. They do not remain non-nodes; existing paths
+  learn them from statements in both arms.
+- **Task 6 narrowing (a real finding):** the subject-resolution blocker
+  is specifically about *unexposed* subjects at query time (outside the
+  322 seed, never mentioned in statements), not about stream-exposed
+  ones. After statement exposure, subjects exist as nodes with or
+  without the learner. Task 6's measurement should therefore target
+  zero-exposure subjects, where this consumer step is also unlikely to
+  help (the learner needs evidence too) — the honest remaining lever
+  for Task 6 is exposure-independent node creation (e.g. at query time
+  from the query itself), which is a different mechanism than this one
+  and would need its own preregistration.
+- **Next attempt prerequisites (not started):** node-creation provenance
+  instrumentation (which path created each label, at which turn), then a
+  turns-to-materialize A/B. Until that exists, enablement claims for
+  this flag are not measurable and must not be made.

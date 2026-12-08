@@ -136,6 +136,14 @@ class ConceptLearner:
         return self._pairs.get(word.strip().lower(), Counter()).get(
             context.strip().lower(), 0)
 
+    def evidence(self, word: str) -> int:
+        """Total within-window pair instances involving `word` as target.
+
+        The accumulation signal a consumer can threshold on before
+        treating a type as an established concept candidate.
+        """
+        return sum(self._pairs.get(word.strip().lower(), {}).values())
+
     # -- queries ------------------------------------------------------------
 
     def npmi(self, word: str, context: str) -> Optional[float]:

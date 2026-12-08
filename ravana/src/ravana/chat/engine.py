@@ -2761,6 +2761,66 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             return 0
 
+    def _concept_learner_enabled(self) -> bool:
+        """Task 5 consumer flag: RAVANA_CONCEPT_LEARNER=1 (default OFF)."""
+        return os.environ.get("RAVANA_CONCEPT_LEARNER") == "1"
+
+    def _observe_concept_stream(self, user_input: str) -> int:
+        """Feed this turn to the stream ConceptLearner; materialize nodes
+        for types with enough accumulated evidence (Task 5 consumer step).
+
+        Flagged and default-OFF (RAVANA_CONCEPT_LEARNER=1). When enabled,
+        types first seen in conversation accumulate within-window pair
+        counts online; a type that is not already a concept, passes the
+        clean-key gate, and reaches evidence >= 20 becomes a graph node
+        exactly as the novel-term path creates one (GloVe vector
+        required — no fabricated vectors; stability 0.9; label and
+        keyword index). At most 5 new nodes per turn. Existing concepts
+        are never modified. Learner counts are in-memory only; no
+        persistence behaviour is added or altered here.
+
+        Returns the number of concepts materialized this turn.
+        """
+        if not self._concept_learner_enabled() or not user_input:
+            return 0
+        learner = getattr(self, "_concept_learner", None)
+        if learner is None:
+            from ravana.learn.concept_learner import ConceptLearner
+            learner = ConceptLearner()
+            self._concept_learner = learner
+        from ravana.language.frequent_frames import tokenize
+        toks = tokenize(user_input)
+        if not toks:
+            return 0
+        learner.observe_tokens(toks)
+        labels = getattr(self, "_concept_labels", None)
+        if labels is None:
+            return 0
+        created = 0
+        for term in dict.fromkeys(toks):
+            if created >= 5:
+                break
+            if len(term) < 3 or term in labels:
+                continue
+            if learner.evidence(term) < 20:
+                continue
+            if not self._is_clean_concept_key(term):
+                continue
+            try:
+                vec = self._glove_vector(term)
+                if vec is None:
+                    continue
+                node = self.graph.add_node(vector=vec, label=term)
+                node.stability = 0.9
+                labels.add(term)
+                kw = getattr(self, "_concept_keywords", None)
+                if kw is not None:
+                    kw[term] = kw.get(term, []) + [node.id]
+                created += 1
+            except Exception:
+                continue
+        return created
+
     def learn_novel_term_from_turn(self, user_input: str) -> int:
         """Learn a DEFINITION the user just stated for a term RAVANA doesn't know.
 
@@ -9095,6 +9155,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # branch-local hook missed it.
         try:
             self.learn_novel_term_from_turn(user_input)
+        except Exception:
+            pass
+        # Task 5 consumer step (flagged, default OFF): observe the turn in
+        # the stream ConceptLearner and materialize graph nodes for types
+        # with enough accumulated evidence. Fail-open like the hook above;
+        # a no-op unless RAVANA_CONCEPT_LEARNER=1.
+        try:
+            self._observe_concept_stream(user_input)
         except Exception:
             pass
         # M7: count USE as well as definition. A term the user keeps using is

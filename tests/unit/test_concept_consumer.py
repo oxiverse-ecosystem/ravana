@@ -1,0 +1,56 @@
+"""Tests for the flagged Task 5 consumer wiring in the engine.
+
+Flag RAVANA_CONCEPT_LEARNER (default OFF): when on, stream types with
+enough accumulated ConceptLearner evidence materialize as graph nodes;
+when off, `_observe_concept_stream` is a no-op and no learner is created.
+
+Each test boots one engine with a fresh unique suffix (isolated store,
+same pattern as scripts/measure_linggen_ce.py) and never saves.
+"""
+import os
+import time
+
+os.environ.setdefault("RAVANA_OFFLINE", "1")
+
+from ravana.chat.engine import CognitiveChatEngine  # noqa: E402
+
+HARBOR_SENTENCES = [
+    "fishing boats returned to the harbor at dusk",
+    "the ferry crossed the harbor toward the lighthouse point",
+    "gulls circled above the harbor waiting for scraps",
+    "the harbor master inspected every moored vessel at dawn",
+    "storm waves battered the harbor wall all night",
+    "containers stacked the harbor yard near the cranes",
+]
+
+
+def _boot(tag):
+    suffix = "conceptconsumer_%s_%s" % (
+        tag, time.strftime("%Y%m%dT%H%M%S", time.gmtime()))
+    return CognitiveChatEngine(dim=64, seed=42, baby_mode=True,
+                               user_suffix=suffix)
+
+
+def test_flag_off_is_noop(monkeypatch):
+    monkeypatch.delenv("RAVANA_CONCEPT_LEARNER", raising=False)
+    eng = _boot("off")
+    # harbor is absent from the 322 seed labels (verified Stage A dump).
+    assert "harbor" not in eng._concept_labels
+    for sent in HARBOR_SENTENCES:
+        assert eng._observe_concept_stream(sent) == 0
+    assert getattr(eng, "_concept_learner", None) is None
+    assert "harbor" not in eng._concept_labels
+
+
+def test_flag_on_materializes_after_evidence(monkeypatch):
+    monkeypatch.setenv("RAVANA_CONCEPT_LEARNER", "1")
+    eng = _boot("on")
+    assert "harbor" not in eng._concept_labels
+    created_total = 0
+    for sent in HARBOR_SENTENCES:
+        created_total += eng._observe_concept_stream(sent)
+    assert created_total >= 1
+    assert "harbor" in eng._concept_labels
+    nodes = [n for n in eng.graph.nodes.values()
+             if str(getattr(n, "label", "")).lower() == "harbor"]
+    assert nodes, "expected a graph node labelled harbor"
