@@ -641,3 +641,22 @@ across turns, never reset per turn). Seed-known words unaffected.
 Same bars (primary ≥8/12 resolution on benefit re-run; teach-ask
 verified-committed ≥6/12 and > off-arm), same regression battery
 (direct calls, ever-set empty → identical outputs by construction).
+
+**V3 measurement record:** battery flag-on 0 diffs both sections.
+Benefit re-run on-arm: first-turn resolution **12/12 == target**
+(primary PASS vs bar ≥8/12, off-arm 0/12). Teach-then-ask on-arm:
+ask resolution 12/12; replies include 2 generated belief-framed
+definitional commits (harbor, marble — extractor/hands agree content
+matches taught definitions) + 2 definition fragments (frost,
+lantern); strict verified-committed **2/12** (lenient incl. fragments
+4/12) vs off-arm 0/12 strict (kidney quote-echo excluded as
+non-generated). **Reply bar (≥6/12) FAIL.** CPG force-enabled
+variation (both arms): committed raw 2/2, replies unchanged pattern —
+CPG gate is not the Layer-2 blocker. Layer 2 refined: how-question
+generation routes to episodic echo/abstention; planner (default ON)
+finds no typed edges (grounding writes semantic-only), definition
+route fires only sometimes. Resolution fix is real and battery-clean;
+end-to-end committed benefit remains unproven → **flag stays OFF**,
+fix merges flag-gated. Next design question (not started): typed-edge
+accrual from taught propositions into the planner's pool, measured at
+the generation consumption hook.

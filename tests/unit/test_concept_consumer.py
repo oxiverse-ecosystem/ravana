@@ -70,3 +70,8 @@ def test_process_turn_hook_materializes_on_first_mention(monkeypatch):
     assert learner is not None
     assert learner.evidence("harbor") >= 5
     assert "harbor" in eng._concept_labels
+    # Grounding-order fix: the learner-materialized first word resolves
+    # as the subject instead of the last-3-words phrase.
+    subj, _conf, _method = eng._ground_query(
+        "how does the harbor stay calm during storms outside?")
+    assert subj == "harbor"

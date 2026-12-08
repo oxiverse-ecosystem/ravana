@@ -2793,6 +2793,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         if not toks:
             return 0
         learner.observe_tokens(toks)
+        if getattr(self, "_learner_materialized_ever", None) is None:
+            self._learner_materialized_ever = set()
         labels = getattr(self, "_concept_labels", None)
         if labels is None:
             return 0
@@ -2812,6 +2814,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     continue
                 node = self.graph.add_node(vector=vec, label=term)
                 node.stability = 0.9
+                self._learner_materialized_ever.add(term)
                 labels.add(term)
                 kw = getattr(self, "_concept_keywords", None)
                 if kw is not None:
