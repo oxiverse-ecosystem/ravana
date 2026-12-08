@@ -870,3 +870,47 @@ default: **32/32 pass** — consumer (3), learner (8), frequent-frames
 the recall suites being the critical regression check for the
 now-default-on echo gate. Zero-default-flip breakage observed;
 full CI suite remains the merge gate via auto-merge.
+
+## Long-run pollution/persistence preregistration (2026-12-08)
+
+Written before running, per user direction ("fix it then"). The
+36-turn probe bounded incremental pollution at +1 label; this
+measurement tests growth over a long stream, the residual explicitly
+left unmeasured at flip time.
+
+### Design (`scripts/probe_concept_longrun.py`)
+
+- **Stream:** deterministic stride sample of 300 sentences (5–15
+  tokens) from tracked `docs/**/*.md` via the module tokenizer/
+  sequencing (`git ls-files`), fed as `process_turn` statements in
+  corpus order. Identical stream both arms.
+- **Teach phase (solo boot/arm, fresh suffix):** checkpoint every 50
+  turns: label count, node count, edge count, learner ever-set size
+  (on). End: `eng.save()`, store sizes (weights+usermodel files for
+  suffix).
+- **Check phase (new process, same suffix):** boot label count vs
+  teach final (integrity); 12 benefit questions (resolution +
+  extractor claims, hand-verified in analysis); 15 regression
+  `_ground_query` direct calls vs recorded pre-fix baseline subjects.
+- Flag semantics: on-arm = env unset (new default ON); off-arm =
+  `RAVANA_CONCEPT_LEARNER=0`. Sequential solo boots, benchmark-free
+  verified before each batch.
+
+### Pass bars (fixed here)
+
+- **Pollution:** net labels delta (on − off at turn 300) ≤ **50**, and
+  junk fraction ≤ **50%** (junk = learner-ever terms absent from
+  off-arm final labels with `classify_word_pos != noun`; same
+  definition as the 36-turn probe).
+- **Integrity:** check-phase boot labels == teach final (exact, both
+  arms).
+- **No degradation:** check-phase ask resolution on-arm ≥8/12;
+  regression-15 subjects identical to recorded baseline (15/15).
+- Store-size delta reported without a bar.
+
+### Decision rule
+
+All pass → residual closed with numbers; default ON stands.
+Pollution fail → mitigation PR (evidence threshold and/or POS filter
+at materialization, chosen from the junk composition) + re-measure;
+default flip reverted only if mitigation also fails its bar.
