@@ -805,6 +805,38 @@ class NeuralDecoder(Module):
             return None
         return float(total_ce / scored)
 
+    def _linggen_project(self, sensorimotor_conditioning, identity_vec=None):
+        """Project a Binder signature through W_sm, with identity if fitted.
+
+        P0 (BRAIN_GAP_PLAN.md): `W_sm` fitted with identity concatenation is
+        129 wide, but training sliced the signature to 65 dimensions while
+        INFERENCE (response_gen.py:2243-2255) concatenates the subject's GloVe
+        vector when the matrix is wider. That asymmetry crashed the retrain
+        (`W @ sm` → 65 vs 129) and would have trained an off-distribution
+        decoder even if the shapes had happened to line up. train == gen.
+        """
+        _W = getattr(self, "_linggen_W_sm", None)
+        if _W is None or sensorimotor_conditioning is None:
+            return None
+        try:
+            sm = np.asarray(sensorimotor_conditioning, dtype=np.float32).reshape(-1)
+            in_dim = int(np.asarray(_W).shape[1])
+            if in_dim > sm.shape[0]:
+                if identity_vec is not None:
+                    sm = np.concatenate(
+                        [sm, np.asarray(identity_vec, dtype=np.float32).reshape(-1)])
+                else:
+                    # No identity available at this call site: pad with zeros
+                    # rather than silently truncating the fitted projection.
+                    sm = np.concatenate(
+                        [sm, np.zeros(in_dim - sm.shape[0], dtype=np.float32)])
+            sm = sm[:in_dim]
+            init = (np.asarray(_W, dtype=np.float32) @ sm).astype(np.float32)
+            n = float(np.linalg.norm(init))
+            return (init / n) if n > 0 else init
+        except Exception:
+            return None
+
     def train_on_sentence(self, sentence_words: List[str],
                           word_to_embed: Dict[str, np.ndarray],
                           word_to_idx: Dict[str, int],
@@ -813,6 +845,7 @@ class NeuralDecoder(Module):
                           word_indices: Optional[List[int]] = None,
                           freeze_core: bool = False,
                           sensorimotor_conditioning: Optional[np.ndarray] = None,
+        identity_vec: Optional[np.ndarray] = None,
                           initial_emb: Optional[np.ndarray] = None,
                           persistent_emb: Optional[np.ndarray] = None,
                           scheduled_eps: float = 0.0,
@@ -849,14 +882,9 @@ class NeuralDecoder(Module):
         # P6: derive the BOS initiation embedding from the embodied signature,
         # but ONLY for step 0 -- never touch the per-token linguistic blend.
         if initial_emb is None and sensorimotor_conditioning is not None:
-            sm = np.asarray(sensorimotor_conditioning, dtype=np.float32)[:65]
-            W_sm = getattr(self, "_linggen_W_sm", None)
-            if W_sm is not None:
-                init = (W_sm @ sm).astype(np.float32)
-                n = np.linalg.norm(init)
-                if n > 0:
-                    init = init / n
-                initial_emb = init  # (embed_dim,) BOS initiation state
+            _init = self._linggen_project(sensorimotor_conditioning, identity_vec)
+            if _init is not None:
+                initial_emb = _init  # (embed_dim,) BOS initiation state
         _has_initial = initial_emb is not None
         # P6: persistent concept bias (working-memory hold). Derived from the
         # same embodied signature as initial_emb: the 75-D BOS vector projected
@@ -865,14 +893,9 @@ class NeuralDecoder(Module):
         # separate from initial_emb so the register path (which only seeds step
         # 0) is unaffected.
         if persistent_emb is None and sensorimotor_conditioning is not None:
-            sm = np.asarray(sensorimotor_conditioning, dtype=np.float32)[:65]
-            W_sm = getattr(self, "_linggen_W_sm", None)
-            if W_sm is not None:
-                pinit = (W_sm @ sm).astype(np.float32)
-                n = np.linalg.norm(pinit)
-                if n > 0:
-                    pinit = pinit / n
-                persistent_emb = pinit
+            _p = self._linggen_project(sensorimotor_conditioning, identity_vec)
+            if _p is not None:
+                persistent_emb = _p
         _has_persistent = persistent_emb is not None
 
         # P6: auxiliary load-bearing target. When a concept pointer is present and

@@ -390,6 +390,7 @@ def train_decoder_grounded(engine, nd, n_passes=30, pp=500, si=5,
                               for w in desc.split()],
                 freeze_core=freeze_core,
                 sensorimotor_conditioning=av,
+                identity_vec=gv,
                 scheduled_eps=scheduled_eps,
                 aux_lambda=aux_lambda)
             total += 1
