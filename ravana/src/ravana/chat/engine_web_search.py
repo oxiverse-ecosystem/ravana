@@ -719,6 +719,16 @@ class WebSearchMixin:
                                             confidence=confidence)
         except Exception:
             pass
+        # P3 (BRAIN_GAP_PLAN.md): mirror the accepted snippet into the
+        # DEFINITION store, not just the BeliefStore. `consult_internal`
+        # checks `_definitions` first and the durable mirror persists that
+        # dict, so without this write a fact the engine just spoke from the
+        # web is invisible to its own definition path and dies at cold
+        # start. Quality-guarded: a stored value is never degraded.
+        try:
+            self._store_web_definition(subject_key, best)
+        except Exception:
+            pass
         # ── Learn from what we just answered (close the loop) ──────────────
         # The snippet cleared the plausibility / coherence / prediction-error
         # gates in order to be spoken, so it is exactly the text worth learning
@@ -757,6 +767,37 @@ class WebSearchMixin:
                 except Exception:
                     pass
         return (answer_text, "web_direct_answer")
+
+    def _store_web_definition(self, subject_key: str, definition: str) -> bool:
+        """P3: mirror an accepted web snippet into `_definitions`.
+
+        Quality-guarded (never replaced by something worse) and
+        curated-safe (a curated definition is never overwritten). Returns
+        True when the store changed. Kept separate so the probe can
+        exercise it without a live network.
+        """
+        subj = (subject_key or "").lower().strip()
+        text = (definition or "").strip()
+        if not subj or not text:
+            return False
+        defs = getattr(self, "_definitions", None)
+        if not isinstance(defs, dict):
+            return False
+        if subj in getattr(self, "_curated_definitions", set()):
+            return False
+        prior = defs.get(subj)
+        if prior:
+            try:
+                if (self._definition_quality(text)
+                        <= self._definition_quality(prior) + 0.01):
+                    return False
+            except Exception:
+                return False
+        defs[subj] = text
+        if getattr(self, "_trace_enabled", False):
+            print(f"  [webans] mirrored definition for '{subj}' "
+                  f"(len={len(text)})")
+        return True
 
     def _best_answer_snippet(self, results, subject: str, query: str,
                              is_conditional: bool = False) -> Optional[str]:

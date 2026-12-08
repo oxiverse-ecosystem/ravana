@@ -450,3 +450,75 @@ longest-first, leftmost on ties (ordinary entity linking). Then:
 End-to-end: buffer-only injection → sleep drain → typed causal edge →
 correct subject resolution → generated answer naming the consolidated
 neighbour. The P2 chain is now closed on every link, each measured.
+
+### P3 preregistration — web store unification (2026-12-08)
+
+Verified defect (code, not inference): `_web_direct_answer`
+(`engine_web_search.py:347`) speaks a web snippet after the
+plausibility/coherence/prediction-error gates, then writes it ONLY to
+the BeliefStore (`assert_belief(subject, "def", best)`). It never
+writes `_definitions`, which is the store `consult_internal`
+(`brain_regions.py:542`) checks FIRST and which the durable mirror
+persists (`engine.py:13758` → CognitiveDB metadata
+`definitions`, reloaded at `engine_graph.py:1609`). So a fact the
+engine just answered from the web is invisible to the definition path
+and never survives cold start.
+
+Second defect: `consult_internal` singularizes the subject only for
+the `_definitions` lookup — the BeliefStore lookup below it uses the
+unsingularized `s`, so "why does it rain" (subject `rains`) misses the
+belief keyed `rain`.
+
+**Fix:** after the gates pass, mirror the accepted snippet into
+`_definitions[subject_key]` through a quality guard (never degrade a
+stored value; same `_definition_quality` rule the rehydrator uses),
+and resolve the BeliefStore key through the same singular candidates.
+
+**Bars (pre-run):** (a) after a stubbed successful web answer,
+`_definitions[subject]` contains the spoken snippet and
+`consult_internal(subject)` returns a definition-kind hit; (b) a
+plural subject hits a singular belief key; (c) CognitiveDB
+`save_metadata("definitions")`→`load_metadata` round-trip carries it;
+(d) grounding battery diff-free and consumer+pinned recall suites
+pass.
+
+**Blocked sub-bar, stated up front:** end-to-end "France follow-up
+after a real restart with a live search" CANNOT be measured right now
+— the local IntentForge gateway at :4000 is down and `RAVANA_OFFLINE=1`
+disables the live path. That half is reported as blocked, not as
+passed.
+
+**P3 result (2026-12-08) — (a)(b)(c)(d) PASS; live e2e BLOCKED.**
+
+`scripts/probe_web_def_persistence.py`:
+
+- **(a) PASS** — `_store_web_definition` mirrors an accepted snippet
+  into `_definitions`; `consult_internal('basalt')` then returns
+  source `definition` with the spoken text.
+- **(a2) PASS** — quality guard refuses the downgrade: a junk value
+  ("Basalt is a thing.") can no longer displace the good one.
+- **(b) PASS** — `consult_internal("rains")` hits the BeliefStore key
+  `rain` (source `belief`), which previously missed because
+  singularization was scoped to `_definitions` only.
+- **(c) PASS** — CognitiveDB `save_metadata("definitions")` →
+  `load_metadata` round-trip carries the mirrored value (16 keys).
+- **(d) PASS** — grounding battery on vs off: 0 regression diffs;
+  consumer+pinned recall 18/18; brain-fix suites 71 passed, 1 skipped
+  (ConceptNet ontology absent, unrelated).
+- **BLOCKED** — the live half ("France follow-up after a real
+  restart with a live search") cannot be measured: IntentForge
+  gateway :4000 is down and `RAVANA_OFFLINE=1` disables the live path.
+  Reported blocked, not passed.
+
+**Defect found by the probe that was NOT in the plan:
+`_definition_quality` inverted the ranking.** "Basalt is a thing."
+scored **1.200** (short-clause bonus) against **0.800** for the real
+definition ("a dark fine-grained volcanic rock that forms from rapid
+cooling of lava…"). Every overwrite guard requires *strictly* greater
+quality, so the content-free value beat every real replacement
+forever — in extraction, in the rehydrator, and in the new mirror
+path. Fix: a definition must *discriminate* (information, not shape);
+score the content words after the copula and subtract 0.6 when the
+predicate adds at most one non-placeholder content word. Fail-open if
+the clause cannot be parsed. No thresholds tuned to make a probe pass —
+the probe measured the defect and the metric was repaired.

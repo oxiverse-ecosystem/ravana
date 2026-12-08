@@ -596,10 +596,28 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
     # re-searches the web for something it already said.
     bs = getattr(engine, "belief_store", None)
     if bs is not None and hasattr(bs, "query_belief"):
+        # P3: resolve the belief key through the SAME singular candidates as
+        # the definition lookup above. Before this, "why does it rain"
+        # (subject `rains`) missed a belief keyed `rain`, because the
+        # singularization was applied only when `_definitions` had the
+        # singular form.
+        _bel_keys = [s]
         try:
-            bel = bs.query_belief(s, "def")
+            for _cand in _singular_candidates(s):
+                if _cand not in _bel_keys:
+                    _bel_keys.append(_cand)
         except Exception:
-            bel = None
+            pass
+        bel = None
+        for _k in _bel_keys:
+            try:
+                bel = bs.query_belief(_k, "def")
+            except Exception:
+                bel = None
+            if bel:
+                if _k != s:
+                    print(f"  [consult_internal] singularized belief {s!r} -> {_k!r}")
+                break
         if bel:
             value = bel[0] if isinstance(bel, (tuple, list)) else bel
             conf = 0.5
