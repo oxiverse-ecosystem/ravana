@@ -280,3 +280,47 @@ surfaces"). Two corrections, same bars:
    (duplicate semantic edge per cycle observed). Each measured by this
    same probe: bar = post-sleep zorblat→kelvin typed edge on the real
    node + generated (non-echo) answer naming kelvin.
+
+   **Root cause (deepened trace, 2026-12-08):**
+   1. *Ingest:* `_ingest_episodic` stores ONE blob fact per turn
+      (`predicate="is_about"`, object=whole utterance,
+      engine.py:3272) with subject fallback = first content word not in
+      a small skip set lacking determiners — hence `subject='the'`.
+      Relational extraction exists elsewhere (chain_walker live intake
+      created the causal zorblat→kelvin edges pre-sleep) but the buffer
+      path never extracts triples, so sleep drain consolidates blobs.
+      Intake's own `_buffer` path (learn/intake.py:866) does store real
+      triples — only for facts intake routes to buffering.
+   2. *Drain/node identity:* `kelvin_a` is a **split child**
+      (`split_concept`, ravana_ml/graph.py:2608 creates `{label}_a/_b`
+      children, parent abstracted, edges redistributed). Sleep-cycle
+      splitting abstracts kelvin; drain/intake edges then land on the
+      child, and two drain paths (sleep intake-gate drain +
+      episodic-binder per-turn drain, engine.py:9852) each add edges
+      without a shared idempotence check — hence the duplicate
+      `semantic` edge per cycle. Label-keyed lookups afterwards find
+      the abstract parent, not the child holding the edge.
+   3. *Ask abstention:* invented compounds never learner-materialize
+      (`_glove_vector` required; OOV → skip), so the known-first guard
+      cannot fire; grounding reduces the phrase to head token
+      `portower`, whose only edge is episodic to `zorblat`. The ACC
+      gate (`_topic_grounded`, response_gen.py:5007) checks that head
+      node: no definition, no source, no trusted-provenance incident
+      edge (episodic ≠ curated/web/definition/curriculum+conversation),
+      GloVe absent → graph-presence fallback passes existence but no
+      answer path consumes it — generation abstains. The useful causal
+      edges sit on the *zorblat* node, which no gate ever queries
+      because subject identity was fragmented at ingest (binder splits
+      compounds into token nodes).
+
+   **Fix design (next cycle):** (a) extract relational triples at
+   episodic ingest (reuse OpenIE/intake extraction) and fix the
+   subject fallback to skip determiners/stopwords; (b) drain resolves
+   nodes through shared normalization incl. split-parent→child mapping
+   and checks `get_edge` idempotence on every drain path; (c) allow
+   deterministic OOV vectors for learner materialization (align with
+   `_ensure_relation` hash fallback) so invented compounds can
+   materialize — traded against GloVe-gate offenders, measured by the
+   same probe (bar: post-sleep typed zorblat→kelvin edge on the real
+   node + generated answer; regression: grounding battery + recall
+   suites).
