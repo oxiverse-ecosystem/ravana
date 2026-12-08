@@ -676,3 +676,61 @@ coherence delta excluding zero in the decoder's favor, measured by
 completes training but fails either bar is a FAIL for free-form
 generation and gets recorded as such — the retrain is not allowed to
 "pass" on shape alone.
+
+## P0 result — full identity-conditioned retrain: FAIL (reproducible)
+
+Run: `scripts/train.py --mode linggen` — 40/40 passes completed,
+CE **3.635 → 2.806**; `W_sm` refit with identity (75×129, rank cured);
+decoder persisted from the per-pass checkpoint after the run crashed in
+its own quality gate (two further train/gen asymmetries fixed: the
+evaluation helper at `scripts/train.py:494` also sliced the signature
+to 65).
+
+Measured twice, isolated, same probes-file, unchanged bars:
+
+| run | CE delta (decoder − template) | coherence delta | decoder path |
+|---|---|---|---|
+| p0retrain20261208 | **+0.0011** CI [−0.0040, +0.0066] — spans zero | **−0.0378** CI [−0.0602, −0.0179] | — |
+| p0retrain20261208b | **−0.0010** CI [−0.0067, +0.0046] — spans zero | **−0.0372** CI [−0.0602, −0.0175] | called 57/120, returned 40/120 |
+
+**Verdict: promotion FAILS.** CE is parity, not a win; coherence is
+worse by ~0.037 with the CI excluding zero, in both runs.
+`promote_use_linggen = False`, so `use_linggen` stays off.
+
+**Hypothesis falsified, explicitly:** "the decoder was trained under the
+collapsed conditioning, so identity conditioning at inference was
+off-distribution and a full retrain would remove the −0.0215…−0.0284
+coherence regression." Training under identity conditioning did cure
+the collapse and did NOT remove the coherence deficit — the magnitude
+is unchanged (−0.037 vs −0.028 before). The deficit is not a
+train/gen mismatch artifact.
+
+**Measurement note (matters for interpretation):** on 4 of 5 sampled
+definitional queries the template and decoder arms return byte-identical
+text because an earlier route answers first; the delta is driven by the
+40/120 probes where the decoder actually returns. Both numbers are now
+recorded with the run so this can never be read as a whole-population
+effect.
+
+### Next falsifiable hypotheses (preregistered, not yet run)
+
+- **H1 — the bar may be structurally unreachable.** The promotion bar
+  asks the decoder to beat a grammar-driven realizer on coherence
+  (cosine to the anchor's semantic centre). A Hebbian/GRU decoder with
+  `freeze_core=True` may be unable to exceed it at any training volume.
+  Test: same probes, decoder trained with conditioning but
+  `freeze_core=False` for a bounded run; if coherence still does not
+  move toward zero, the deficit is intrinsic to the architecture and the
+  honest action is to retire free-form promotion (keep `use_linggen`
+  False) rather than keep retraining.
+- **H2 — data volume.** 728 pairs / 40 passes reaches CE 2.806. Test the
+  same slice at 4× corpus volume; if coherence tracks volume the deficit
+  is data-bound, if it is flat the deficit is architectural (H1).
+- **H3 — objective mismatch.** Coherence is measured against the anchor
+  description, but the decoder is trained to reproduce *harvested usage*
+  sentences. Test: train on the anchor descriptions only and measure
+  against the same anchors; a large move here would mean P0 was
+  optimizing the wrong target all along.
+
+Each is a separate preregistered run; none of them may move the
+promotion bars.

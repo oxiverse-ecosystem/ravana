@@ -491,7 +491,24 @@ def _gen_one(engine, nd, concept, av, W_sm, glove_fn, anchor_desc=None):
     SAME algorithm the engine runs. Falls back to autoregressive generation when
     no trajectory is available (fail-closed).
     """
-    init = (W_sm @ np.asarray(av, dtype=np.float32)[:65]).astype(np.float32)
+    # P0: mirror the fitted projection exactly — W_sm may be identity-
+    # concatenated (129 wide), in which case the subject's own GloVe vector
+    # must be appended just as inference does. Slicing to 65 here was the
+    # same asymmetry that crashed training.
+    _sig = np.asarray(av, dtype=np.float32).reshape(-1)
+    _in_dim = int(np.asarray(W_sm).shape[1])
+    if _in_dim > _sig.shape[0]:
+        _gv = None
+        try:
+            _gv = glove_fn(concept)
+        except Exception:
+            _gv = None
+        if _gv is not None:
+            _sig = np.concatenate([_sig, np.asarray(_gv, dtype=np.float32).reshape(-1)])
+        else:
+            _sig = np.concatenate([_sig, np.zeros(_in_dim - _sig.shape[0],
+                                                 dtype=np.float32)])
+    init = (np.asarray(W_sm, dtype=np.float32) @ _sig[:_in_dim]).astype(np.float32)
     nn = np.linalg.norm(init)
     if nn > 0:
         init = init / nn
