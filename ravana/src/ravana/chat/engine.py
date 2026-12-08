@@ -2804,8 +2804,19 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 break
             if len(term) < 3 or term in labels:
                 continue
-            if learner.evidence(term) < 5:
+            # Tiered evidence gate (long-run pollution mitigation,
+            # measured: one-mention verbs/adjectives dominated junk):
+            # noun-classified types materialize at evidence >= 5;
+            # anything else needs >= 20 (repeated use overcomes the
+            # POS prior). classify_word_pos is the existing seed
+            # function — used only as a junk filter here.
+            ev = learner.evidence(term)
+            if ev < 5:
                 continue
+            if ev < 20:
+                from ravana.chat.constants import classify_word_pos
+                if classify_word_pos(term) != "noun":
+                    continue
             if not self._is_clean_concept_key(term):
                 continue
             try:
