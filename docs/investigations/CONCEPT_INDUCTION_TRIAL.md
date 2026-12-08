@@ -488,3 +488,175 @@ generation-side consumption path measured first would repeat the
 pattern this trial doc exists to break. Next honest step if pursued:
 instrument where reply generation actually consumes graph structure
 for a subject, preregister against that hook, then build.
+
+## Root-cause synthesis — why benefit was nil at both layers (2026-12-08)
+
+Three parallel traces (two code, one literature; file:line verified in
+codebase) plus main-thread reading converge on a two-layer cause.
+User-directed continuation: find root cause before designing further.
+
+### Layer 1 — resolution: `_ground_query` never consults the graph for ≥2-word queries
+
+`engine_generation.py:2029` `_ground_query`: token filter (2186–2191)
+keeps content words; for `len(words) >= 2` it immediately returns
+`words[-3:]` joined, conf 0.45, method `multi_word_unconnected`
+(return ~2249) — **before** the known/unknown compositional logic
+below it, and with no graph lookup anywhere in that branch. Hence
+"how does frost form on the window pane?" → subject
+`"form window pane"` (last-3 truncation drops the target itself;
+`form` survives every filter). The only graph-touching strategy
+(embedding scan, ~2274+) is unreachable whenever words survive.
+Downstream the split-brain: answer paths key on the raw phrase
+`"form window pane"` (not a node, no edges — nothing can retrieve),
+while the abstention gate `_topic_grounded` (`response_gen.py:5007`)
+normalizes via `_grounding_subject` (4849–4923) to head noun
+`"pane"` — a key no answer path uses. First-turn abstention
+(`_human_like_uncertainty` 7864, reached at 9536/9562 when
+`_topic_grounded` is False) is therefore guaranteed for how/why
+forms on novel subjects, in both arms, regardless of node creation
+timing. **This defect is upstream of the learner entirely.**
+
+### Layer 2 — commitment: existing edges are all vacuous-relation
+
+Nodes created during conversation (`_auto_expand_concepts`,
+`chain_walker.py:295`) get GloVe vectors, keyword/label entries, and
+top-neighbour edges — **all `relation_type="semantic"`**
+(435–437, 462–464), stability unset (0.5), no `_concept_pos` entry
+until periodic rebuild. The narrative planner
+(`response_gen.py:8707`) filters out `VACUOUS_RELATIONS =
+{"semantic","related","related_to",""}` (`learn/linearization.py:232`);
+with only semantic edges the typed pool is empty, no `_definitions`
+Source-B either, plan = None → abstention. Even a perfectly resolved
+subject with degree 4–6 cannot commit a claim through this path.
+Minimal missing ingredient: **one typed (non-vacuous) relation edge
+leaving the subject, or a stored definition.**
+
+### Literature check (cited; full ledger in session record)
+
+Fast mapping (Carey & Bartlett 1978) yields only partial, fragile
+entries; comprehension precedes production by months (Havron et al.
+2022); cross-situational statistics (Yu & Smith 2007; Smith & Yu
+2008) isolate reference over *varied* exposures; syntactic
+bootstrapping (Gleitman 1990; Naigles 1990) shows relations are
+learned from frames binding arguments/roles; spreading-activation
+networks (Collins & Loftus 1975) make an isolated node inferentially
+inert. Design implication, matching the code trace exactly: NPMI
+edges are the right statistics for isolating *reference* but carry no
+roles and cannot license a proposition; typed relational structure
+accrued over repeated varied exposures is the minimum for committed
+production. Abstention from a bare node is the correct behavior, not
+a defect — the defects are Layer 1 (subject never reaches the graph)
+and the absence of any typed-edge accrual path for stream-learned
+words (existing typed edges come only from taught propositions/
+definitions via intake).
+
+### Fix preregistration — grounding known-word ordering (flag-gated)
+
+Written before implementation. Narrowest change targeting Layer 1:
+
+- In `_ground_query`'s `len(words) >= 2` branch, **before** the
+  last-3-words return: compute known words (in `_concept_labels` or
+  `_concept_keywords`). If `len(words) >= 3`, exactly one content
+  word is known, and it is `words[0]`, return that word with the
+  existing compositional confidence formula instead of the phrase.
+  All other cases keep today's returns byte-identical (preserves
+  "ocean salty" / "speed light" multi-word subjects, which are
+  2-word phrases and also feed web grounding).
+- Gated under the existing `RAVANA_CONCEPT_LEARNER=1` flag for
+  measurement isolation: flag off = current behavior exactly.
+  (Rationale: the fix's benefit case is learner/grounding-materialized
+  first words; ungating is a follow-up decision after regression
+  evidence, not assumed here.)
+- **Regression battery** (`scripts/probe_grounding_battery.py`):
+  direct `_ground_query` calls on 15 known queries (ocean salty,
+  speed of light, sky blue, water, gravity, …) — flag-on subjects
+  must match flag-off baseline **exactly** (recorded pre-fix).
+- **Benefit re-run:** `probe_concept_benefit_ab.py --arm on` with fix:
+  primary pass IFF first-turn resolved == target ≥8/12 (same bar as
+  before). Off-arm already recorded (0/12).
+- If regression battery fails, fix does not merge (revert commit);
+  if benefit still fails with resolution fixed, Layer 2 (typed edges)
+  is the sole remaining blocker and becomes the next preregistered
+  design question — not auto-built here.
+
+### Amendment — guard v2 (2026-12-08, after v1 benefit re-run)
+
+V1 re-run result (recorded measurement, not hidden): battery 0 diffs
+(both sections), benefit on-arm still 0/12 resolved — identical
+phrases to baseline. Diagnosis from the recorded data: the
+exactly-one-known guard cannot fire on real sentences, because other
+content words (window, pane, …) are themselves known concepts, so
+`len(_known) == 1` is false precisely when the learner has just
+materialized the topic. The guard was wrong, not the bar.
+
+**Guard v2 (same pass bars, same battery):** fire iff `len(words) >= 3`,
+flag on, and `words[0]` is in the set of terms the learner
+materialized *this turn* (recorded by `_observe_concept_stream` at the
+wrapper hook). Seed-known first words are unaffected (not in that
+set), so regression behaviour is preserved by construction; the
+benefit battery remains the exact-match check. This is a disclosed
+guard correction between measurements, bars unchanged.
+
+**V1→v2 measurement record:** battery flag-on 0 diffs (both
+sections, direct calls). Benefit on-arm with v1 guard: 0/12 resolved
+(guard never fired — multiple known words per sentence). With v2
+guard: battery still 0 diffs; benefit on-arm **12/12** first-turn
+resolution == target (off-arm recorded 0/12), replies now abstain
+about the correct subject, target degree 3 (grounding edges now
+attach to the resolved target node). **Primary PASS.** Reply
+commitment still 0/12 — Layer 2 below. Follow-up turns unchanged
+(2/12 token-contains both arms; v2 guard is this-turn-only by design).
+
+### Teach-then-ask probe preregistration (2026-12-08, pre-run)
+
+Written before running. Question: with resolution fixed, do *taught*
+typed facts (the existing intake paths' output) produce committed
+replies end-to-end, on-arm vs off-arm?
+
+- `scripts/probe_concept_teach_ask.py --arm {on,off}`: solo boots,
+  fresh suffixes, sequential. Per target (same 12): two teach
+  statements (one copula definition: "<target> is a …"; one factual
+  verb statement), then the same how-question as the benefit probe.
+- Metrics per target ask turn: resolved subject == target
+  (exact + token-contains), extractor committed claims with
+  hand-verification against the teach statements (a claim counts
+  verified only if its object matches taught content), abstention.
+- **Benefit claimed iff** on-arm verified-committed ≥6/12 AND
+  > off-arm. Otherwise Layer 2 remains blocking even with taught
+  facts (planner/CPG gates are default-OFF per code trace — a likely
+  depth point this probe will expose, recorded either way).
+
+### Amendment — guard v3 (2026-12-08, after teach-then-ask v2 run)
+
+Teach-then-ask with v2 guard (recorded): off-arm definitions stored
+11/12, ask replies mostly teach-echoes ("you mentioned: …") or
+abstentions, verified committed ≈0 both arms; on-arm ask resolution
+**0/12** — the v2 guard requires materialization *this* turn, but at
+ask time targets were materialized during teach turns, so the guard
+cannot fire. Diagnosis: this-turn scoping was the flaw; the
+materialized-by-learner property is what matters, whenever it
+happened. **Guard v3:** fire iff flag on, len(words)≥3, and
+`words[0]` is in the learner-materialized-**ever** set (accumulated
+across turns, never reset per turn). Seed-known words unaffected.
+Same bars (primary ≥8/12 resolution on benefit re-run; teach-ask
+verified-committed ≥6/12 and > off-arm), same regression battery
+(direct calls, ever-set empty → identical outputs by construction).
+
+**V3 measurement record:** battery flag-on 0 diffs both sections.
+Benefit re-run on-arm: first-turn resolution **12/12 == target**
+(primary PASS vs bar ≥8/12, off-arm 0/12). Teach-then-ask on-arm:
+ask resolution 12/12; replies include 2 generated belief-framed
+definitional commits (harbor, marble — extractor/hands agree content
+matches taught definitions) + 2 definition fragments (frost,
+lantern); strict verified-committed **2/12** (lenient incl. fragments
+4/12) vs off-arm 0/12 strict (kidney quote-echo excluded as
+non-generated). **Reply bar (≥6/12) FAIL.** CPG force-enabled
+variation (both arms): committed raw 2/2, replies unchanged pattern —
+CPG gate is not the Layer-2 blocker. Layer 2 refined: how-question
+generation routes to episodic echo/abstention; planner (default ON)
+finds no typed edges (grounding writes semantic-only), definition
+route fires only sometimes. Resolution fix is real and battery-clean;
+end-to-end committed benefit remains unproven → **flag stays OFF**,
+fix merges flag-gated. Next design question (not started): typed-edge
+accrual from taught propositions into the planner's pool, measured at
+the generation consumption hook.
