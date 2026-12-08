@@ -209,3 +209,23 @@ the unchanged cascade on any None/exception. No other routes move.
 **Decision rule:** bars pass → planner route merges flag-gated
 (default ON via existing flip semantics). Reply regression or
 <9/12 → revert wiring commit, record, P0 retrain becomes next.
+
+### P1 amendment — planner placement + taught-definition coherence exemption (2026-12-08)
+
+V1 wiring (planner before definition block) measured: planner fired
+(commit=True, grounded=True) but `_final_emit_guard` censored its
+sentence, and its best-edge picks were poor ("frost opens up to
+surfaces"). Two corrections, same bars:
+
+1. **Planner moves after both definition blocks** (fallback for
+   subjects with typed edges but no definition answer), with
+   `plan_narrative` added to the emit guard's source-monitored
+   exemption set (its output already passed committed-plan +
+   grounded + salad gates at wiring).
+2. **Taught-definition coherence exemption:** definitions stored by
+   the novel-term path (user-asserted "X is …") are tagged at store
+   time; `_definition_response`'s topic-coherence veto (0, 0.45) is
+   skipped for tagged entries (clean/quality gates still apply;
+   web-junk definitions remain gated). This converts the frost/
+   lantern/ember bare fragments into the full sentences the success
+   path already renders for harbor/marble.
