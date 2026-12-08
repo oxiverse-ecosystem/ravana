@@ -8112,6 +8112,41 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         f"({st['nodes']} symbols, {st['edges']} edges total: {rels}).")
             except Exception:
                 return None
+        # ── detection: EXPLAIN a known function/class (P4) ────────────────────
+        # "what does zorblat do?" for a function RAVANA was just taught used to
+        # fall through to a generic refusal — a KNOWLEDGE answer refused as a
+        # capability gap. Fires only for a target that is actually in the
+        # learned code graph, so ordinary chat is never hijacked.
+        import re as _re2
+        _explain_intent = bool(_re2.search(
+            r"\b(?:what does|what is|explain|describe|how does|how do)\b", low)
+            and _re2.search(r"\b(?:do|work|mean|function|code|this)\b", low))
+        if _explain_intent and not any(p in low for p in (
+                "generate a function", "generate function", "write a function",
+                "write me a function", "code for a function",
+                "generate the function", "generate a class", "write a class",
+                "generate class")):
+            _tgt = None
+            _m = _re2.search(
+                r"\b(?:the\s+)?(?:function|method|class)\s+([A-Za-z_]\w*)", low)
+            if _m:
+                _tgt = _m.group(1)
+            if _tgt is None:
+                _m = _re2.search(
+                    r"\b(?:what does|explain|describe|how does)\s+"
+                    r"(?:the\s+)?(?:function\s+|code\s+)?([A-Za-z_]\w*)\b", low)
+                if _m:
+                    _tgt = _m.group(1)
+            _known = {n.lower(): n for n in
+                      (learner.known_functions() + learner.known_classes())}
+            _resolved = _known.get(_tgt) if _tgt else None
+            if _resolved:
+                try:
+                    _expl = learner.graph.explain_function(_resolved)
+                except Exception:
+                    _expl = None
+                if _expl:
+                    return _expl
         # ── detection: generate a KNOWN function/class ────────────────────────
         gen_intent = any(p in low for p in (
             "generate a function", "generate function", "write a function",

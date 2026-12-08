@@ -571,5 +571,5 @@ Measured (`scripts/probe_code_explain.py` + full-turn check):
 - **(c) PASS** — `"what does a car do?"` and `"what does water do when
   it freezes?"` keep their normal route; grounding battery on vs off:
   **0 regression diffs**.
-- **(d) PASS** — consumer + pinned recall + brain-fix suites (result
-  recorded with the commit; 18/18 on the three-suite set as before).
+- **(d) PASS** — consumer + pinned recall + brain-fix suites:
+  **42 passed, 1 skipped** (ConceptNet ontology absent, unrelated).
