@@ -522,3 +522,29 @@ score the content words after the copula and subtract 0.6 when the
 predicate adds at most one non-placeholder content word. Fail-open if
 the clause cannot be parsed. No thresholds tuned to make a probe pass —
 the probe measured the defect and the metric was repaired.
+
+### P4 preregistration — code explanation route (2026-12-08)
+
+Verified state: `CodeConceptGraph` records `has_param`, `calls`,
+`assigns`, `contains` (statement kinds), `inherits`, `has_method`,
+`exports` and token `follows`. `_maybe_code_learn_or_generate`
+(`engine.py:8074`) handles SHARE-code and GENERATE-known-target only.
+There is no EXPLAIN route, so "what does X do?" for a function RAVANA
+was just taught falls through to the generic capability refusal — a
+knowledge answer refused as a capability gap.
+
+**Change:** record `returns` edges (unparsed return expression, capped
+at 80 chars, kind `return_expr`) and `docstring` edges in
+`_learn_body_edges`/`_learn_ast`; add `explain_function(name)`
+composing params → calls → assigns → returns from typed edges; wire an
+explain-intent branch into the code pre-pass that fires ONLY when the
+resolved target is a known function/class in the learned graph.
+
+**Bars (pre-run):** (a) teach a snippet defining `zorblat(x, y)` that
+calls `double` and returns an expression → "what does zorblat do?"
+yields a generated explanation naming the params, the callee and the
+return; (b) an unknown function name still refuses honestly (no
+confabulated explanation); (c) ordinary chat is not hijacked — "what
+does a car do?" and "what does water do when it freezes?" keep their
+existing route (grounding battery 0 diffs); (d) consumer + pinned
+recall + brain-fix suites pass.
