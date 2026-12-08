@@ -315,12 +315,45 @@ surfaces"). Two corrections, same bars:
 
    **Fix design (next cycle):** (a) extract relational triples at
    episodic ingest (reuse OpenIE/intake extraction) and fix the
-   subject fallback to skip determiners/stopwords; (b) drain resolves
-   nodes through shared normalization incl. split-parent→child mapping
-   and checks `get_edge` idempotence on every drain path; (c) allow
-   deterministic OOV vectors for learner materialization (align with
-   `_ensure_relation` hash fallback) so invented compounds can
-   materialize — traded against GloVe-gate offenders, measured by the
-   same probe (bar: post-sleep typed zorblat→kelvin edge on the real
-   node + generated answer; regression: grounding battery + recall
-   suites).
+   subject fallback to skip determiners/stopwords; (b) drain idempotence
+   check before add_edge (duplicate semantic edge per cycle observed),
+   split-aware node resolution (parent→children) at drain/gate lookups;
+   (c) allow deterministic OOV vectors for learner materialization
+   (align with `_ensure_relation` hash fallback) so invented compounds
+   can materialize — traded against GloVe-gate offenders, measured by
+   the same probe (bar: post-sleep typed zorblat→kelvin edge on the realer node + generated answer; regression: grounding battery + recall suites).
+
+   ### P2-fix implementation record (2026-12-08)
+
+   Implemented (a)+(c) first; (b) idempotence already present on the
+   intake path (`_write_edge` get_edge check), split-child resolution
+   deferred until probe evidence demands it:
+
+   - Subject fallback now skips determiners (`the/a/an/this/that/...`):
+     buffer subjects for teach statements are `zorblat`/`kelvin`
+     (was `the`).
+   - Learner materialization no longer skips OOV types: deterministic
+     crc32-seeded hash vectors (mirroring `_ensure_relation` fallback),
+     so invented compounds materialize and enter the known-first set.
+
+   **Re-probe result:** buffer subjects correct; asks now abstain about
+   the *right* subject (`zorblat`, not `portower`) via
+   `compositional_known_first` resolution — but still abstain.
+   Gate trace on the ask turn: planner fired ("Perhaps zorblat is
+   connected with a depot.", `plan_is_committed=True`) but
+   `_sm_response_grounded` returned False at the vague-clause check
+   (5b): 1 real content word (`depot`) + 2 vague/glue words
+   (`perhaps`, `connected`) → withheld; ACC then passes via
+   graph-presence fallback and reflective path abstains. Root cause is
+   now fully localized to the clause-level monitor's substance test.
+
+   **Fix (preregistered here, same probe bars):** in
+   `_sentence_grounded`, a real-content word that is a graph neighbour
+   of the subject (any incident edge label) counts as substance —
+   vague-clause rejection is skipped when such a word is present.
+   Rationale: a neighbour reached by a stored edge is verified graph
+   content, not free-association filler (the check's stated target);
+   the check keeps rejecting glue/vague-only clauses with no edge
+   support. Bars unchanged: post-sleep generated (non-echo) answer
+   naming the neighbour; grounding battery + pinned recall suites
+   must stay clean.

@@ -2822,7 +2822,19 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             try:
                 vec = self._glove_vector(term)
                 if vec is None:
-                    continue
+                    # OOV fallback (P2 root cause): invented/compound
+                    # subjects have no GloVe vector and previously never
+                    # materialized, fragmenting compound identity at
+                    # ingest. Deterministic hash projection mirrors
+                    # _ensure_relation's fallback so the same label gets
+                    # the same vector within and across processes.
+                    import zlib
+                    _seed = zlib.crc32(term.encode("utf-8")) % 50000 + 100
+                    _vr = np.random.RandomState(_seed)
+                    vec = _vr.randn(getattr(self, "dim", 64)).astype(np.float32) * 0.1
+                    _n = np.linalg.norm(vec)
+                    if _n > 0:
+                        vec = vec / _n
                 node = self.graph.add_node(vector=vec, label=term)
                 node.stability = 0.9
                 self._learner_materialized_ever.add(term)
@@ -3155,7 +3167,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             subj = (subject or "").strip()
             if not subj:
                 _skip = {"i", "you", "he", "she", "they", "we", "it", "my",
-                         "your", "his", "her", "their", "our"}
+                         "your", "his", "her", "their", "our",
+                         "the", "a", "an", "this", "that", "these", "those"}
                 subj = next((w for w in content_words if w not in _skip),
                             content_words[0])
             aliases = list(content_words)
