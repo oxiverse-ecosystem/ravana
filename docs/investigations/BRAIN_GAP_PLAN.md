@@ -1,0 +1,182 @@
+# Brain-gap plan — what RAVANA is missing from the brain, and the order to fix it
+
+**Date:** 2026-12-08
+**Inputs:** goal audit (CONCEPT_INDUCTION_TRIAL.md § Goal audit),
+empirical batteries (chat/learn/code/web), three parallel traces:
+brain production mechanisms, brain learning→production transfer,
+codebase mechanism inventory (file:line). This plan sequences the
+work; every step gets its own preregistration before measurement,
+per standing rules. Nothing here changes default behavior until its
+probe passes.
+
+## The short version
+
+RAVANA has most of the brain's machinery **implemented but
+unreachable**: the generative decoder is default-off after a failed
+promotion test and its conditioner has collapsed (projected vectors
+cosine 0.9990, effective rank 9/65 — subject identity is not in the
+signal); the narrative planner is enabled but nested inside the dead
+situation-model method; the prefrontal buffer is never populated;
+the VSA sentence computation is discarded. What *does* run by
+default — episodic buffer + sleep drain, basal-ganglia-gated chain
+walk, cerebellar-biased scoring, syntactic cell assembly + surface
+realizer over a closed pattern inventory, intake-gated typed edges —
+is a competent *associative* system that necessarily answers in
+templates: there is no default-reachable free-form generation.
+
+## Brain mechanisms that matter here (cited)
+
+**Production.** Levelt's blueprint: a conceptualizer builds a
+structured preverbal message (entities, relations, intent) before
+lemma selection and grammatical encoding begin (Levelt 1989).
+Production is predictive: forward models from efference copy
+predict sensory consequences and monitor errors pre-output
+(Pickering & Clark 2014, DOI:10.1016/j.tics.2014.05.006; Hickok
+2012, DOI:10.1038/nrn3158; cerebellar forward models). Novel
+utterances recombine episodic elements (scene construction,
+Hassabis & Maguire 2007; constructive episodic simulation,
+Schacter & Addis 2007, DOI:10.1098/rstb.2007.2087; generative
+replay, Ólafsdóttir et al. 2018). Formulaic chunks vs compositional
+generation are dual routes gated by prefrontal–caudate/basal-ganglia
+competition (Wray 2002; Van Lancker Sidtis 2018,
+DOI:10.1089/brain.2017.0573): templates win when they match;
+compositional generation is gated in when they don't. A generative
+model conditioned on nothing persistent (no message) drifts —
+conditioning near-null is the expected failure, and Dell & Chang's
+p-chain (prediction error drives learning) plus Elman's starting-small
+curriculum (1993, DOI:10.1016/0010-0277(93)90058-4) are the known
+remedies.
+
+**Learning → production.** Systems consolidation (Squire et al.;
+~PMC4526749): hippocampal traces become context-free semantic gist
+through interleaved replay (McClelland et al. 1995, PMID:7624455;
+sleep consolidation, Klinzing et al. 2019), accelerated by schemas
+(Tse et al. 2010). Cross-situational statistics isolate reference
+(Yu & Smith 2007); syntactic frames supply roles before meanings
+(Gleitman 1990; Fisher 2010 review); structure mapping transfers
+relational systems, not surface attributes (Gentner 1983).
+Proceduralization (Anderson ACT-R knowledge compilation; Ullman
+declarative/procedural model, PMID:35094573) compiles declarative
+facts into production procedures — lookup strength alone never does.
+Lexical access is cohort-competitive and morphological decomposition
+is dual-route (whole-form + parse), with lemma≠lexeme separation
+(Levelt et al. 1999) over a hub-and-spoke semantic system
+(Patterson et al., PMC6693526) — exact-key lookup is the wrong
+retrieval primitive, which this codebase keeps rediscovering
+(grounding fix, web recall gaps).
+
+## Gap table (codebase inventory, verified file:line)
+
+| Brain system | Present? | Reachable by default? | Known failure |
+|---|---|---|---|
+| LingGen conditioner + decoder | Yes (ontology/linggen.py:54; restore engine.py:13252) | **No** — `use_linggen=False` (:1283) | Conditioning collapsed: cos 0.9990, rank 9/65; CE undetermined, coherence −0.0215 (LINGGEN_CE_COMPARISON.md) |
+| Situation model (DMN-ish) | Yes (core/situation_model.py:63) | Computed per turn; consumer **dead** | Only feeds gated-off SM generation |
+| Predictive-coding generator | Yes (decoder/:38) | Greetings only | No factual caller; fail-open None |
+| Plan narrative (macroplan→linearize) | Yes (learn/macroplanning.py, linearization.py) | **No** — caller inside dead SM method (:2341), despite enabled=True (:1323) | Planner called 0/12 in teach-ask trace |
+| CPG / RG race / anchor boost | Yes | **No** — all flags False (:1289-1312) | Double-gated inside dead SM |
+| Hippocampal buffer + binder + sleep drain | Yes (core/:62, learn/consolidation.py:18) | **Yes** — scheduled turns 20/pressure (:1860) | Replay itself only reweights a dict; graph write via separate drain |
+| Basal ganglia Go/NoGo | Yes (language/basal_ganglia.py:34) | **Yes** in chain walk; degenerate 1-candidate in syntactic pipeline | No competition where it matters most |
+| Cerebellar n-gram sequencing | Yes (language/cerebellar_ngram.py:37) | **Yes** concept-level | Learns `successful=True` hardcoded (no feedback signal) |
+| Prefrontal workspace | Yes (language/prefrontal_workspace.py:881) | qtype yes; **buffer never populated** | `_prefrontal_gate_candidates` unreachable |
+| Syntactic assembly + surface realizer | Yes (:207/:351) | **Yes** — the default surface path | Closed pattern inventory under a "no templates" docstring |
+| VSA sentence realization | Yes (language/schemas.py:110) | **No** — computed then discarded (engine_generation.py:439) | Dead computation in default pipeline |
+| Web/chat intake → typed edges | Yes (learn/intake.py, web_to_graph.py) | **Yes**, fragmented | Sync path: no `_definitions`; recall wh-only exact-key |
+| Code concept graph | Yes (chat/code_learning.py:57) | Ingestion yes, generation stub-only | No explain/debug/novel-spec route |
+
+## Sequenced plan
+
+**P0 — Conditioner diagnosis + decoder re-test.**
+Measure current `W_sm`: shape (65 vs 65+identity cols), singular
+spectrum/effective rank. If binder-only (collapsed), refit with
+identity concatenation (the fit API already supports it,
+linggen.py:78-84) on the original training pipeline, then re-run
+the isolated CE/coherence comparison (`measure_linggen_ce.py
+--tag`) on the post-fix substrate (grounding/echo fixes changed
+what generation can reach). Pass bar unchanged from promotion doc:
+CE delta excludes zero in decoder's favor AND coherence delta
+excludes zero in decoder's favor. Brain basis: message-conditioned
+prediction (Pickering & Clark), starting-small curriculum if refit
+needs staging (Elman).
+
+**P1 — Reachable planner route.**
+Wire `_plan_narrative_sentence` into the default generation path
+(before ACC uncertainty, after definition block) when the resolved
+subject has a typed outgoing edge and the plan passes
+`plan_is_committed` + `_sm_response_grounded` — i.e. make the
+existing machine reachable instead of building a new one. Probe:
+teach-then-ask committed rate (bar: ≥ recorded 8/12 strict, with
+fewer fragments), plus generation regression battery (coherence
+probe set: fabrication/abstention must not regress vs recorded
+baselines). Brain basis: conceptualizer→formulator division
+(Levelt) with basal-ganglia-style route competition replacing
+fixed cascade order.
+
+**P2 — Consolidation verification.**
+The sleep/drain loop is wired; verify end-to-end: teach an episodic
+fact (no definition), force sleep cycles, measure whether a typed/
+semantic edge or definition-like trace appears in the graph and
+supports an answer. Fix drain gaps found. Brain basis: CLS
+(McClelland), sleep replay gist extraction (Klinzing).
+
+**P3 — Web store unification (small).**
+Sync web path also writes `_definitions` (same extraction as
+`learn_from_web`), and the consult pre-pass singularizes belief
+keys. Probe: France follow-up after restart resolves without
+re-search; World Cup/Japan answers improve or abstain honestly.
+Brain basis: hub integration over distributed traces (Patterson);
+cohort-style partial access instead of exact-key.
+
+**P4 — Code explanation route.**
+From stored `CodeConceptGraph` AST (params/calls/returns/assigns),
+generate templated explanations for taught functions ("zorblat
+takes x, calls …, returns …") and honest refusals otherwise.
+Brain basis: worked-example/schema learning (Anderson; programming
+worked-example review) — explanation precedes generation skill.
+Probe: teach `zorblat(x)` snippet → "what does zorblat do?" →
+verified explanation; unknown function → honest refusal (unchanged).
+
+**P5 — Small wiring debts.**
+Cerebellar feedback signal (replace hardcoded `successful=True`
+with the emission verdict); VSA realization either wired into
+surface choice or deleted; prefrontal buffer populated or its gate
+removed. Each measured by its existing unit suites + battery.
+
+Order rationale: P0 decides whether free-form generation is viable
+at all (the template ceiling); P1 makes existing compositional
+machinery reachable regardless; P2–P4 convert stored traces into
+producible knowledge/skill per the consolidation and
+proceduralization literature. Default flips only on probe passes,
+per standing rules.
+
+## P0 result — conditioner collapse confirmed; identity refit alone does not promote (2026-12-08)
+
+Diagnostic (`scripts/probe_linggen_conditioner_diag.py`, direct
+artifact load): on-disk `data/linggen_wsm.npz` is **binder-only**
+(75×65, n_fit=418 — predates identity support in train.py),
+effective rank **6.93**, subject conditioning cosines mean 0.9153.
+Conditioner-only identity refit on the same 512 pairs (410 train):
+shape (75,129), effective rank **59.04**, subject cosines mean
+0.6926 — collapse largely cured statistically. Inference already
+concatenates identity when W is wider than 65
+(response_gen.py:2243-2255), so the refit artifact is consumed
+correctly by existing code. Refit artifact preserved at
+`scratch/linggen_wsm_identity.npz` (session scratch); original
+artifact restored byte-identical after the test.
+
+CE re-test (`measure_linggen_ce.py --probes-file
+scratch/bounded_A_probes.jsonl --max-probes 120 --tag p0refit20261208`,
+isolated, n_scored=102; probe population differs from the recorded
+120-probe run whose file was not recoverable — within-run decision
+signals only): decoder CE 3.3797 vs template 3.3341 (delta +0.0456,
+CI [0.0231, 0.0676] excludes zero); coherence 0.5991 vs 0.6275
+(delta −0.0284, CI excludes zero). **Promotion still FAILS both
+criteria.** Diagnosis: the decoder was *trained* under the collapsed
+conditioning (train_on_sentence projects via _linggen_W_sm), so
+identity conditioning at inference is off-distribution — swapping W
+alone cannot promote it. The coherent fix is a full linggen-mode
+retrain (`scripts/train.py --mode linggen`, which fits identity
+conditioning first, then trains the decoder under it) followed by
+the same isolated CE/coherence re-test. That retrain is the P0
+continuation; expected cost is the original training scale
+(~18.9M examples in the recorded run), so it is scheduled as its
+own preregistered step, not a side effect of this diagnostic.
