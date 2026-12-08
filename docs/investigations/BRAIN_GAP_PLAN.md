@@ -242,3 +242,41 @@ surfaces"). Two corrections, same bars:
    web-junk definitions remain gated). This converts the frost/
    lantern/ember bare fragments into the full sentences the success
    path already renders for harbor/marble.
+
+   ## P2 result — consolidation transfer FAIL (2026-12-08)
+
+   `scripts/probe_concept_consolidation.py` (one solo boot, default flag
+   semantics): teach zorblat→kelvin→amber statements, checkpoint,
+   20 filler turns (sleep_cycles 0→2), checkpoint, 20 more (→4).
+
+   - **Buffer facts are degenerate:** episodic ingest stores
+     `subject='the', predicate='is_about', object=<whole sentence>`
+     (conf 0.7, rehearsal 2 at teach). No relational extraction happens
+     at buffer stage, so the drain has no (subject, predicate, object)
+     triple to consolidate — the CLS transfer input is a sentence blob.
+   - **Drain does run:** rehearsal_count climbs 2→44→107 across sleep
+     cycles (replay wiring works), facts marked consolidated. But graph
+     effect is a `semantic` edge to a **duplicate node `kelvin_a`**
+     (appended at cycle 1, duplicated again at cycle 2) — not a typed
+     edge to the existing `kelvin` node. The zorblat→kelvin causal
+     edges present from the start came from live teach-turn intake,
+     not from sleep.
+   - **Answer FAIL:** all three asks abstain ("not totally sure about
+     portower") despite causal edges existing pre-sleep — resolution
+     reduces the phrase to head `portower`, whose node has no semantic
+     content path to a committed answer (Layer 2 again, now with
+     compound invented subjects).
+
+   **Bars:** transfer FAIL (drain-attributable edge goes to a duplicate
+   node with vacuous relation, not a typed edge to the real node);
+   answer FAIL (0/3 generated, all abstentions).
+
+   **Fix design (next cycle, not started):** (1) episodic ingest must
+   extract relational triples (reuse OpenIE/intake extraction at buffer
+   write, so drain consolidates (subject, predicate, object) not
+   blobs); (2) drain node resolution must reuse existing concept nodes
+   (no `kelvin_a` duplicates; label normalization shared with
+   `_ensure_node`); (3) drain idempotence check before add_edge
+   (duplicate semantic edge per cycle observed). Each measured by this
+   same probe: bar = post-sleep zorblat→kelvin typed edge on the real
+   node + generated (non-echo) answer naming kelvin.
