@@ -108,3 +108,23 @@ def test_verb_tier_requires_higher_evidence(monkeypatch):
     for _ in range(4):
         eng._observe_concept_stream(sent)
     assert "running" in eng._concept_labels
+
+
+def test_sleep_drain_graduates_buffer_fact(monkeypatch):
+    """P2 fix: sleep replay reactivates high-confidence buffer facts
+    (rehearsal++), so a buffer-injected triple graduates to a typed
+    graph edge on sleep even with no retrieval in between."""
+    monkeypatch.setenv("RAVANA_CONCEPT_LEARNER", "1")
+    eng = _boot("drain")
+    eng.hippocampal_buffer.store(
+        subject="zorblat portower", predicate="causes",
+        object="kelvin depot", confidence=0.8)
+    eng._sleep_consolidate()
+    src = next((n for n in eng.graph.nodes.values()
+                if str(getattr(n, "label", "")).lower()
+                == "zorblat portower"), None)
+    assert src is not None, "drain should have created the subject node"
+    edges = [(getattr(e, "relation_type", None),
+              str(getattr(eng.graph.nodes.get(t), "label", t)).lower())
+             for (s, t), e in eng.graph.edges.items() if s == src.id]
+    assert any(rel == "causal" and "kelvin" in lbl for rel, lbl in edges), edges

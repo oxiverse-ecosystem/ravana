@@ -322,7 +322,24 @@ surfaces"). Two corrections, same bars:
    (align with `_ensure_relation` hash fallback) so invented compounds
    can materialize — traded against GloVe-gate offenders, measured by
    the same probe (bar: post-sleep typed zorblat→kelvin edge on the real
-   node + generated answer; regression: grounding battery + recall suites).
+   node + generated answer; regression: grounding battery + recall   suites).
++
++### P2 isolation probe preregistration — buffer-only drain transfer (2026-12-08)
++
++Written before running. Live-intake confound removed by construction:
++triples are injected directly into the hippocampal buffer
++(`buffer.store(subject="zorblat portower", predicate="causes",
++object="kelvin depot", confidence=0.8)`) with **no** `process_turn`
++teach statements, so no live intake/grounding edges can exist.
++25 filler turns trigger sleep; checkpoints before/after measure
+buffer fact (rehearsal/consolidated) and graph edges on the
+"zorblat portower" node. Ask: "what does the zorblat portower
++connect to?" with `_ground_query` wrapping.
++
++**Bars:** transfer PASS iff post-sleep a typed (causal/is_a/
++physical_cause) edge zorblat portower→kelvin depot exists on the
++real nodes; answer PASS iff ask reply is generated (not abstention/
++echo) naming kelvin/depot. Probe: `scripts/probe_concept_drain_isolation.py`.
 
    ### P2-fix implementation record (2026-12-08)
 
@@ -371,3 +388,21 @@ unproven — live teach-turn intake writes the causal edges, sleep
 drain's own contribution is still not isolated by this probe; the
 next honest isolation is a buffer-only teach path (new
 preregistration), not more gate loosening.
+
+**Isolation probe result (2026-12-08,
+`scripts/probe_concept_drain_isolation.py`):** buffer-only triple
+(`zorblat portower --causes--> kelvin depot`, conf 0.8) injected
+directly, no teach turns. After fillers (sleep=2): fact
+consolidated, **typed causal edge zorblat portower→kelvin depot on
+the real nodes — transfer PASS** (drain writes it via intake once
+nodes are ensured; before the ensure-fix it silently wrote nothing
+and still marked consolidated). Ask reply is generated but names
+the wrong neighbour ("reaches into a portower…grows out of
+students" — episodic-binder edges from filler turns pollute planner
+candidates; excluding `episodic` from the planner typed pool did
+not change the pick, narrative route realization dominates).
+**Answer bar FAIL** on neighbour selection; transfer bar PASS.
+Fixes shipped this cycle: determiner-safe subject fallback, OOV
+hash-vector materialization, drain node-ensure + verify-before-mark,
+graph-neighbour substance/reference exemptions, planner episodic
+exclusion. Suites: consumer+pinned recall 18/18 pass.
