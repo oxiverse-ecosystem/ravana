@@ -2249,6 +2249,196 @@ class ChainWalkerMixin:
     # ─── Relation Verifier (lightweight RLMv2 wrapper) ───
 
 
+    # ── Gates used by _walk_chain ───────────────────────────────────────────
+    # P5 (BRAIN_GAP_PLAN.md): these four were CALLED but never DEFINED, so the
+    # walk raised AttributeError on its first hop. Implemented here as scoring
+    # gates with no authored content.
+    def _classify_triple(self, src_label: str, tgt_label: str,
+                         relation: str) -> Dict[str, Any]:
+        """RLMv2 confidence for a candidate triple, read from the stored edge.
+
+        Lookup only (never creates nodes — this runs inside scoring). Missing
+        edge -> neutral 0.5, so an unclassified transition is neither
+        rewarded nor hidden.
+        """
+        _ANALOGICAL = {"analogical", "analogy", "analogous"}
+        out = {"confidence": 0.5, "is_analogical": relation in _ANALOGICAL}
+        try:
+            _sids = self._concept_keywords.get(str(src_label).lower(), [])
+            _tids = self._concept_keywords.get(str(tgt_label).lower(), [])
+            for _sid in _sids:
+                for _tid in _tids:
+                    _e = self.graph.get_edge(_sid, _tid)
+                    if _e is not None:
+                        out["confidence"] = float(
+                            getattr(_e, "confidence", 0.5) or 0.5)
+                        return out
+        except Exception:
+            pass
+        return out
+
+    def _thalamic_gate(self, candidates):
+        """Soft salience filter: keep candidates within a band of the best.
+
+        Never returns an empty list — a walk that has candidates must not be
+        starved by its own gate (fail-open, same as the arousal-free default).
+        """
+        try:
+            if not candidates:
+                return candidates
+            _best = max(float(c[0]) for c in candidates)
+            if _best <= 0:
+                return candidates
+            _kept = [c for c in candidates if float(c[0]) >= 0.35 * _best]
+            return _kept or candidates
+        except Exception:
+            return candidates
+
+    def _apply_activation_fatigue(self, candidates):
+        """Penalise candidates whose target was recently over-activated."""
+        try:
+            _fat = getattr(self, "_activation_fatigue", None) or {}
+            if not _fat:
+                return candidates
+            _out = []
+            for c in candidates:
+                _lbl = str(c[1]).lower()
+                _nids = self._concept_keywords.get(_lbl, [])
+                _f = sum(_fat.get(nid, 0.0) for nid in _nids)
+                _out.append((float(c[0]) * (1.0 - min(0.6, _f)),) + tuple(c[1:]))
+            return _out
+        except Exception:
+            return candidates
+
+    def _prefrontal_gate_candidates(self, candidates, gate_subject=None):
+        """dlPFC-style goal maintenance: bias (never replace) the walk.
+
+        Candidates matching a maintained topic move to the front; the rest
+        stay, so no overlap can starve the walk. The buffer was previously
+        never populated and this method did not exist, so the call site was
+        a latent AttributeError.
+        """
+        try:
+            _buf = {str(p).lower() for p in
+                    (getattr(self, "_prefrontal_buffer", None) or [])}
+            if gate_subject:
+                _buf.add(str(gate_subject).lower())
+            if not _buf:
+                return candidates
+
+            def _rank(c):
+                _lbl = str(c[1]).lower()
+                for _b in _buf:
+                    if _lbl == _b or _b in _lbl or _lbl in _b:
+                        return 0
+                return 1
+
+            return sorted(candidates, key=_rank)  # stable within groups
+        except Exception:
+            return candidates
+
+    def _modulate_vector(self, node_id: int):
+        """Context-gated copy of a node's vector (P5).
+
+        Multiplicative gating of the stored vector by the current context
+        vector, renormalised. Returns None when the node has no vector.
+        """
+        try:
+            node = self.graph.get_node(node_id)
+            if node is None or node.vector is None:
+                return None
+            _ctx = getattr(self, "_current_context_vector", None)
+            if _ctx is None or len(_ctx) != len(node.vector):
+                return node.vector
+            _v = node.vector * (1.0 + _ctx)
+            _n = float(np.linalg.norm(_v))
+            return (_v / _n) if _n > 0 else node.vector
+        except Exception:
+            return None
+
+    def _compute_hop_prediction_error(self, cur_vec, subj_vec, pfc_centroid,
+                                      tgt_vec) -> float:
+        """Surprise of a hop: 1 - cosine(target, context prediction).
+
+        The prediction is the mean of the current node, the subject and the
+        maintained prefrontal goal — the three sources the walk has at that
+        moment. Returns 0.0 (no surprise) when vectors are unusable, so a
+        missing signal can never drive a spurious dopamine burst.
+        """
+        try:
+            _parts = [v for v in (cur_vec, subj_vec) if v is not None]
+            _pfc = pfc_centroid if pfc_centroid is not None else None
+            if _pfc is not None and float(np.linalg.norm(_pfc)) > 0:
+                _parts.append(_pfc)
+            if not _parts or tgt_vec is None:
+                return 0.0
+            _pred = np.mean(_parts, axis=0)
+            _pn = float(np.linalg.norm(_pred))
+            _tn = float(np.linalg.norm(tgt_vec))
+            if _pn <= 0 or _tn <= 0:
+                return 0.0
+            _cos = float(np.dot(_pred / _pn, tgt_vec / _tn))
+            return float(max(0.0, 1.0 - _cos))
+        except Exception:
+            return 0.0
+
+    def _td_learn(self, src_label: str, tgt_label: str, edge,
+                  hop_pe: float) -> None:
+        """TD(0)-style update on the traversed edge, using the hop surprise.
+
+        A surprising hop moves the weight toward its observed similarity
+        (the existing gradient rule); a predictable one leaves it alone.
+        """
+        try:
+            if edge is None:
+                return
+            _src_ids = self._concept_keywords.get(str(src_label).lower(), [])
+            _tgt_ids = self._concept_keywords.get(str(tgt_label).lower(), [])
+            if not _src_ids or not _tgt_ids:
+                return
+            _sn = self.graph.get_node(_src_ids[0])
+            _tn = self.graph.get_node(_tgt_ids[0])
+            if _sn is None or _tn is None or _sn.vector is None or _tn.vector is None:
+                return
+            self._update_edge_from_error(edge, _sn.vector, _tn.vector,
+                                         learning_rate=0.15 * float(hop_pe))
+        except Exception:
+            pass
+
+    def _update_dopamine_tone(self) -> None:
+        """Exponential average of recent prediction error → dopamine tone.
+
+        Phasic surprise drives the tone up, a run of predictable hops lets it
+        decay back toward baseline. Clamped to [0, 1].
+        """
+        try:
+            _pe = float(getattr(self, "_mean_sentence_pe", 0.0) or 0.0)
+            _tone = float(getattr(self, "_dopamine_tone", 0.5) or 0.5)
+            _tone = 0.95 * _tone + 0.05 * min(1.0, _pe)
+            self._dopamine_tone = float(np.clip(_tone, 0.0, 1.0))
+        except Exception:
+            pass
+
+    def _update_concept_confidence(self, label: str, hop_pe: float) -> None:
+        """Confidence trace on the concept just traversed.
+
+        Low surprise corroborates the concept (confidence up), high surprise
+        weakens it (confidence down). Stored on the node when the graph
+        model exposes it; otherwise a no-op.
+        """
+        try:
+            _ids = self._concept_keywords.get(str(label).lower(), [])
+            if not _ids:
+                return
+            _node = self.graph.get_node(_ids[0])
+            if _node is None or not hasattr(_node, "confidence"):
+                return
+            _delta = 0.02 * (0.5 - float(hop_pe))
+            _node.confidence = float(np.clip(
+                float(_node.confidence) + _delta, 0.0, 1.0))
+        except Exception:
+            pass
+
     def _walk_chain(self, label: str, seen: Set[str], max_hops: int,
                     temperature: float = 0.25,
                     contradiction_penalty: float = 0.6,
@@ -2269,6 +2459,17 @@ class ChainWalkerMixin:
         first hop, falling through to all edge types if none exist.
 
         Records detailed hop info in self._chain_traces when self._trace_enabled."""
+        # P5: the prefrontal buffer is within-turn scratch that the decomposer
+        # clears before it walks, so a write at grounding time never survives to
+        # here. Seed it at the point of use from the walk's own subject -- the
+        # goal the walk is maintaining -- so the PFC gate and the basal-ganglia
+        # prefrontal boost are fed instead of permanently reading an empty list.
+        try:
+            _pbuf = getattr(self, "_prefrontal_buffer", None)
+            if isinstance(_pbuf, list) and label and not _pbuf:
+                self._prefrontal_buffer = [str(label).strip().lower()]
+        except Exception:
+            pass
         if getattr(self, 'reasoning_mode', 'stochastic') == 'deterministic':
             self._consistency_trace = [label]
 

@@ -573,3 +573,80 @@ Measured (`scripts/probe_code_explain.py` + full-turn check):
   **0 regression diffs**.
 - **(d) PASS** — consumer + pinned recall + brain-fix suites:
   **42 passed, 1 skipped** (ConceptNet ontology absent, unrelated).
+
+### P5 preregistration — wiring debts, with the debt re-scoped (2026-12-08)
+
+Measured before changing anything (`scratch/probe_chain_walk_p5.py`):
+
+- `_walk_chain` has **zero callers in the chat pipeline** (only
+  `scripts/triple_eval.py`), and calling it raises
+  `AttributeError: 'CognitiveChatEngine' object has no attribute
+  '_classify_triple'`.
+- Three more attributes the same method calls do not exist anywhere in
+  the repository: `_thalamic_gate`, `_apply_activation_fatigue`,
+  `_prefrontal_gate_candidates`.
+- `_prefrontal_buffer` is read in four places and **appended to
+  nowhere** — it is permanently empty, which is why the missing gate
+  method never crashed.
+
+So "populate the prefrontal buffer or remove its gate" cannot be done
+as written: populating it would have raised on the first non-empty
+buffer. Scope now:
+
+1. Implement the four missing methods for real (scoring gates, no
+   authorship): `_classify_triple` (RLMv2 confidence from the stored
+   edge), `_thalamic_gate` (soft salience filter, never empties the
+   candidate set), `_apply_activation_fatigue` (fatigue penalty),
+   `_prefrontal_gate_candidates` (soft goal-bias re-rank, never drops).
+2. Populate `_prefrontal_buffer` from the resoved topic, bounded to 4.
+3. Cerebellar `successful=True` → the emission verdict (sentence
+   non-empty AND not word-salad).
+4. VSA `realize_sentence` result → used as a surface fallback when the
+   surface realizer produced nothing (it was computed and discarded).
+
+**Bars (pre-run):** (a) `_walk_chain("ocean", …)` returns without
+raising and yields a path when the graph has one; (b) buffer non-empty
+after a turn and bounded at 4; (c) VSA fallback fires only when the
+primary sentence is empty; (d) grounding battery on vs off: 0
+regression diffs; (e) consumer + pinned recall + brain-fix suites pass.
+
+**P5 result (2026-12-08) — (a)(b)(c)(d)(e) PASS, one residual named.**
+
+The debt was far larger than the plan entry. An AST scan of every
+`self.*` call inside `_walk_chain` against every `def` in the package
+found **nine attributes that do not exist**: `_classify_triple`,
+`_thalamic_gate`, `_apply_activation_fatigue`,
+`_prefrontal_gate_candidates`, `_compute_hop_prediction_error`,
+`_modulate_vector`, `_td_learn`, `_update_concept_confidence`,
+`_update_dopamine_tone`. The walk therefore raised on its first hop —
+and it has zero callers in the chat pipeline, which is why nobody
+noticed.
+
+All nine implemented as scoring/plasticity functions with no authored
+content (RLMv2 confidence read from the stored edge, soft salience
+band, fatigue penalty, soft goal-bias re-rank, surprise as 1−cosine
+against the context prediction, TD(0) edge update via the existing
+gradient rule, dopamine EMA, concept-confidence trace).
+
+- **(a) PASS** — `_walk_chain("ocean", …)` now returns a real path:
+  `ocean → cause → evaporation → consequently → clouds → accordingly
+  → rain`. First time this code has executed.
+- **(b) PASS** — the buffer is within-turn scratch that the decomposer
+  clears, so grounding-time writes never reach the walk; it is now
+  seeded at the point of use from the walk's own subject (measured:
+  `['ocean']` after a walk), grounding writes still land (`rain`), and
+  it stays bounded at 4.
+- **(c) PASS** — VSA realization is used only as a surface fallback
+  (fires only when the primary sentence is empty); previously it was
+  computed and discarded.
+- **(d) PASS** — cerebellar n-gram and VerbLexicon reinforcement now
+  take the emission verdict (non-empty AND not word-salad) instead of
+  hardcoded `successful=True`.
+- **(e) PASS** — grounding battery 0 diffs; 42 passed, 1 skipped
+  (ConceptNet ontology absent).
+
+**Residual, stated:** `_update_cerebellar_ngram` (chain-hop path) still
+passes `successful=True` because no emission verdict exists at that
+call site yet; it needs its own probe. And `_walk_chain` remains
+unwired into the chat pipeline — making it reachable is a separate
+preregistered step, not a side effect of this repair.
