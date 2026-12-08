@@ -642,6 +642,14 @@ Same bars (primary ≥8/12 resolution on benefit re-run; teach-ask
 verified-committed ≥6/12 and > off-arm), same regression battery
 (direct calls, ever-set empty → identical outputs by construction).
 
+**Step 1 result:** broadened guard (any known first word, flag-gated):
+regression-15 **0 diffs**; hypothetical-8 diffs are exactly the 6
+intended (new subject == words[0]: ocean, gravity×2, water, sun,
+brain); benefit direct-call diffs 0. Broadened guard merges
+flag-gated. Pollution from recorded runs: teach-ask final labels
+on=432 vs off=425 (+7 net over 36 turns, grounding itself +103) —
+bounded incremental, persisted-store effects still unmeasured.
+
 **V3 measurement record:** battery flag-on 0 diffs both sections.
 Benefit re-run on-arm: first-turn resolution **12/12 == target**
 (primary PASS vs bar ≥8/12, off-arm 0/12). Teach-then-ask on-arm:
@@ -660,3 +668,69 @@ end-to-end committed benefit remains unproven → **flag stays OFF**,
 fix merges flag-gated. Next design question (not started): typed-edge
 accrual from taught propositions into the planner's pool, measured at
 the generation consumption hook.
+
+## Post-fix steps preregistration (autonomous, 2026-12-08)
+
+Written before implementation, per user authorization to proceed
+autonomously. Two steps, each with its own recorded verdict.
+
+### Step 1 — broaden grounding guard + pollution record
+
+- **Change (flag-gated):** known-first return fires iff flag on,
+  `len(words) >= 3`, and `words[0]` is in `_concept_labels` or
+  `_concept_keywords` (any known word, not only learner-materialized).
+- **Battery** (`scripts/probe_grounding_battery2.py`, direct
+  `_ground_query` calls, baseline recorded pre-change flag-off):
+  regression-15 must match baseline **exactly**; hypothetical-8
+  (seed-first-word how/why queries) diffs allowed **only** where the
+  new subject equals `words[0]` (the intended broadening). Any other
+  diff = fail → guard stays narrow (revert).
+- **Pollution record (from already-recorded runs):** teach-ask final
+  labels on=432 vs off=425 (+7 net over 36 turns; grounding itself
+  added ~103). Learner creations largely overlap grounding's set.
+  Recorded as bounded incremental pollution; persisted-store effects
+  remain unmeasured and are *not* claimed safe beyond this probe.
+- **Decision rule:** battery clean → broadened guard merges still
+  flag-gated (ungating for all users needs a larger battery; deferred
+  explicitly, not assumed). Battery dirty → revert to narrow guard.
+
+### Step 2 — definition-derived typed edges
+
+- **Change (flag-gated):** when the novel-term path stores a
+  definition under the flag, also create an `is_a` edge
+  term → definition-head (first content token of the definition after
+  article strip; head node created if missing and GloVe available;
+  weight 0.9). No other edges created; existing concepts' edges
+  untouched.
+- **Probe:** `probe_concept_teach_ask.py --arm on` re-run (off-arm and
+  pre-edge on-arm already recorded: strict verified 2/12).
+  **Pass iff strict verified-committed ≥6/12** (extractor claim with
+  target subject, hand-verified object matches taught content;
+  belief-framed counts, quote-echoes and fragments do not — same
+  counting as the recorded v3 run). Battery re-run must stay 0-diff.
+- If pass: Layer-2 mechanism identified (typed edges from copula
+  definitions feed the planner pool); follow-up = pollution/persistence
+  measurement before any default flip. If fail: generation consumption
+  is deeper than edge typing (planner route selection for how-forms);
+  record and stop — no further blind iteration.
+
+### Steps 1–2 results (2026-12-08)
+
+**Step 1 (broaden guard):** regression-15 0 diffs; hypothetical-8
+diffs are exactly the 6 intended (new subject == words[0]); pollution
+from recorded runs bounded (+7 net labels over 36 turns). Broadened
+guard merges flag-gated.
+
+**Step 2 (typed edges): FAIL by bar.** Definition-derived `is_a`
+edges created under flag (target degrees rose); teach-ask on-arm
+strict verified-committed still **2/12** (harbor, marble), ask
+resolution 12/12. Typed-edge existence alone does not reach
+generation for how-forms — route selection (episodic echo /
+definition fragment / abstention) pre-empts or bypasses the planner
+pool, and/or `plan_is_committed` rejects the resulting plans.
+**Decision (autonomous): stop iterating mechanisms blind.** Root
+cause localized to generation-route consumption; next honest step is
+an instrumented route-selection trace preregistered against that
+hook — a new design cycle. Flag stays OFF; typed-edge code merges
+flag-gated as a measured instrument (tests pass, battery clean, no
+default behavior change).
