@@ -910,7 +910,7 @@ class MemoryMixin:
         should yield to generation. Caller gates first-person framing;
         this checks how/why shape + candidate content. Fail-open."""
         try:
-            if os.environ.get("RAVANA_CONCEPT_LEARNER") != "1":
+            if os.environ.get("RAVANA_CONCEPT_LEARNER", "1") == "0":
                 return False
             if not re.match(r"\s*(how|why)\b", qn or ""):
                 return False

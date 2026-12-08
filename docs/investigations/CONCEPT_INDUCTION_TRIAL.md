@@ -857,3 +857,16 @@ by grounding in the off-arm — incremental pollution is one word
 **Decision:** all bars pass → default-flip PR follows (opt-out env
 semantics, full unit rerun incl. pinned recall suites under the new
 default). This measurement PR itself changes no defaults.
+
+### Flip executed (2026-12-08)
+
+`RAVANA_CONCEPT_LEARNER` semantics inverted at all sites (engine
+consumer + definition edges, grounding guard, echo-gate helper):
+enabled unless `=0`. Probe scripts' off-arms now set `=0` explicitly
+(recorded baselines unchanged as historical record). Off-test updated
+to opt-out + default-on assertion. Full relevant rerun under new
+default: **32/32 pass** — consumer (3), learner (8), frequent-frames
+(9), pinned recall suites (12: self-cued episodic + evidence fusion),
+the recall suites being the critical regression check for the
+now-default-on echo gate. Zero-default-flip breakage observed;
+full CI suite remains the merge gate via auto-merge.

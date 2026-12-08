@@ -76,7 +76,7 @@ def main():
     if args.arm == "on":
         os.environ["RAVANA_CONCEPT_LEARNER"] = "1"
     else:
-        os.environ.pop("RAVANA_CONCEPT_LEARNER", None)
+        os.environ["RAVANA_CONCEPT_LEARNER"] = "0"
     from ravana.chat.engine import CognitiveChatEngine
 
     tag = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
