@@ -406,3 +406,47 @@ Fixes shipped this cycle: determiner-safe subject fallback, OOV
 hash-vector materialization, drain node-ensure + verify-before-mark,
 graph-neighbour substance/reference exemptions, planner episodic
 exclusion. Suites: consumer+pinned recall 18/18 pass.
+
+### P2-c preregistration — leading multi-word label match in grounding (2026-12-08)
+
+Diagnosed, not guessed: on the isolation probe's ask
+("what does the zorblat portower connect to?") `_ground_query`
+returns `('zorblat portower connect', 0.45,
+'multi_word_unconnected')` — the relation verb is left inside the
+extracted phrase, so the exact-label test misses even though
+`'zorblat portower'` **is** in `_concept_labels` and is a real graph
+node. Compositional grounding then degrades to `'zorblat'`, whose only
+edges are episodic binders from filler turns — which is why the
+planner named `portower`/`students`. Candidate ranking was never the
+defect.
+
+**Fix:** after the exact-label test, resolve the longest leading
+multi-word label (>= 2 tokens, word-boundary, longest-first) present
+in `_concept_labels` or as a graph node label.
+
+**Bars (pre-run):** (a) ask reply is generated, non-echo, and names
+the consolidation target (`kelvin`/`depot`); (b) grounding battery
+diff-free; (c) consumer + pinned recall suites pass; (d) teach-ask
+strict stays >= 11/12.
+
+**P2-c result (2026-12-08) — (a) PASS, (b)(c) PASS, (d) attributed.**
+
+The first implementation (leading-span only) did **not** fire: the
+PFC grounding path returns the ENTIRE question as the phrase
+(`qtype='how'`, `groups=['what does the zorblat portower connect to']`),
+so no leading match can ever hit. Widened to any contiguous span,
+longest-first, leftmost on ties (ordinary entity linking). Then:
+
+- **(a) PASS** — ask reply: *"I suspect that zorblat portower relates
+  to a kelvin depot."* Generated, non-echo, names the target.
+  (`grounded_subjects` = `zorblat portower` ×3, was `zorblat`.)
+- **(b) PASS** — grounding battery on vs off: **0 regression diffs**.
+- **(c) PASS** — consumer + pinned recall **18/18**.
+- **(d) 10/12, attributed — NOT a regression.** The recorded 11/12 was
+  run-to-run planner-draw variance: the same probe with this change
+  stashed also returns `ask_committed_raw: 10`. Recorded so the 11/12
+  figure is not read as a stable baseline.
+
+End-to-end: buffer-only injection → sleep drain → typed causal edge →
+correct subject resolution → generated answer naming the consolidated
+neighbour. The P2 chain is now closed on every link, each measured.

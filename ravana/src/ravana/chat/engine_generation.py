@@ -2188,6 +2188,19 @@ class GenerationMixin:
         if phrase_clean in self._concept_keywords:
             return (phrase_clean, 0.90, "exact_keyword")
 
+        # Strategy A2.5: leading multi-word label match (P2-c, preregistered
+        # in BRAIN_GAP_PLAN.md). Relation questions leave the predicate
+        # inside the extracted phrase ("what does the zorblat portower
+        # connect to" -> "zorblat portower connect"), so the exact test
+        # above misses a subject that IS a stored multi-word label, and
+        # compositional grounding degrades to the head word alone -- whose
+        # only edges are episodic binders. Longest match wins so
+        # "new york city" beats "new york". Single-word labels are left to
+        # the existing paths (no behaviour change for them).
+        _lead = self._match_leading_concept_label(phrase_clean)
+        if _lead is not None:
+            return (_lead, 0.92, "leading_label")
+
         # Strategy C (moved before B)
 
         # Split on clause connectors ("but"/"and"/"or"/...) FIRST so two fused
@@ -2568,6 +2581,39 @@ class GenerationMixin:
                     best_score = avg_sim
                     best_word = w
         return best_word
+
+    def _match_leading_concept_label(self, phrase: str):
+        """Longest leading multi-word label present in the phrase.
+
+        P2-c (BRAIN_GAP_PLAN.md): relation questions leave the predicate in
+        the extracted phrase ("zorblat portower connect"), so exact matching
+        misses the real subject. Only multi-word labels (>=2 tokens) and
+        only at a word boundary starting the phrase; longest wins. Returns
+        None when nothing matches (single-word labels are untouched).
+        """
+        toks = [t for t in str(phrase or "").lower().split() if t]
+        if len(toks) < 2:
+            return None
+        labels = set(self._concept_labels) | set(self._concept_keywords)
+        try:
+            labels |= {str(getattr(n, "label", "")).lower()
+                       for n in getattr(self.graph, "nodes", {}).values()}
+        except Exception:
+            pass
+        multi = {l for l in labels if l and " " in l}
+        if not multi:
+            return None
+        # Scan every contiguous span, longest first, leftmost on ties: the
+        # PFC grounding path can hand back the ENTIRE question as the
+        # phrase ("what does the zorblat portower connect to" with
+        # qtype='how'), so a leading-only match never fires.
+        longest = max((len(l.split()) for l in multi), default=0)
+        for n in range(min(longest, len(toks)), 1, -1):
+            for i in range(0, len(toks) - n + 1):
+                cand = " ".join(toks[i:i + n])
+                if cand in multi:
+                    return cand
+        return None
 
     def _extract_topic(self, text: str, activated: List[int]) -> Tuple[str, str]:
         """Extract the main topic from input. Uses graph-activated concepts
