@@ -395,6 +395,77 @@ Static on calibration: pooled 0.5732, balanced 0.4492 (n=82).
   unassigned (incorrect); cluster gold-vote ties leave the cluster
   unmapped.
 
-### Result
+### Result — FAIL (2026-12-08)
 
-Appended after the single eval run, in the next subsection.
+Single eval run at T=0.5 (`probe_frequent_frame_clusters.py --eval 0.5`),
+after the amendment commit above. Eval n=78.
+
+| word | n | pooled | balanced | coverage |
+|---|---|---|---|---|
+| form | 22 | 0.4545 | 0.2381 | 0.5000 |
+| run | 20 | 0.3000 | 0.3232 | 0.4500 |
+| change | 20 | 0.4000 | 0.2500 | 0.5000 |
+| split | 16 | 0.4375 | 0.3182 | 0.5000 |
+| **induced pooled** | **78** | **0.3974** | **0.2870** | 0.4872 |
+| static (same eval) | 78 | 0.5769 | 0.4549 | — |
+
+**Verdict: FAIL on both criteria** (balanced 0.2870 vs 0.4549; pooled
+0.3974 vs 0.5769), and not close. Calibration's in-sample 0.4720 balanced
+(vs static's 0.4492 on the same half) did not transfer: out-of-sample the
+cluster→gold mapping collapses (2,092 clusters, 82 calibration occurrences
+— most clusters carry zero or one calibration vote, mapped coverage falls
+0.72 → 0.49, and mapped assignments are wrong more often than the static
+lexicon). Even at coarse T (160 clusters) calibration never beat static
+out-of-sample-style margins; there was no T in the grid with real signal.
+
+**Stop rule executed.** Per-occurrence POS induction from local context,
+at this corpus scale, is closed: v1 exact frames failed on repeatability,
+v2 generalized+clustered frames fail on assignment quality. No v3, no
+threshold shopping, no package promotion (the v2 code stays a `scripts/`
+probe — probe-before-package means a failed probe does not become a
+module). `_concept_pos` remains the production path; the v1 counting
+module remains as an instrument only. D22's remaining step-2 content
+(learned categories) now lives or dies with Task 5's concept learning,
+where category structure is a by-product of concept formation rather
+than a per-token tagging problem.
+
+## Task 5 scoping measurement (2026-12-08)
+
+`scripts/measure_concept_cooccurrence_scoping.py` — measurement only, no
+learner built. Same tracked corpus (591 files, 1,243,871 tokens);
+test = every 10th sequence; window ±5; plain PMI top-10 associates;
+training fractions are prefixes of the train pool.
+
+| fraction | train tokens | types | token coverage | pair coverage | PMI recall@10 |
+|---|---|---|---|---|---|
+| 0.01 | 8,353 | 1,669 | 0.6436 | 0.6567 | 0.0204 |
+| 0.05 | 56,177 | 6,592 | 0.8696 | 0.8783 | 0.0186 |
+| 0.20 | 257,986 | 13,876 | 0.9520 | 0.9558 | 0.0188 |
+| 0.50 | 631,796 | 21,024 | 0.9812 | 0.9827 | 0.0205 |
+| 1.00 | 1,119,150 | 26,963 | 0.9909 | 0.9910 | 0.0220 |
+
+Reference: clean-store seed inventory = 322 labels
+(`MEASUREMENT_HYGIENE_LEARNING_STATE.md`). The seed set itself is built
+inside engine seeding paths, not a pure data list, so it is a size
+reference only here (extracting it without booting the engine was not
+attempted).
+
+Findings, stated with their limits:
+
+- **Coverage is not the bottleneck at this scale.** Token coverage reaches
+  0.87 by 56K tokens and 0.99 at full stream; even 1% of the stream
+  (8.4K tokens) already exposes 1,669 types — 5× the 322-label seed.
+  Whatever limits concept learning here, it is not raw token volume for
+  *this* closed technical vocabulary (1.24M tokens is at the low end of
+  the human 10⁶–10⁷ range, but this corpus is narrow-domain prose+code,
+  not open child-directed speech — do not generalize the saturation).
+- **Plain PMI association quality is.** Recall@10 is flat (~0.02) across a
+  100× volume increase. Volume does not rescue a weak association measure:
+  PMI's rare-context bias (top associates dominated by infrequent words)
+  is a known failure mode, and window pairs here include fragmented code
+  sequences. This scoping used plain PMI deliberately as the naive
+  baseline; **Task 5's preregistered falsifier must specify a better
+  association measure** (e.g. PPMI/NPMI with a minimum count, possibly
+  restricted to prose content words) and beat both this curve and the
+  seed baseline on held-out pairs. A flat-0.02 predictor beating nothing
+  is the bar to clear, stated before building anything.
