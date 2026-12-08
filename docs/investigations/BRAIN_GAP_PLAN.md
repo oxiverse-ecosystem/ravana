@@ -180,3 +180,32 @@ the same isolated CE/coherence re-test. That retrain is the P0
 continuation; expected cost is the original training scale
 (~18.9M examples in the recorded run), so it is scheduled as its
 own preregistered step, not a side effect of this diagnostic.
+
+## P1 preregistration — planner route wiring (2026-12-08)
+
+Written before implementation, per plan order (user chose P1 first).
+
+**Change:** in `_generate_response`, after the abstract-concept gate
+and before the definition block, when the consumer flag is enabled
+and `_plan_narrative_enabled` holds: call the existing
+`_plan_narrative_sentence(ctx)`; accept its output only under the
+same guards its SM caller uses (len > 8, not word salad,
+`_sm_response_grounded` or grounding-gate disabled). Fail-open to
+the unchanged cascade on any None/exception. No other routes move.
+
+**Bars (fixed here):**
+- Teach-then-ask (`probe_concept_teach_ask.py`, flag on): strict
+  verified-committed **≥9/12** (recorded pre-wiring: 8/12 strict,
+  2 definition fragments among the rest) with zero fabrication
+  (verified objects match taught content).
+- Reply regression: chat battery (`chat_battery_all.py --mode chat`)
+  gravity answer remains a correct definition; no previously-
+  abstaining prompt converts to a fabricated commit (hand-checked);
+  offline prompts unchanged in family.
+- Unit: new wiring test (taught definition → how-question reply is a
+  full sentence containing the subject, not the bare fragment);
+  pinned recall suites + consumer suites pass.
+
+**Decision rule:** bars pass → planner route merges flag-gated
+(default ON via existing flip semantics). Reply regression or
+<9/12 → revert wiring commit, record, P0 retrain becomes next.
