@@ -1,6 +1,6 @@
 """Tests for the flagged Task 5 consumer wiring in the engine.
 
-Flag RAVANA_CONCEPT_LEARNER (default OFF): when on, stream types with
+Flag RAVANA_CONCEPT_LEARNER (default ON, opt out =0): when on, stream types with
 enough accumulated ConceptLearner evidence materialize as graph nodes;
 when off, `_observe_concept_stream` is a no-op and no learner is created.
 
@@ -32,7 +32,7 @@ def _boot(tag):
 
 
 def test_flag_off_is_noop(monkeypatch):
-    monkeypatch.delenv("RAVANA_CONCEPT_LEARNER", raising=False)
+    monkeypatch.setenv("RAVANA_CONCEPT_LEARNER", "0")
     eng = _boot("off")
     # harbor is absent from the 322 seed labels (verified Stage A dump).
     assert "harbor" not in eng._concept_labels
@@ -41,6 +41,9 @@ def test_flag_off_is_noop(monkeypatch):
     # Even a full turn through the wrapper must not create a learner.
     eng.process_turn("what is a harbor used for by fishing boats?")
     assert getattr(eng, "_concept_learner", None) is None
+    # Default flipped ON (pollution/persistence gate passed): unset = enabled.
+    monkeypatch.delenv("RAVANA_CONCEPT_LEARNER", raising=False)
+    assert eng._concept_learner_enabled() is True
 
 
 def test_flag_on_materializes_after_evidence(monkeypatch):

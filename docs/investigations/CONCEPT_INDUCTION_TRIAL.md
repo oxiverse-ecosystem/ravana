@@ -784,3 +784,103 @@ layer, conditional on taught content existing (as it must: the engine
 commits only what intake stored). Flag remains OFF pending the
 pollution/persistence measurement; ungating is a separate decision
 with recall-regression evidence now in hand (pinned suites pass).
+
+## Pollution/persistence measurement preregistration (2026-12-08)
+
+Written before running, per user direction. Last gate before any
+default-flip decision for `RAVANA_CONCEPT_LEARNER`. The flag flip
+itself is **not** in this PR even on pass — it is a separate small PR
+after this measurement merges.
+
+### Design (`scripts/probe_concept_persistence.py`)
+
+Two phases, separate processes, sequential solo boots, fresh suffix
+per arm, benchmark-free window verified before each batch:
+
+- **Teach phase:** 24 teach turns (TEACH_ASK definitions+facts ×12
+  targets). Record: baseline/final label counts, learner
+  materialized-ever terms (on-arm), `is_a` edge count, definitions
+  stored for targets. Then `eng.save()`; record on-disk sizes of
+  `ravana_weights{suffix}.pkl` + user-model pkl.
+- **Ask phase (new process, same suffix):** boot loads persisted
+  state. Record boot label count (persistence integrity), then the
+  12 benefit how-questions: resolved subject (wrapped
+  `_ground_query`), extractor claims (hand-verified in analysis
+  against teach content, same counting as teach-ask: strict =
+  generated belief/definition commits, quote-echoes excluded).
+  Note: learner counts are in-memory only (not persisted by design);
+  the broadened known-first guard does not depend on them, the
+  materialized-ever set does — after reload that set is empty, which
+  is precisely what this phase measures around.
+
+### Pass bars (fixed here)
+
+- **Integrity:** ask-phase boot labels == teach-phase final labels
+  (exact, both arms); on-arm `is_a` edges after reload ≥ teach count.
+- **Cross-session benefit:** ask-after-reload resolved == target
+  ≥8/12 on-arm (same bar as in-session).
+- **Pollution:** net labels delta (on − off at teach end) ≤ **25**,
+  and junk fraction ≤ **50%** — junk = learner-materialized-ever terms
+  absent from off-arm final labels with `classify_word_pos != noun`.
+- Store-size delta reported without a bar (recorded for the flip
+  decision).
+
+### Decision rule
+
+All bars pass → flip PR follows (default ON via opt-out env) with
+full unit rerun. Any fail → flag stays OFF, failure recorded by name.
+
+### Measurement result — ALL BARS PASS (2026-12-08)
+
+`scripts/probe_concept_persistence.py`, sequential solo boots,
+benchmark-free verified, suffixes `persist_off_a` / `persist_on_a`:
+
+| measure | off | on | bar |
+|---|---|---|---|
+| labels teach boot→final | 322→416 | 322→417 | — |
+| ask boot labels (integrity) | 416 == 416 ✓ | 417 == 417 ✓ | exact |
+| `is_a` edges teach→ask boot | 20 | 31 → 31 ✓ | ≥ teach |
+| net pollution delta (teach end) | — | **+1** | ≤25 ✓ |
+| junk (ever terms ∉ off labels, POS≠noun) | — | 0/1 attributable ("clear") = 0% | ≤50% ✓ |
+| ask-after-reload resolved == target | 0/12 | **12/12** | ≥8/12 ✓ |
+| store bytes (weights+usermodel) | 37,646,884 | 35,366,105 (−2.28MB) | recorded |
+
+Ask-after-reload replies on-arm reproduce the in-session pattern
+(8 strict verified belief-definitions matching taught content,
+0 fabrication; off-arm 0 strict generated). Learner counts do not
+persist (by design); the broadened known-first guard fires from
+persisted labels alone, which is exactly the cross-session benefit
+measured. Ever-terms: 95 materialized on-arm, 94 of them also created
+by grounding in the off-arm — incremental pollution is one word
+("clear", a noun-classified adjective token from a teach sentence).
+
+**Decision:** all bars pass → default-flip PR follows (opt-out env
+semantics, full unit rerun incl. pinned recall suites under the new
+default). This measurement PR itself changes no defaults.
+
+### Flip executed (2026-12-08)
+
+`RAVANA_CONCEPT_LEARNER` semantics inverted at all sites (engine
+consumer + definition edges, grounding guard, echo-gate helper):
+enabled unless `=0`. Probe scripts' off-arms now set `=0` explicitly
+(recorded baselines unchanged as historical record). Off-test updated
+to opt-out + default-on assertion. Full relevant rerun under new
+default: **32/32 pass** — consumer (3), learner (8), frequent-frames
+(9), pinned recall suites (12: self-cued episodic + evidence fusion),
+the recall suites being the critical regression check for the
+now-default-on echo gate. Zero-default-flip breakage observed;
+full CI suite remains the merge gate via auto-merge.
+
+**Correction (2026-12-08, CI failure on #619):** the Step-1
+*broadened* guard (any known first word) is **reverted** to the
+narrow materialized-ever guard. CI shard 3 caught
+`test_conditional_compound_subject_extraction`: "what happens if
+time travel possible" resolved to bare "time" instead of retaining
+"time travel" — the broadening collapses seed compounds, exactly
+the regression class the battery's 15 queries were too short to
+cover (all ≤2 content words or len<3 after filtering). The narrow
+guard retains the proven benefit (benefit/teach-ask resolution via
+learner-materialized words) with seed compounds untouched; battery
+hypothetical diffs from broadening (ocean/gravity/water/sun/brain)
+are likewise reverted to baseline phrases. Default ON semantics
+unchanged; guard scope narrowed back.

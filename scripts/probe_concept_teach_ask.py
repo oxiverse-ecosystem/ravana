@@ -89,7 +89,7 @@ def main():
     if args.arm == "on":
         os.environ["RAVANA_CONCEPT_LEARNER"] = "1"
     else:
-        os.environ.pop("RAVANA_CONCEPT_LEARNER", None)
+        os.environ["RAVANA_CONCEPT_LEARNER"] = "0"
     seed = set(json.load(open(os.path.join(
         PROJ, "scripts", "seed_concepts_dump.json"),
         encoding="utf-8"))["labels"])
