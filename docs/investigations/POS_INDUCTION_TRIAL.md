@@ -304,3 +304,69 @@ consumer. That is deliberate: the frame-counting substrate is what a
 soft-membership redesign would build on, and the falsifier artifacts
 (hand-checked set + measurement script) are the honest record of why the
 hard-label version was stopped.
+
+## Task 4a-v2 preregistration — clustered soft frames (2026-12-08)
+
+Written before the v2 probe was built or run. Development may use the
+calibration half and unlabeled corpus statistics only; the eval half is
+computed **once**, after a committed amendment recording the final spec.
+
+### Why v2 is a different mechanism, not a retune
+
+v1 failed on category repeatability: exact `(left, right)` pairs attached
+to content words occur once or twice in prose. v2 attacks exactly that:
+neighbours are generalized, and frequent frames are **clustered by shared
+fillers** (Mintz's category formation), with soft fallback assignment for
+occurrences whose exact generalized frame is infrequent. No v1 threshold
+is loosened; the pass bar below is stricter than v1's.
+
+### Fixed structure
+
+1. **Corpus/sequencing:** identical to the v1 falsifier (tracked
+   `docs/**/*.md` + `ravana/src/**/*.py` via `git ls-files`, module
+   tokenizer and sentence sequencing), so induction is comparable.
+2. **Generalized frames:** `gen(w) = w` if `w` is among the W most frequent
+   stream words, else `<other>`; `gf = (gen(left), gen(right))`.
+   W is fixed at **300** here, a priori (frequency rank only — no hand
+   list; the top of any corpus's frequency list is overwhelmingly
+   closed-class). An amendment before the eval run may change W only on
+   calibration/unlabeled evidence, with the reason recorded.
+3. **Frequent generalized frames:** total ≥ 15, distinct fillers ≥ 2
+   (carried from v1/probe).
+4. **Clustering:** deterministic leader clustering over frequent
+   generalized frames in `(-total, frame)` order. Frame vector = filler
+   counts (square-root scaled, L2-normalized); a frame joins the first
+   cluster whose centroid cosine ≥ T, else starts a new cluster.
+   T is selected on the calibration half from the grid
+   {0.1, 0.2, 0.3, 0.4, 0.5} (recorded in the amendment; eval untouched
+   during selection).
+5. **Soft assignment:** an occurrence's generalized frame, if frequent,
+   weights its cluster 1.0. Otherwise, frequent generalized frames
+   sharing its gen-left or gen-right neighbour vote for their clusters
+   with weight `sqrt(frame_total)`; weights normalize over clusters.
+   No candidate frames → unassigned.
+6. **Mapping:** cluster → majority gold on calibration occurrences
+   (soft weights accumulate votes); tied clusters unmapped. Predicted
+   gold = argmax over golds of summed weights of clusters mapped to
+   them; zero mapped weight → unassigned → incorrect.
+
+### Evaluation (same hand-checked set, same split as v1)
+
+- Identical alternating calibration/eval split per word × gold cell
+  (`scripts/frequent_frame_handchecked.json`, frozen).
+- **Primary:** balanced accuracy (mean of noun-recall and verb-recall,
+  pooled over the four words). **Pass iff induced balanced accuracy >
+  static balanced accuracy AND induced pooled accuracy > static pooled
+  accuracy.** (v1 static: pooled 0.5769, balanced ≈0.455 — pooled alone
+  flatters a noun-biased baseline on noun-heavy gold.)
+- Also reported: per-word accuracies, coverage (mapped fraction),
+  cluster count/sizes, T selected and its calibration numbers.
+- **Stop rule:** if v2 fails, per-occurrence POS from local context at
+  this corpus scale is closed — no v3, no threshold shopping. Effort
+  moves to Task 5 (learned concepts). If v2 passes, the probe is
+  promoted to the package module in a separate, tested step (probe
+  before package); 4b consumer swap remains a further flagged step.
+
+### Result
+
+Appended after the single eval run, in the next subsection.
