@@ -8251,7 +8251,12 @@ class ResponseGenMixin(ChainWalkerMixin):
             return None
 
         # Step 1a: Top-down topic-prediction gate before returning definition
-        if not _is_curated and hasattr(self, "_snippet_topic_max_coherence"):
+        # (skipped for user-taught definitions: the user asserted this
+        # definition about this subject, so topic match is by construction;
+        # clean/quality gates above still apply.)
+        if (not _is_curated
+                and sl not in (getattr(self, "_taught_definitions", None) or set())
+                and hasattr(self, "_snippet_topic_max_coherence")):
             try:
                 _coh = self._snippet_topic_max_coherence(sl, defn)
                 if _coh > 0.0 and _coh < 0.45:
@@ -9489,6 +9494,24 @@ class ResponseGenMixin(ChainWalkerMixin):
             d = self._definition_response(ctx)
             if d:
                 return d
+
+        # Task 5 P1 planner route (flag-gated, preregistered in
+        # BRAIN_GAP_PLAN.md § P1 amendment): after both definition
+        # blocks, give the narrative planner first claim on subjects
+        # with typed edges but no definition answer, under the same
+        # acceptance guards its SM caller uses. Fail-open onward.
+        if (os.environ.get("RAVANA_CONCEPT_LEARNER", "1") != "0"
+                and getattr(self, "_plan_narrative_enabled", False)
+                and ctx.subject):
+            try:
+                _plan_txt = self._plan_narrative_sentence(ctx)
+                if (_plan_txt and len(_plan_txt) > 8
+                        and not _is_word_salad(_plan_txt, subject=ctx.subject)
+                        and (getattr(self, "_disable_grounding_gate", False)
+                             or self._sm_response_grounded(ctx, _plan_txt))):
+                    return (_plan_txt, "plan_narrative")
+            except Exception:
+                pass
 
         subject = ctx.subject
         assocs = ctx.associated_concepts

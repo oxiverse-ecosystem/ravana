@@ -210,6 +210,19 @@ the unchanged cascade on any None/exception. No other routes move.
 (default ON via existing flip semantics). Reply regression or
 <9/12 → revert wiring commit, record, P0 retrain becomes next.
 
+**P1 result (2026-12-08): PASS.** Teach-then-ask on-arm with the
+amended wiring: ask resolution 12/12; strict verified-committed
+**11/12** — frost and lantern/ember definition fragments became
+full belief-framed sentences via the taught-coherence exemption
+(objects match taught definitions exactly, zero fabrication);
+waves (no definition stored in either arm) gets a planner sentence
+("It appears that waves are akin to a shore") with no extractor
+claim — excluded from strict count. Pinned recall suites + consumer
+suites pass (17/17). Planner-after-definition placement confirmed:
+definition route remains primary for defined subjects; planner
+fires only as fallback (waves). Flag-gated merge stands; default
+semantics unchanged (ON unless =0).
+
 ### P1 amendment — planner placement + taught-definition coherence exemption (2026-12-08)
 
 V1 wiring (planner before definition block) measured: planner fired

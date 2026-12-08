@@ -80,6 +80,22 @@ def test_process_turn_hook_materializes_on_first_mention(monkeypatch):
     assert subj == "harbor"
 
 
+def test_planner_route_full_sentence_for_taught_subject(monkeypatch):
+    """P1 wiring: a taught definition + typed edge lets the narrative
+    planner answer the how-question with a full sentence naming the
+    subject, instead of the bare definition fragment the definition
+    route returns when the planner is unreachable."""
+    monkeypatch.setenv("RAVANA_CONCEPT_LEARNER", "1")
+    eng = _boot("planner")
+    with __import__("contextlib").redirect_stdout(__import__("io").StringIO()):
+        eng.process_turn("frost is a thin layer of ice crystals.")
+        eng.process_turn("frost forms on cold surfaces during clear nights.")
+        reply = eng.process_turn("how does frost form on the window pane?")
+    low = (reply or "").lower()
+    assert "frost" in low and "layer" in low
+    assert low.strip() != "a thin layer of ice crystals"
+
+
 def test_verb_tier_requires_higher_evidence(monkeypatch):
     """Pollution mitigation: non-noun types need evidence >= 20 to
     materialize; a single varied mention (evidence ~6) is not enough,
