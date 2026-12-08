@@ -321,7 +321,8 @@ surfaces"). Two corrections, same bars:
    (c) allow deterministic OOV vectors for learner materialization
    (align with `_ensure_relation` hash fallback) so invented compounds
    can materialize — traded against GloVe-gate offenders, measured by
-   the same probe (bar: post-sleep typed zorblat→kelvin edge on the realer node + generated answer; regression: grounding battery + recall suites).
+   the same probe (bar: post-sleep typed zorblat→kelvin edge on the real
+   node + generated answer; regression: grounding battery + recall suites).
 
    ### P2-fix implementation record (2026-12-08)
 
@@ -357,3 +358,16 @@ surfaces"). Two corrections, same bars:
    support. Bars unchanged: post-sleep generated (non-echo) answer
    naming the neighbour; grounding battery + pinned recall suites
    must stay clean.
+
+**P2-fix result (2026-12-08):** implemented subject-fallback
+determiner skip + OOV hash-vector materialization + graph-neighbour
+substance/reference exemptions in `_sm_response_grounded`.
+Re-probe: ASK1/ASK2 now return generated planner sentences naming
+depot/kelvin (were abstentions); ASK3 abstains again (planner
+realization variance across runs — recorded, not hidden).
+Teach-ask strict preserved at 11/12; pinned recall + consumer
+suites pass (17/17). Drain-specific typed transfer remains
+unproven — live teach-turn intake writes the causal edges, sleep
+drain's own contribution is still not isolated by this probe; the
+next honest isolation is a buffer-only teach path (new
+preregistration), not more gate loosening.

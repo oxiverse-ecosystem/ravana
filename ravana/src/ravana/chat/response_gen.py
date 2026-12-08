@@ -5358,10 +5358,30 @@ class ResponseGenMixin(ChainWalkerMixin):
                              if w not in _GLUE and w not in _VAGUE
                              and w not in _subj_set and w not in STOP_WORDS
                              and w not in _CHATTER]
+            # Graph-neighbour tokens of the subject (Task 5 P2 fix):
+            # words reached by stored edges are verified content for
+            # both the vague-clause substance check below and the
+            # reference check — vector-spread associations are random
+            # for OOV/hash-vector subjects, graph edges are not.
+            _nbr_tokens = set()
+            try:
+                _kw = getattr(self, "_concept_keywords", {}) or {}
+                _g = getattr(self, "graph", None)
+                if _g is not None:
+                    for _nid in _kw.get(subject, []):
+                        for (_s, _t) in (_g.edges.keys() if hasattr(_g, "edges") else []):
+                            if _s == _nid or _t == _nid:
+                                _on = _g.nodes.get(_t if _s == _nid else _s)
+                                if _on is not None:
+                                    _nbr_tokens.update(
+                                        str(getattr(_on, "label", "")).lower().split())
+            except Exception:
+                _nbr_tokens = set()
             if len(_real_content) == 0:
                 return False
             if len(_real_content) == 1 and _vague_count >= 2:
-                return False
+                if not any(w in _nbr_tokens for w in _real_content):
+                    return False
 
             # (2) REFERENCE — this sentence must touch a verified neighbour or
             # the stored definition's content, OR introduce >=3 novel content
@@ -5377,6 +5397,12 @@ class ResponseGenMixin(ChainWalkerMixin):
                     reference_ok = True
                     break
             if not reference_ok and defn_words and (defn_words & sw):
+                reference_ok = True
+            if not reference_ok and (_nbr_tokens & sw):
+                # Graph neighbour reached by a stored edge counts as a
+                # verified neighbour (same evidence as the substance
+                # exemption above; vector-spread associations are
+                # meaningless for OOV/hash-vector subjects).
                 reference_ok = True
             if not reference_ok:
                 # Fluent text that names neither a verified neighbour nor the
