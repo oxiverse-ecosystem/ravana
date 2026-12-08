@@ -202,3 +202,113 @@ reading induced concepts) remains a further, separately flagged step,
 and Task 6 (claim coverage) remains gated on concepts actually existing
 as graph nodes in the engine — which this probe does not by itself
 establish.
+
+## Consumer step preregistration — flagged engine wiring (2026-12-08)
+
+Written before implementation. Promotion PR (#612) carries the module;
+this step stacks on it.
+
+### Design (fixed here)
+
+- **Flag:** env `RAVANA_CONCEPT_LEARNER=1` enables; anything else (incl.
+  unset) disables. Default OFF — no behaviour change unless opted in.
+- **Hook:** beside the existing unconditional novel-term hook in
+  `_process_turn_impl` (`learn_novel_term_from_turn` call site), a
+  fail-open `try/except` call to `_observe_concept_stream(user_input)`,
+  mirroring that hook's pattern exactly.
+- **Observe:** tokenize the turn with the measured-protocol tokenizer
+  (`ravana.language.frequent_frames.tokenize`) and feed the turn's
+  tokens to a lazily created per-engine `ConceptLearner`.
+- **Materialize:** for token types in the current input that are not
+  already in `_concept_labels`, are ≥3 chars, pass the engine's existing
+  `_is_clean_concept_key` gate, and have learner evidence (total pair
+  count as target) ≥ **20**, create a graph node exactly as the
+  novel-term path does: `_glove_vector(term)` (skip if None — no
+  fabricated vectors), `graph.add_node`, `stability=0.9`,
+  `_concept_labels.add`, `_concept_keywords` index. At most **5** new
+  nodes per turn. Existing concepts are never modified or overwritten.
+- **Persistence:** none added. Learner counts are in-memory per engine
+  instance; materialized nodes persist only through the engine's
+  existing save/load of its graph (unchanged). No `save()` behaviour is
+  altered anywhere.
+
+### A/B probe (frozen)
+
+`scripts/probe_concept_consumer_ab.py --arm {on,off}`: one solo engine
+boot per invocation, fresh unique suffix, `RAVANA_OFFLINE=1`, no
+`save()`. Arms run **sequentially in separate processes** (no concurrent
+engine boots; check no benchmark is running before each).
+
+- **Learning phase:** 36 fixed statement turns (6 per target, round-robin),
+  targets = frost, tongue, kidney, harbor, lantern, meadow — all verified
+  absent from the 322 seed dump. Statements embed the target mid-sentence
+  in varied contexts and deliberately avoid definitional frames
+  ("<target> is …" at turn start) so the pre-existing novel-term path
+  cannot be the cause of any node creation in either arm.
+- **Measurement:** per target: present in `_concept_labels` after the
+  learning phase (and graph node found by label). Plus total label count.
+- **Pass:** on-arm materializes ≥ **4 of 6** targets **and** strictly more
+  than off-arm. **Fail:** on ≤ off → wiring does not deliver coverage at
+  this exposure; flag stays off by default and the result is recorded
+  (D22 falsifier: coverage was not inventory-bound at this level).
+- Secondary: label counts per arm; whether off-arm created any target
+  via pre-existing paths (attribution check).
+
+### Result — FAIL by the preregistered criterion (2026-12-08)
+
+Both arms ran sequentially in separate processes, fresh suffixes, no
+`save()`, no benchmark running (verified before each boot). 36 learning
+turns each (~23s/arm).
+
+| arm | baseline labels | final labels | targets materialized |
+|---|---|---|---|
+| off | 322 | **475** | **6/6** |
+| on | 322 | **475** | **6/6** |
+
+**Verdict: FAIL.** Pass required on-arm ≥4/6 **and strictly more than
+off-arm**; on = off = 6/6, and final label counts are *identical* (475).
+The learner contributed no net new nodes under this protocol.
+
+#### Diagnosis — the preregistration's assumption was wrong, named
+
+The probe assumed avoiding definitional frames would keep the off-arm
+near zero, i.e. that the novel-term path was the only existing route to
+new labels. False: the engine's general grounding/conversation learning
+adds labels for terms used in statements (this is the same mechanism
+that contaminated the old `linggenprobe` store with frost/tongue/kidney).
+Off-arm gained 153 labels over 36 turns without the learner. Grounding
+apparently labels a target on early exposure, before the learner's
+evidence threshold (≥20 pair instances, crossed around a target's 3rd
+mention in round-robin order) can fire — so the learner never wins the
+race, and identical totals (475 = 475) suggest it added literally
+nothing net. Whether existing paths pre-empt it or the threshold is
+simply slower cannot be distinguished from final-state counts alone;
+that needs per-turn, per-path creation provenance (instrument first,
+per standing rules) in any future attempt.
+
+#### Consequences, stated plainly
+
+- **Flag stays OFF by default** (it already is; nothing changes unless
+  `RAVANA_CONCEPT_LEARNER=1`). The wiring merges as a flagged
+  instrument with passing unit tests — same precedent as the v1
+  frequent-frame module and the default-off linggen decoder — not as a
+  demonstrated coverage improvement. No claim of consumer benefit is
+  made anywhere in this PR.
+- **Retraction:** the preregistration's implicit premise — that without
+  the learner these targets would remain non-nodes after statement
+  exposure — is retracted. They do not remain non-nodes; existing paths
+  learn them from statements in both arms.
+- **Task 6 narrowing (a real finding):** the subject-resolution blocker
+  is specifically about *unexposed* subjects at query time (outside the
+  322 seed, never mentioned in statements), not about stream-exposed
+  ones. After statement exposure, subjects exist as nodes with or
+  without the learner. Task 6's measurement should therefore target
+  zero-exposure subjects, where this consumer step is also unlikely to
+  help (the learner needs evidence too) — the honest remaining lever
+  for Task 6 is exposure-independent node creation (e.g. at query time
+  from the query itself), which is a different mechanism than this one
+  and would need its own preregistration.
+- **Next attempt prerequisites (not started):** node-creation provenance
+  instrumentation (which path created each label, at which turn), then a
+  turns-to-materialize A/B. Until that exists, enablement claims for
+  this flag are not measurable and must not be made.

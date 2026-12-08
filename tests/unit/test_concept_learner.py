@@ -87,3 +87,12 @@ def test_invalid_params_rejected():
         ConceptLearner(window=0)
     with pytest.raises(ValueError):
         ConceptLearner(min_count=0)
+
+
+def test_evidence_counts_pair_instances():
+    cl = ConceptLearner(min_count=1)
+    assert cl.evidence("blorple") == 0
+    cl.observe_tokens("the blorple quaxid panel".split())
+    # blorple pairs with the/quaxid/panel within window 5: 3 instances.
+    assert cl.evidence("blorple") == 3
+    assert cl.evidence("neverobserved") == 0
