@@ -316,7 +316,18 @@ def _parse_engine_answer(responses, item, condition, subject, candidates):
                 target = c
                 break
 
-    neg = any(tok in low for tok in
+    # Read the negation cue from the SAME text the role/target search uses.
+    #
+    # Reading it from `low` (which still contains hedges) made a deflection's
+    # wording decide the verdict: "i'm not sure" registered as a rejection
+    # because it contains "not", while "that is a bit outside what i know" did
+    # not. Since the engine picks a hedge phrasing at random, a reject-condition
+    # row was scored by a coin flip — verified as
+    #     correct == ("not " in response) on 8800/8800 reject rows, twice.
+    #
+    # A pure hedge asserts nothing, so it is `no_answer`, not `reject`. An
+    # explicit denial inside the graded text still counts.
+    neg = any(tok in ev_low for tok in
               ("not ", "n't", "never ", " no ", "cannot", "can't",
                "unknown", "reject", "no answer"))
     if verdict is None:
@@ -749,6 +760,27 @@ def _rows(rows, pool=None, arm=None, condition=None, phase="query", k=None,
             and (permuted is None or bool(r["permuted"]) == permuted)]
 
 
+def _guess_floor(items, pool):
+    """Expected accuracy of uniform guessing over a pool: mean 1/|candidates|.
+
+    This is the quantity `C4` (`far - chance >= 0.20`) was written to compare
+    against. It is analytic, needs no engine, and matches the 4-way options the
+    bank actually presents.
+    """
+    ns = []
+    for it in items or ():
+        if it.get("pool") not in (None, pool):
+            continue
+        try:
+            ns.append(len(query_for(it, "near")["candidates"]))
+        except Exception:
+            continue
+    ns = [n for n in ns if n]
+    if not ns:
+        return None
+    return round(sum(1.0 / n for n in ns) / len(ns), 4)
+
+
 def summarize(items, rows):
     out = {}
     for pool in ("primary", "sealed"):
@@ -775,8 +807,20 @@ def summarize(items, rows):
                            round(max(0.0, (b["far"] or 0) - (b["foil"] or 0)), 4)])
         p["graded_max_drop"] = round(max(graded), 4)
 
-        chance = _rows(rows, pool=pool, arm="chance", condition=("near", "far"))
-        chance_rate = _rate(chance)
+        # `chance` is the expected accuracy of uniform guessing, 1/|candidates|.
+        #
+        # It used to be read from the rows of `arm == "chance"`, which is NOT a
+        # synthetic random arm: every one of those rows has backend="live",
+        # engine_graded=True and observation_source="query_response", and the
+        # probe carries teaching (teaching_turns 8 vs 16) averaged over
+        # k = 0,1,2,4,8 including the always-wrong k=0 rows. For a strong arm it
+        # therefore tracks `far` automatically and `far - chance` reads ~0 by
+        # construction (ARBITRATION: chance 0.7575 vs far 0.745).
+        #
+        # The live value is kept as `chance_probe` so nothing is lost.
+        probe = _rows(rows, pool=pool, arm="chance", condition=("near", "far"))
+        p["chance_probe"] = _rate(probe)
+        chance_rate = _guess_floor(items, pool)
         p["chance"] = chance_rate
         p["far_minus_chance"] = (round((p["far"] or 0) - chance_rate, 4)
                                  if chance_rate is not None else None)

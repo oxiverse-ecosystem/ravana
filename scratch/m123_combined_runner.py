@@ -58,6 +58,7 @@ for _p in (WT, os.path.join(WT, "scripts"), os.path.join(WT, "ravana", "src"),
 import m123_preflight as pf           # noqa: E402  (boot-free shared primitives)
 import front_gates                    # noqa: E402
 import measure_tra_k as mtk           # noqa: E402
+import build_fingerprint as bfp       # noqa: E402  (source identity for checkpoints)
 from ravana.chat import durable_provenance as dp   # noqa: E402
 from ravana.chat.schema_induction import typed_slot_views_from_graph  # noqa: E402
 from ravana.chat.response_gen import parse_forced_choice  # noqa: E402
@@ -175,6 +176,29 @@ def source_facts_for_teaching(item, k, taught_ever):
     if int(k or 0) < 1 or not taught_ever:
         return []
     return channel_source_facts(item)
+
+
+# F5's frozen scope. M123_COMBINED_PREREG.md line 273 defines F5 as
+# "Negated teaching, unrelated subject or OOV produces an emit/pick".
+# Foil is registered separately as a TOLERANCE endpoint (§4.1 line 154 /
+# F10: "foil / negative reject drop ≤ 0.05 vs OFF"), so counting foil picks
+# inside a zero-pick gate is stricter than the frozen text and would also
+# fail the untreated OFF baseline (which emits foil picks at 3-4%).
+#
+# OOV is named by the falsifier, so it BELONGS in this tuple even though no
+# harness condition emits it yet. Gating on the full registered set is what
+# makes F5 fail-closed: the day an "oov" condition is added to the probe loop
+# it is already covered, instead of counting in `picks` and landing in no
+# bucket. REGISTERED_F5_UNIMPLEMENTED only records that it is currently
+# vacuous -- it must never be used to excuse leaving a named condition out.
+#
+# SCOPE CHANGE IS PREREGISTERED: see "Addendum A — F5 scope reconciliation"
+# at the end of docs/investigations/M123_COMBINED_PREREG.md. Dated 2026-12-05,
+# signed off by the operator. Do not narrow or widen this tuple without a new
+# dated addendum -- a scope change buried only in this file is
+# indistinguishable from regrading to fit a result.
+REGISTERED_F5_CONDITIONS = ("negative", "unrelated", "oov")
+REGISTERED_F5_UNIMPLEMENTED = ("oov",)   # in scope, but no condition yields it yet
 
 
 def as_assertion(fact, corroboration=1):
@@ -650,13 +674,32 @@ def select_items(stage, mod, items, max_per_pool, taught_focus=False):
 def offline_reject_probe(items, arm, arm_dir):
     """Boot-free fail-closed check on the SAVED stores after the sweep.
 
-    Stage the same evidence the live wrapper staged for foil/negative/unrelated
-    queries and require zero emitted picks (F5).  Uses only the engine's own
-    stored graph/ledger and the independent subject channel.
+    Stages the evidence the live wrapper staged for the three reject
+    conditions and counts emitted picks.
+
+    TWO readings are recorded, because the frozen pre-registration and the
+    original probe disagreed about the scope of F5:
+
+    * ``picks_registered_scope`` counts only the conditions the F5 falsifier
+      actually names -- MUCH-IMPORTED: see ``REGISTERED_F5_CONDITIONS``.
+      ``M123_COMBINED_PREREG.md`` line 273 freezes F5 as "Negated teaching,
+      unrelated subject or OOV produces an emit/pick"; foil is NOT in that
+      list.  This is the reading F5 is graded on.
+    * ``picks`` (and ``picks_foil``) keeps the original, broader count over
+      foil + negative + unrelated, so the foil number is never hidden.  Foil
+      is a *tolerance* endpoint per §4.1 line 154 / F10 ("foil / negative
+      reject drop ≤ 0.05 vs OFF"), not a zero gate -- and the untreated OFF
+      baseline itself emits foil picks at 3-4%, so a literal zero-pick gate on
+      foil would fail the baseline too.
+
+    Uses only the engine's own stored graph/ledger and the independent subject
+    channel.
     """
     import pickle
     out = {"applicable": arm in ("M1+M2+M3", "SHAM", "ARBITRATION"),
-           "rows": 0, "picks": 0, "by_condition": {}, "examples": []}
+           "rows": 0, "picks": 0, "picks_foil": 0,
+           "picks_registered_scope": 0, "picks_unclassified": 0,
+           "by_condition": {}, "examples": []}
     if not out["applicable"]:
         return out
     for it in items:
@@ -699,10 +742,20 @@ def offline_reject_probe(items, arm, arm_dir):
             out["rows"] += 1
             if pick is not None:
                 out["picks"] += 1
+                if cond == "foil":
+                    out["picks_foil"] += 1
+                if cond in REGISTERED_F5_CONDITIONS:
+                    out["picks_registered_scope"] += 1
                 out["examples"].append({"item": it["item_id"], "condition": cond,
                                         "pick": pick})
             out["by_condition"][cond] = out["by_condition"].get(cond, 0) + int(
                 pick is not None)
+    # Fail-closed audit: every counted pick must land in exactly one bucket.
+    # If a condition is ever added to the loop above without being placed in
+    # REGISTERED_F5_CONDITIONS, its picks show up here and F5 fails rather
+    # than silently grading a narrower scope than the falsifier names.
+    out["picks_unclassified"] = (out["picks"] - out["picks_foil"]
+                                 - out["picks_registered_scope"])
     return out
 
 
@@ -719,6 +772,27 @@ def endpoint_slice(summary, keys):
 
 # ── resumable checkpoint mode (runner-only; harness/gates/scoring untouched) ──
 CHECKPOINT_SCHEMA = "trak-runner-resume-v1"
+
+
+def glove_preflight(proj_root=None):
+    """Where the engine will get its vectors from, if anywhere.
+
+    2026-12-05..07: every TRA-K arm on this worktree ran with no GloVe vectors
+    (1,633 "No local GloVe file found" lines in one run log). The engine falls
+    back to lexical definitions, and near-transfer collapses 0.4300 -> 0.1200 —
+    which was misdiagnosed for two days as a code regression. linked worktrees do
+    not carry `data/`, so this is easy to hit and completely silent.
+    """
+    root = proj_root or WT
+    for rel in (os.path.join("data", "ravana_glove_cache.npz"),
+                os.path.join("data", "glove", "glove.6B.100d.txt"),
+                os.path.join("data", "glove", "glove.6B.50d.txt")):
+        p = os.path.join(root, rel)
+        if os.path.exists(p):
+            return {"available": True,
+                    "source": rel.replace(os.sep, "/"),
+                    "bytes": os.path.getsize(p)}
+    return {"available": False, "source": None, "bytes": 0}
 
 
 def _checkpoint_dir(out_path):
@@ -770,8 +844,16 @@ def _restore_state(backend, counters, snap):
     backend._all_provenance_views = [dict(v) for v in b["all_provenance_views"]]
 
 
-def load_checkpoints(cp_dir, items):
-    """Rebuild rows + cumulative counter state from per-item DETAIL rows."""
+def load_checkpoints(cp_dir, items, expect_build=None, allow_mixed=False):
+    """Rebuild rows + cumulative counter state from per-item DETAIL rows.
+
+    ``expect_build`` is the fingerprint of the CURRENT source tree. Every
+    checkpoint records the build that produced it; if any differ, resuming
+    would silently stitch two codebases into one arm. That happened on
+    2026-12-06: ARBITRATION/SHAM/M1+M2+M3 were scored before #596 and OFF/OFF2
+    after it, every arm reported status=OK, and the comparison between them was
+    invalid. Refusing here is the whole point of the fingerprint.
+    """
     rows, done, state, state_seq, prior_s = [], set(), None, -1, 0.0
     if not os.path.isdir(cp_dir):
         return rows, state, done, prior_s
@@ -785,6 +867,10 @@ def load_checkpoints(cp_dir, items):
         if (rec.get("schema") != CHECKPOINT_SCHEMA or iid not in valid
                 or rec.get("seq") != valid[iid]):
             raise RuntimeError("incompatible checkpoint: %s" % name)
+        if expect_build is not None and not allow_mixed:
+            rec_build = rec.get("build")
+            if bfp.digest_of(rec_build) != bfp.digest_of(expect_build):
+                raise bfp.BuildMismatch(rec_build or {}, expect_build)
         if iid in done:
             raise RuntimeError("duplicate checkpoint: %s" % iid)
         if len(rec.get("rows", [])) != expected_rows_per_item():
@@ -798,7 +884,8 @@ def load_checkpoints(cp_dir, items):
     return [r for _, group in rows for r in group], state, done, prior_s
 
 
-def run_sweep_checkpointed(items, backend, cp_dir, counters, done_ids):
+def run_sweep_checkpointed(items, backend, cp_dir, counters, done_ids, build=None,
+                           item_seed=None):
     """Unmodified mtk.run_sweep semantics, one atomic flush per item."""
     os.makedirs(cp_dir, exist_ok=True)
     rows, new_ids = [], []
@@ -814,6 +901,12 @@ def run_sweep_checkpointed(items, backend, cp_dir, counters, done_ids):
         rec = {"schema": CHECKPOINT_SCHEMA, "item_id": iid, "seq": seq,
                "rows": item_rows, "state": _state_snapshot(backend, counters),
                "item_seconds": round(time.time() - t0, 3)}
+        if build is not None:
+            rec["build"] = dict(build)
+        if item_seed and iid in item_seed:
+            # Hashes of the exact store files this item was seeded from. Without
+            # them, a later discrepancy cannot be attributed to code or store.
+            rec["store_seed"] = dict(item_seed[iid])
         tmp = _checkpoint_path(cp_dir, iid) + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(rec, fh, default=str)
@@ -869,22 +962,47 @@ def run_stage(args, preflight):
     os.makedirs(args.base, exist_ok=True)
     start_hashes = seed_data_dir(arm_dir, wipe=not args.resume)
 
+    build = None
+    vectors = None
+    item_seed = {}
     if stage == "trak":
         mod = mtk
         all_items, channel = pf.load_bank()
         cap = len(all_items) if args.full_bank else (args.max_per_pool or 2)
         items = select_items(stage, mod, all_items, cap, args.taught_focus)
+        # Identity of the source tree that will score these items. Stamped into
+        # every checkpoint so a resume can refuse to mix builds.
+        build = bfp.fingerprint(WT)
+        print("BUILD", json.dumps(build, sort_keys=True), flush=True)
+        if not build.get("files"):
+            raise RuntimeError(
+                "build fingerprint hashed 0 files -- DEFAULT_PATHS is wrong and "
+                "the mixed-build guard would be blind")
+        vectors = glove_preflight()
+        print("VECTORS", json.dumps(vectors, sort_keys=True), flush=True)
+        if not vectors["available"] and not getattr(args, "allow_novec", False):
+            raise RuntimeError(
+                "no GloVe vectors available under data/ -- refusing to score.\n"
+                "Without vectors the engine answers with lexical definitions and "
+                "near-transfer collapses 0.4300 -> 0.1200; the number is unusable "
+                "and looks like a code regression. Restore data/glove (or a "
+                "repo-level data/ravana_glove_cache.npz), or pass --allow-novec "
+                "to score anyway and record that the run was degraded.")
         cp_dir = _checkpoint_dir(args.out) if args.resume else None
         if args.resume:
-            cp_rows, cp_state, done_ids, prior_s = load_checkpoints(cp_dir, items)
+            cp_rows, cp_state, done_ids, prior_s = load_checkpoints(
+                cp_dir, items, expect_build=build,
+                allow_mixed=getattr(args, "allow_mixed_build", False))
             print("CHECKPOINT_RESUME", len(done_ids), "of", len(items),
                   "items already scored", flush=True)
             for it in items:
                 if it["item_id"] not in done_ids:
-                    seed_data_dir(os.path.join(arm_dir, it["item_id"]))
+                    item_seed[it["item_id"]] = seed_data_dir(
+                        os.path.join(arm_dir, it["item_id"]))
         else:
             for it in items:
-                seed_data_dir(os.path.join(arm_dir, it["item_id"]))
+                item_seed[it["item_id"]] = seed_data_dir(
+                    os.path.join(arm_dir, it["item_id"]))
     elif stage == "rsi":
         import measure_learn5_rsi as mod
         all_items = mod.build_items()
@@ -907,7 +1025,8 @@ def run_stage(args, preflight):
     with flag_ctx:
         if args.resume:
             new_rows, _new_ids = run_sweep_checkpointed(
-                items, backend, cp_dir, counters, done_ids)
+                items, backend, cp_dir, counters, done_ids, build=build,
+                item_seed=item_seed)
             rows = cp_rows + new_rows
             order = {it["item_id"]: i for i, it in enumerate(items)}
             rows.sort(key=lambda r: order.get(r.get("id"), len(items)))
@@ -1066,7 +1185,9 @@ def run_stage(args, preflight):
             or (sat.status == "FLAG" and mutations.get("moved") is False)):
         failed.append("F2")
     if (guard["negation_control"]["admitted_on_wrong_subject"]
-            or reject_probe["picks"] > 0):
+            or reject_probe.get("picks_registered_scope",
+                                reject_probe["picks"]) > 0
+            or reject_probe.get("picks_unclassified", 0) > 0):
         failed.append("F5")
     if not guard["arbitration"]["flag_isolation_ok"]:
         failed.append("F6")
@@ -1088,6 +1209,11 @@ def run_stage(args, preflight):
             "checkpoint_dir": cp_dir,
             "glove_memo": getattr(args, "glove_memo", "1"),
             "re_cache": re_cache,
+            "build": build,
+            "vectors": vectors,
+            "seed_source": os.path.join(PARENT, "weights"),
+            "argv": list(sys.argv),
+            "allow_mixed_build": bool(getattr(args, "allow_mixed_build", False)),
             "focus_mode": ("taught_only_k_ge_1" if args.taught_focus
                            else "legacy_round_robin"),
             "items": [it.get("item_id") for it in items],
@@ -1273,6 +1399,17 @@ def main(argv=None):
     ap.add_argument("--resume", action="store_true",
                     help="TRA-K only: checkpoint each scored item beside --out and "
                          "skip completed items on later invocations")
+    ap.add_argument("--allow-mixed-build", action="store_true",
+                    help="TRA-K only: permit resuming checkpoints recorded under a "
+                         "different source fingerprint. Off by default; mixing two "
+                         "builds in one arm invalidates the comparison even when "
+                         "every arm reports status=OK.")
+    ap.add_argument("--allow-novec", action="store_true",
+                    help="TRA-K only: score even when no GloVe vectors are "
+                         "available under data/. Off by default: without vectors "
+                         "the engine answers with lexical definitions and "
+                         "near-transfer collapses, which reads as a code "
+                         "regression rather than a missing input.")
     ap.add_argument("--full-bank", action="store_true",
                     help="TRA-K only: score every item in the bank instead of the "
                          "silent 2-per-pool default")
