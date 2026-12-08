@@ -439,6 +439,13 @@ class GenerationMixin:
                     vsa_sentence = self.schema_library.realize_sentence(vsa_schema, fillers, embeddings)
                     if vsa_sentence and getattr(self, '_trace_enabled', False):
                         print(f"  [trace] VSA Schema realized: {vsa_sentence}")
+                    # P5: the VSA realization used to be computed and
+                    # DISCARDED (only a trace print). Use it as a surface
+                    # FALLBACK — only when the primary realizer produced
+                    # nothing — so it can add a surface without ever
+                    # overriding a working one.
+                    if vsa_sentence and not str(sentence or "").strip():
+                        sentence = vsa_sentence
                 except Exception as e:
                     if getattr(self, '_trace_enabled', False):
                         print(f"  [trace] VSA realization skipped: {e}")
@@ -448,15 +455,25 @@ class GenerationMixin:
                 # Learn from this chain for cerebellar n-gram
                 if len(utterances) > 0:
                     chain_labels = [frame.subject_concept or "it", frame.verb_phrase, frame.object_concept]
-                    self.cerebellar_ngram.learn_chain(chain_labels, successful=True)
+                    # P5: the cerebellar n-gram used to learn every chain as
+                    # successful=True (hardcoded), so it reinforced whatever it
+                    # produced regardless of whether it was speakable. Use the
+                    # emission verdict instead.
+                    try:
+                        _emit_ok = bool(str(sentence or "").strip()) and not _is_word_salad(
+                            str(sentence), subject=ctx.subject)
+                    except Exception:
+                        _emit_ok = bool(str(sentence or "").strip())
+                    self.cerebellar_ngram.learn_chain(chain_labels, successful=_emit_ok)
                     # C4 fix: write the phrase:{relation} key that the reader
                     # (SurfaceRealizer._select_verb_phrase) already queries.
                     self.cerebellar_ngram.learn_phrase(
                         relation=frame.relation_type,
                         verb_phrase=frame.verb_phrase,
-                        successful=True,
+                        successful=_emit_ok,
                     )
-                    VerbLexicon.reinforce(relation, frame.verb_phrase, success=1.0)
+                    VerbLexicon.reinforce(relation, frame.verb_phrase,
+                                          success=1.0 if _emit_ok else 0.0)
 
             if utterances:
                 return " ".join(utterances)
@@ -2074,6 +2091,28 @@ class GenerationMixin:
         return filtered
 
     def _ground_query(self, text: str) -> Tuple[str, float, str]:
+        """Grounding + prefrontal goal maintenance (P5).
+
+        Every resolution path funnels through here, so the resolved topic is
+        appended to `_prefrontal_buffer` in ONE place. The buffer used to be
+        read in four places and appended to nowhere, so the PFC gate could
+        never fire; keeping the write at the choke point means it cannot drift
+        out of sync with the readiness of the topic again.
+        """
+        _r = self._ground_query_impl(text)
+        try:
+            _topic = (_r[0] if isinstance(_r, tuple) and _r else "") or ""
+            _pbuf = getattr(self, "_prefrontal_buffer", None)
+            if isinstance(_pbuf, list) and _topic:
+                _t = str(_topic).strip().lower()
+                if _t and (_pbuf[-1] if _pbuf else None) != _t:
+                    _pbuf.append(_t)
+                    del _pbuf[:-4]  # bounded capacity
+        except Exception:
+            pass
+        return _r
+
+    def _ground_query_impl(self, text: str) -> Tuple[str, float, str]:
         """Multi-strategy query grounding. Returns (subject, confidence, method).
 
         Strategies (tried in order):

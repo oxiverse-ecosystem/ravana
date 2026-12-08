@@ -609,3 +609,44 @@ raising and yields a path when the graph has one; (b) buffer non-empty
 after a turn and bounded at 4; (c) VSA fallback fires only when the
 primary sentence is empty; (d) grounding battery on vs off: 0
 regression diffs; (e) consumer + pinned recall + brain-fix suites pass.
+
+**P5 result (2026-12-08) — (a)(b)(c)(d)(e) PASS, one residual named.**
+
+The debt was far larger than the plan entry. An AST scan of every
+`self.*` call inside `_walk_chain` against every `def` in the package
+found **nine attributes that do not exist**: `_classify_triple`,
+`_thalamic_gate`, `_apply_activation_fatigue`,
+`_prefrontal_gate_candidates`, `_compute_hop_prediction_error`,
+`_modulate_vector`, `_td_learn`, `_update_concept_confidence`,
+`_update_dopamine_tone`. The walk therefore raised on its first hop —
+and it has zero callers in the chat pipeline, which is why nobody
+noticed.
+
+All nine implemented as scoring/plasticity functions with no authored
+content (RLMv2 confidence read from the stored edge, soft salience
+band, fatigue penalty, soft goal-bias re-rank, surprise as 1−cosine
+against the context prediction, TD(0) edge update via the existing
+gradient rule, dopamine EMA, concept-confidence trace).
+
+- **(a) PASS** — `_walk_chain("ocean", …)` now returns a real path:
+  `ocean → cause → evaporation → consequently → clouds → accordingly
+  → rain`. First time this code has executed.
+- **(b) PASS** — the buffer is within-turn scratch that the decomposer
+  clears, so grounding-time writes never reach the walk; it is now
+  seeded at the point of use from the walk's own subject (measured:
+  `['ocean']` after a walk), grounding writes still land (`rain`), and
+  it stays bounded at 4.
+- **(c) PASS** — VSA realization is used only as a surface fallback
+  (fires only when the primary sentence is empty); previously it was
+  computed and discarded.
+- **(d) PASS** — cerebellar n-gram and VerbLexicon reinforcement now
+  take the emission verdict (non-empty AND not word-salad) instead of
+  hardcoded `successful=True`.
+- **(e) PASS** — grounding battery 0 diffs; 42 passed, 1 skipped
+  (ConceptNet ontology absent).
+
+**Residual, stated:** `_update_cerebellar_ngram` (chain-hop path) still
+passes `successful=True` because no emission verdict exists at that
+call site yet; it needs its own probe. And `_walk_chain` remains
+unwired into the chat pipeline — making it reachable is a separate
+preregistered step, not a side effect of this repair.
