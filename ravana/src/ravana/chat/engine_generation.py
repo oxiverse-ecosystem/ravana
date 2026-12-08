@@ -883,7 +883,8 @@ class GenerationMixin:
 
     def _final_emit_guard(self, text: str, ctx, strategy: str = "") -> str:
         if strategy in ("counterfactual_simulation", "emotional_empathy",
-                        "creative_generation", "seeded_relation"):
+                        "creative_generation", "seeded_relation",
+                        "plan_narrative"):
             return text
         # Research item B fix: a response surfaced verbatim from a verified web
         # source (web_direct_answer) is externally-grounded content, NOT RAVANA's

@@ -2962,6 +2962,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 return 0
 
             known[term.lower()] = definition[:200]
+            # Provenance tag: user-asserted definitions are topic-guaranteed
+            # by construction, exempting them from the coherence veto in
+            # _definition_response (web-junk definitions remain gated).
+            _taught = getattr(self, "_taught_definitions", None)
+            if _taught is None:
+                _taught = set()
+                self._taught_definitions = _taught
+            _taught.add(term.lower())
             # M7 (docs/BRAIN_NOVEL_TERM_LEARNING.md): exposure bookkeeping.
             # A term enters with ONE exposure; retention is a curvilinear
             # forgetting function (rapid early decay, flattening later), so a
