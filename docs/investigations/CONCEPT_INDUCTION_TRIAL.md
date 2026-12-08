@@ -721,7 +721,7 @@ diffs are exactly the 6 intended (new subject == words[0]); pollution
 from recorded runs bounded (+7 net labels over 36 turns). Broadened
 guard merges flag-gated.
 
-**Step 2 (typed edges): FAIL by bar.** Definition-derived `is_a`
+**Step 2 result (typed edges): FAIL by bar.** Definition-derived `is_a`
 edges created under flag (target degrees rose); teach-ask on-arm
 strict verified-committed still **2/12** (harbor, marble), ask
 resolution 12/12. Typed-edge existence alone does not reach
@@ -734,3 +734,29 @@ an instrumented route-selection trace preregistered against that
 hook — a new design cycle. Flag stays OFF; typed-edge code merges
 flag-gated as a measured instrument (tests pass, battery clean, no
 default behavior change).
+
+### Route-trace localization + echo-gate fix preregistration (2026-12-08)
+
+Instrumented route trace on teach-ask ask turns (on-arm): planner
+called **0/12**, `plan_is_committed` never reached, `_topic_grounded`
+never called; replies are episodic echoes (`engine_memory.py:2230`
+render, via `_self_cued_episodic` at `engine_memory.py:906`, called
+early in `_process_turn_impl`) or definition fragments. The echo path
+fires on content-cue majority for how/why questions because the
+definitional gate (`_is_definitional_question`, ~137) deliberately
+excludes how/why forms — pinned by
+`test_self_cued_episodic_recall.py` ("where does meera restore
+clocks" must recall the disclosure). Blanket how/why exemption would
+break that pinned behavior.
+
+**Fix (flag-gated, preregistered):** shared helper consulted at both
+recall gates (`_self_cued_episodic`, `_retrieve_episodic`): when no
+first-person marker is present, the question is how/why-led, and its
+subject candidate (first content token) has a stored definition or
+an outgoing typed (non-vacuous) edge, the recall paths return None
+(semantic generation answers instead). First-person recall requests
+and subjects without semantic content keep today's echo behavior
+exactly. Bars unchanged: teach-ask on-arm strict verified-committed
+≥6/12 and > off-arm; pinned recall suites
+(`test_self_cued_episodic_recall.py`, `test_recall_evidence_fusion.py`)
+must pass; grounding battery flag-on 0 diffs vs baseline.
