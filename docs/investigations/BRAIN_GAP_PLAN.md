@@ -548,3 +548,28 @@ confabulated explanation); (c) ordinary chat is not hijacked — "what
 does a car do?" and "what does water do when it freezes?" keep their
 existing route (grounding battery 0 diffs); (d) consumer + pinned
 recall + brain-fix suites pass.
+
+**P4 result (2026-12-08) — (a)(b)(c)(d) PASS.**
+
+- Graph extension: `returns` edges (unparsed return expression, 80-char
+  cap) and `docstring` edges recorded from the AST. Before this the
+  graph knew a function "has a Return" but never WHAT is returned.
+- `explain_function(name)` composes: takes → calls → sets → returns →
+  docstring, and returns None for an unknown symbol (fail-closed).
+- Route wired in `_maybe_code_learn_or_generate`, gated on the target
+  being in the learned code graph.
+
+Measured (`scripts/probe_code_explain.py` + full-turn check):
+
+- **(a) PASS** — after teaching `zorblat(x, y)`:
+  `"zorblat is a function that takes x and y; it calls double; it sets
+  total; and it returns total * 2. Its docstring says: Blend two
+  values into a scaled total."` — identical through `process_turn`.
+- **(b) PASS** — `"what does qwzxv do?"` → pre-pass declines, turn
+  yields honest uncertainty ("qwxzv is a bit outside what i know right
+  now"), no confabulated explanation.
+- **(c) PASS** — `"what does a car do?"` and `"what does water do when
+  it freezes?"` keep their normal route; grounding battery on vs off:
+  **0 regression diffs**.
+- **(d) PASS** — consumer + pinned recall + brain-fix suites (result
+  recorded with the commit; 18/18 on the three-suite set as before).
