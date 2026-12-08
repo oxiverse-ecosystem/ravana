@@ -60,6 +60,83 @@ preregistered FAILs — see POS_INDUCTION_TRIAL.md).
   engine dump (fresh suffix, no `save()`) in a benchmark-free window
   under the single-engine rule; not attempted in step-0.
 
+### Result — PASS (2026-12-08)
+
+Single run of `scripts/measure_concept_association_step0.py`, exactly as
+preregistered (592 tracked files all-corpus; 402 prose-only).
+
+| variant | PMI | PPMI-min5 | NPMI-min5 (primary) |
+|---|---|---|---|
+| all (md+py), full train | 0.0222 | 0.0711 | **0.0920** |
+| prose (md only), full train | 0.0232 | 0.0795 | 0.0924 |
+
+Primary endpoint (NPMI-min5, all, full): **0.0920 ≥ 0.066 → PASS**
+(4.1× the PMI anchor; the anchor reproduces scoping's 0.0220 on the
+identical split, so the comparison is clean). Pair coverage 0.9533.
+NPMI-all learning curve: 0.0290 @1% (8.4K tokens, coverage 0.34) →
+0.0526 @5% → 0.0737 @20% → 0.0843 @50% → 0.0920 @100% — unlike plain
+PMI's flat curve, better association measures *do* improve with volume,
+though with diminishing returns past ~20% of the stream.
+
+Secondary readings, no shopping done with them: PPMI-min5 also clears
+the bar on both corpora (0.0711 / 0.0795); prose-only ≈ all-corpus
+(0.0924 vs 0.0920), so fragmented code sequences were **not** the
+poison — the measure was. Hypothesis confirmed: PMI's flat curve was
+rare-context bias, not absent signal.
+
+**Decision:** association signal exists in this stream once the measure
+is fixed. Per the preregistered rule, step-1 (cross-situational concept
+learner probe) is preregistered below before any learner is built.
+
+## Step-1 preregistration — cross-situational concept learner probe (2026-12-08)
+
+Written after the step-0 result above, before any step-1 code. Step-1 is
+a probe in `scripts/`; package promotion remains a separate tested step
+after a probe pass, exactly as with Task 4a.
+
+### Stage A — seed baseline extraction (gated)
+
+The falsifier's seed baseline needs the exact clean-store label set.
+It is built inside engine seeding paths, not a pure list. Extraction =
+**one solo engine boot**: fresh unique `user_suffix`, no benchmark or
+probe running concurrently (single-engine rule), dump the sorted label
+set to a file, exit without `save()`. Verify the count against the known
+clean-store figure (322); if it differs, stop and report — a mismatched
+baseline invalidates the comparison and must not be silently used. If a
+benchmark is running at attempt time, Stage A is blocked and reported,
+not worked around.
+
+### Stage B — learner probe and falsifier
+
+- **Learner (probe):** online accumulation over the same stream
+  (tracked md+py, module sequencing): within-window (±5) pair counts
+  updated per sequence, concept candidates = word types seen in the
+  stream. A word's concept identity/profile is its NPMI associate
+  profile (min count 5, as step-0). No seed labels, no hand lists are
+  inputs to the learner. Learning curve reported at the step-0
+  fractions {0.01, 0.05, 0.20, 0.50, 1.00} by training on stream
+  prefixes (same split discipline: test = every 10th sequence, never
+  trained on).
+- **Primary falsifier (frozen):** on held-out test pair instances that
+  involve **at least one non-seed word** (pairs the 322-seed inventory
+  cannot express as concepts), induced recall@10 (NPMI-min5, open
+  vocabulary) must exceed seed-restricted recall@10 (same NPMI
+  computation, but target and associate both restricted to the seed set;
+  pairs outside it are automatic misses for the seed predictor) by a
+  factor of **≥2×** at full volume. Rationale: this is the handoff's
+  "recover categories the seed cannot express" arm, made measurable;
+  on seed-internal pairs the seed predictor is not disadvantaged and
+  the comparison would be about implementation detail, not coverage.
+- **Secondary:** overall recall@10 (induced vs seed-restricted) on all
+  test pairs; learning curves for both; vocabulary coverage of induced
+  types vs seed size at each fraction; per-fraction counts.
+- **Stop rule:** fail → the learner probe does not proceed to package
+  promotion; remaining path is seed-anchored expansion judged by
+  subject resolvability (Task 6 metric). Pass → promotion PR (module +
+  unit tests, consumer untouched), then a separate flagged consumer
+  step. No threshold changes after seeing step-1 results; any change is
+  a new preregistration.
+
 ### Result
 
-Appended after the run, in the next subsection.
+Appended after the step-1 run, in the next subsection.
