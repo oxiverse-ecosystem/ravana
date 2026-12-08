@@ -2208,21 +2208,17 @@ class GenerationMixin:
                 while len(words) > 1 and words[-1].strip(".,!?").lower() in _trail_mods:
                     words = words[:-1]
             # Task 5 grounding-order fix (flag-gated, preregistered in
-            # CONCEPT_INDUCTION_TRIAL.md): when the learner has
-            # materialized the leading content word (wrapper hook runs
-            # before grounding; materialization may have happened on an
-            # earlier teach turn), resolve to it instead of the
-            # last-3-words phrase below — which otherwise truncates the
-            # topic away ("frost form ..." -> "form window pane") and
-            # never consults the graph. Guarded to len>=3 so 2-word
-            # subjects ("ocean salty", "speed light") are preserved;
-            # seed-known first words are unaffected (not in the
-            # learner-materialized-ever set).
+            # CONCEPT_INDUCTION_TRIAL.md): when the leading content word
+            # is a known concept (label or keyword — including words the
+            # learner materialized on an earlier turn), resolve to it
+            # instead of the last-3-words phrase below — which otherwise
+            # truncates the topic away ("frost form ..." -> "form window
+            # pane") and never consults the graph. Guarded to len>=3 so
+            # 2-word subjects ("ocean salty", "speed light") are preserved.
             if (words and len(words) >= 3
                     and os.environ.get("RAVANA_CONCEPT_LEARNER") == "1"):
-                _mat = getattr(
-                    self, "_learner_materialized_ever", None) or set()
-                if words[0] in _mat:
+                if (words[0] in self._concept_labels
+                        or words[0] in self._concept_keywords):
                     _ratio = 1.0 / len(words)
                     return (words[0], min(0.85, 0.5 + _ratio * 0.4),
                             "compositional_known_first")

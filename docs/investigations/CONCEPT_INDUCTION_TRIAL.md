@@ -642,6 +642,14 @@ Same bars (primary ≥8/12 resolution on benefit re-run; teach-ask
 verified-committed ≥6/12 and > off-arm), same regression battery
 (direct calls, ever-set empty → identical outputs by construction).
 
+**Step 1 result:** broadened guard (any known first word, flag-gated):
+regression-15 **0 diffs**; hypothetical-8 diffs are exactly the 6
+intended (new subject == words[0]: ocean, gravity×2, water, sun,
+brain); benefit direct-call diffs 0. Broadened guard merges
+flag-gated. Pollution from recorded runs: teach-ask final labels
+on=432 vs off=425 (+7 net over 36 turns, grounding itself +103) —
+bounded incremental, persisted-store effects still unmeasured.
+
 **V3 measurement record:** battery flag-on 0 diffs both sections.
 Benefit re-run on-arm: first-turn resolution **12/12 == target**
 (primary PASS vs bar ≥8/12, off-arm 0/12). Teach-then-ask on-arm:
@@ -705,3 +713,24 @@ autonomously. Two steps, each with its own recorded verdict.
   measurement before any default flip. If fail: generation consumption
   is deeper than edge typing (planner route selection for how-forms);
   record and stop — no further blind iteration.
+
+### Steps 1–2 results (2026-12-08)
+
+**Step 1 (broaden guard):** regression-15 0 diffs; hypothetical-8
+diffs are exactly the 6 intended (new subject == words[0]); pollution
+from recorded runs bounded (+7 net labels over 36 turns). Broadened
+guard merges flag-gated.
+
+**Step 2 (typed edges): FAIL by bar.** Definition-derived `is_a`
+edges created under flag (target degrees rose); teach-ask on-arm
+strict verified-committed still **2/12** (harbor, marble), ask
+resolution 12/12. Typed-edge existence alone does not reach
+generation for how-forms — route selection (episodic echo /
+definition fragment / abstention) pre-empts or bypasses the planner
+pool, and/or `plan_is_committed` rejects the resulting plans.
+**Decision (autonomous): stop iterating mechanisms blind.** Root
+cause localized to generation-route consumption; next honest step is
+an instrumented route-selection trace preregistered against that
+hook — a new design cycle. Flag stays OFF; typed-edge code merges
+flag-gated as a measured instrument (tests pass, battery clean, no
+default behavior change).

@@ -2824,6 +2824,51 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 continue
         return created
 
+    def _add_definition_is_a_edge(self, term, definition, node) -> None:
+        """Create term --is_a--> definition-head edge (Task 5, flag-gated
+        by caller). Head = first known content token of the definition,
+        else first content token. Head node created if missing (GloVe
+        required). Fail-open: any error leaves the graph as it was,
+        except a head node possibly created without an edge."""
+        try:
+            toks = [t for t in re.findall(r"[a-z]+", definition.lower())
+                    if len(t) > 2 and t not in ("the", "and", "for", "with")]
+            if not toks:
+                return
+            labels = getattr(self, "_concept_labels", set()) or set()
+            keywords = getattr(self, "_concept_keywords", {}) or {}
+            head = next((t for t in toks
+                         if t in labels or t in keywords), toks[0])
+            if head == term.lower():
+                return
+            head_id = None
+            ids = keywords.get(head) or keywords.get(head.capitalize())
+            if ids:
+                head_id = ids[0]
+            else:
+                for cand in self.graph.nodes.values():
+                    if str(getattr(cand, "label", "")).lower() == head:
+                        head_id = cand.id
+                        break
+            if head_id is None:
+                vec = self._glove_vector(head)
+                if vec is None:
+                    return
+                head_node = self.graph.add_node(vector=vec, label=head)
+                head_id = head_node.id
+                self._concept_labels.add(head)
+                self._concept_keywords[head] = (
+                    self._concept_keywords.get(head, []) + [head_id])
+            if self.graph.get_edge(node.id, head_id) is None:
+                edge = self.graph.add_edge(
+                    node.id, head_id, weight=0.9, relation_type="is_a")
+                if edge is not None and hasattr(edge, "_ensure_source_metadata"):
+                    meta = edge._ensure_source_metadata()
+                    meta["edge_kind"] = "definition_copula"
+                    meta["source"] = "novel_term_definition"
+        except Exception:
+            pass
+
     def learn_novel_term_from_turn(self, user_input: str) -> int:
         """Learn a DEFINITION the user just stated for a term RAVANA doesn't know.
 
@@ -2930,6 +2975,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     self._concept_labels.add(term.lower())
                     self._concept_keywords[term] = (
                         self._concept_keywords.get(term, []) + [node.id])
+                    # Task 5 Layer-2 (flag-gated): copula definitions also
+                    # yield a typed is_a edge so the narrative planner's
+                    # typed pool is non-empty for this subject (grounding
+                    # writes semantic-only edges, which the planner
+                    # filters as vacuous). See CONCEPT_INDUCTION_TRIAL.md.
+                    if os.environ.get("RAVANA_CONCEPT_LEARNER") == "1":
+                        self._add_definition_is_a_edge(term, definition, node)
             except Exception:
                 pass
             if getattr(self, "_trace_enabled", False):
