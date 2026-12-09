@@ -1198,7 +1198,34 @@ class SurfaceRealizer:
             if hasattr(cerebellar_ngram, 'predict_phrase'):
                 ngram_result = cerebellar_ngram.predict_phrase(relation, top_k=3)
                 if ngram_result:
-                    return list(ngram_result.keys())[0]
+                    phrases = list(ngram_result.keys())
+                    # Candidate reranking (candidate_reranker.py): when the
+                    # cerebellar returns more than one phrase, score each in
+                    # its LOCAL context (subject … object) with learned
+                    # transition statistics instead of trusting the phrase's
+                    # own weight alone. Flag-off by default: probe-before-
+                    # package, and the promotion bars are untouched.
+                    try:
+                        from ravana.chat.candidate_reranker import (
+                            pick_best, rerank_enabled)
+                        _counts = getattr(cerebellar_ngram, "bigram", None)
+                        if (rerank_enabled() and len(phrases) > 1
+                                and isinstance(_counts, dict) and _counts
+                                and subject and object):
+                            _cands = [f"{subject} {p} {object}" for p in phrases]
+                            _best, _scored = pick_best(
+                                _cands, _counts,
+                                vocab_size=max(1000, len(_counts) * 10))
+                            if _best:
+                                # recover the phrase from "subject PHRASE object"
+                                _pre = len(subject) + 1
+                                _suf = -(len(object) + 1)
+                                _phrase = _best[_pre:_suf].strip()
+                                if _phrase:
+                                    return _phrase
+                    except Exception:
+                        pass
+                    return phrases[0]
 
         return VerbLexicon.select_verb(
             relation=relation,

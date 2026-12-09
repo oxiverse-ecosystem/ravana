@@ -251,3 +251,76 @@ realizer / discourse planner), and the decoder's legitimate remaining role is
 **reranking realizer candidates** — scoring whole candidate utterances
 against the conditioned state, which is a ranking problem a small model can
 win, unlike 17k-way open-vocabulary generation.
+
+---
+
+## 9. S2b preregistration — decoder as reranker (2026-12-09)
+
+**Hypothesis.** The decoder cannot generate (measured: CE 9.79 ≈ uniform), but a
+*relative* comparison inside a small candidate set is a much easier problem: it
+only needs the true continuation to score better than a few perturbations. The
+audit's §8 conclusion is that this is the decoder's legitimate remaining role.
+
+**Design.** For each held-out description, build K=4 candidates from the SAME
+words: the gold sentence plus three perturbations (swap adjacent content words;
+replace one content word with another corpus content word of similar length;
+rotate a clause). Every candidate is scored by mean token NLL under the
+decoder, conditioned on the concept's embedding (the engine's own path).
+Lower NLL wins.
+
+**Bars (pre-declared, no tuning):**
+- **B1** forced-choice top-1 accuracy ≥ **0.50** with a 95% bootstrap CI that
+  excludes chance (0.25), on ≥ 200 items.
+- **B2** it must beat the same procedure driven by a bigram LM (otherwise the
+  reranker adds nothing over the cerebellar n-gram we already have).
+- **B3** no change to the free-form promotion bars; `use_linggen` stays False.
+
+**Falsifier.** If B1 fails, the decoder cannot rank either, and the conclusion
+is that this model has no role in production at this scale — which is then
+recorded as such, not worked around.
+
+---
+
+## 10. S2b result — the decoder cannot rerank; transition statistics can (2026-12-09)
+
+**Decoder reranker (`scripts/probe_decoder_reranker.py`, n=300, K=4
+same-vocabulary candidates, chance 0.25):**
+
+| scorer | top-1 | mean gold rank |
+|---|---|---|
+| neural decoder (conditioned) | **0.263** | 1.50 |
+| transition statistics | 0.907 (see correction) | — |
+
+Decoder top-1 0.263 is **chance**. **B1 FAILS** (bar ≥ 0.50 with CI excluding
+0.25) and **B2 FAILS** (it does not beat the transition model). Per the
+preregistered falsifier: **this model has no ranking role either** — it cannot
+generate and cannot discriminate.
+
+**Measurement correction (mine).** The 0.907 figure above is **optimistic and
+is withdrawn**: that probe built its bigram counts over ALL items, test included
+(leakage). Re-measured with train-only counts through the shipped module:
+**0.600 (n=60)** — still far above chance and far above the decoder, but not
+0.907. The honest comparison is **0.600 vs 0.263**.
+
+**Shipped slice.** `ravana/src/ravana/chat/candidate_reranker.py` —
+transition-statistics scoring (`mean log P(next|prev)`, add-0.5 smoothing, length
+penalty, stable ties) plus `pick_best` / `counts_from_sentences`. Wired into
+`SurfaceRealizer._select_verb_phrase`, which previously took
+`list(predict_phrase(...))[0]` — the phrase's own weight, ignoring the
+subject/object context. Now, when the cerebellar returns >1 phrase, candidates
+are scored **in their local context**.
+
+- Flag: `RAVANA_CANDIDATE_RERANK`, **default OFF** (probe-before-package).
+- Tests: 8 (module + both wiring behaviours, flag-on reranks to the contextually
+  supported phrase, flag-off preserves the old pick).
+- Regression: grounding battery **0 diffs**; consumer + pinned recall +
+  reranker suites **26 passed**.
+- Promotion bars untouched; nothing here reads or sets `use_linggen`.
+
+**Consequence for the design.** The only mechanism in this subsystem that
+survives measurement is the transition model — which is the cerebellar n-gram,
+and which matches the one acquisition result cited here that is `[S]`
+(Saffran 1996: infants track transitional statistics). Dominey's reservoir
+readout does not survive on this corpus in any variant tested (256-d GRU,
+1000/2000 ESN one-hot, 1000/2000 ESN embeddings), for generation or for
+ranking.
