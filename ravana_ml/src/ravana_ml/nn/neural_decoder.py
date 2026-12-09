@@ -1205,6 +1205,18 @@ class NeuralDecoder(Module):
         lr_other = 0.0005
         lr_attn = 0.0002
         wd = 1e-5
+        # MEASURED DEFECT (2026-12-09): at these rates the decoder learns in the
+        # right DIRECTION at ~1e-6 probability per step — overfitting 20
+        # sentences for 8 epochs left exact full-vocab CE at 9.79 vs 9.74
+        # uniform (i.e. nothing learned), while the target-probability probe
+        # rose monotonically 0.000125 -> 0.000134 in 20 steps. That is a scale
+        # bug, not a tuning question. `_lr_scale` makes the magnitude testable
+        # (probes set it); the shipped default is calibrated by the overfit
+        # sanity test recorded in BRAIN_GAP_PLAN.md.
+        _lr_scale = float(getattr(self, "_lr_scale", 1.0) or 1.0)
+        lr_proj *= _lr_scale
+        lr_other *= _lr_scale
+        lr_attn *= _lr_scale
         prev_ce = self._avg_cross_entropy
         if self.neuromodulator is not None:
             mods = self.neuromodulator.training_mods()

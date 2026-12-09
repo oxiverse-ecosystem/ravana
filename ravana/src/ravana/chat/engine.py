@@ -13280,6 +13280,33 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self.neural_decoder = dec
             self._decoder_word_to_idx = {str(k): int(i) for k, i in w2i.items()}
             self._decoder_idx_to_word = {int(i): str(k) for k, i in w2i.items()}
+            # MEASURED DEFECT (2026-12-09): this restore built the word<->idx
+            # maps and nothing else. `_build_decoder_vocab` returns EARLY when
+            # `_trained_decoder_restored` is set, so `_decoder_word_to_embed`
+            # stayed EMPTY (len 0 with a 16,980-word vocab, measured). Every
+            # conditioning lookup (`engine._decoder_word_to_embed[word]`)
+            # therefore returned None, every decoder attempt failed, and
+            # `_generate_with_situation_model` silently fell through to the
+            # narrative/edge path -- which is what the promotion measurement
+            # was actually scoring. Populate the table from the trained
+            # decoder's OWN embedding matrix so conditioning works.
+            try:
+                import numpy as _np
+                _emb = getattr(dec, "word_embedding", None)
+                _n = int(getattr(_emb, "num_embeddings", 0) or 0)
+                if _emb is not None and _n > 0:
+                    _mat = _emb.embed_batch_raw(_np.arange(_n, dtype=_np.intp))
+                    _mat = _np.asarray(_mat, dtype=_np.float32)
+                    self._decoder_word_to_embed = {
+                        str(k): _mat[int(i)]
+                        for k, i in w2i.items()
+                        if 0 <= int(i) < _mat.shape[0]
+                    }
+                    print(f"  [Decoder] restored word->embed table "
+                          f"({len(self._decoder_word_to_embed)} entries, "
+                          f"{_mat.shape[1]}-D)")
+            except Exception as _e:
+                print(f"  [Decoder] embed table restore failed: {_e}")
             self._decoder_vocab_built = True
             self._freeze_decoder_vocab = True
             self._trained_decoder_restored = True

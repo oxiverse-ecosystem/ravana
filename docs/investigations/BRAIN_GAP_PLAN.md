@@ -734,3 +734,65 @@ effect.
 
 Each is a separate preregistered run; none of them may move the
 promotion bars.
+
+## Root-cause audit of the P0 FAIL — it was CODE, and the verdict was unmeasurable (2026-12-09)
+
+Three defects found by direct instrumentation in `scratch/`, in order of
+discovery. Each is a code bug; none is a design limit.
+
+**C1 — the trained decoder restored no embedding table.**
+`_restore_trained_decoder` (`engine.py`) set `_decoder_word_to_idx` /
+`_decoder_idx_to_word` and stopped. `_build_decoder_vocab` returns EARLY
+when `_trained_decoder_restored` is set, so `_decoder_word_to_embed`
+stayed **empty (len 0) with a 16,980-word vocab** (measured). Every
+conditioning lookup returned None, every decoder attempt failed, and
+`_generate_with_situation_model` fell through to the narrative/edge
+path — which is what the promotion measurement was actually scoring.
+**Fixed:** the table is rebuilt from the trained decoder's own
+`word_embedding` (16,980 entries, 75-D).
+
+**C2 — the measurement harness never observed the decoder.**
+`measure_linggen_ce._force_decoder_reply` called
+`eng._build_response_context(query)`, a method that **does not exist
+anywhere in the package** (grep: zero definitions). It returned None for
+every probe, so the harness silently dropped every case where the flag
+changed nothing, and the natural path never reaches the decoder either
+(instrumented: `_generate_with_situation_model` entered **0 times** on
+real turns; `nd.generate` called **0 times**). **Fixed:** the harness
+builds `CognitiveResponseContext` from the engine's own primitives, as
+`engine.py:12226` does at the turn boundary.
+
+**C3 — the learning rate is ~30× too small, and the reported CE was
+never a language metric.**
+- Exact full-vocab CE of the shipped checkpoint: **9.791** against
+  **9.74** for a uniform distribution — worse than random.
+- Overfitting 20 sentences for 8 epochs: CE **9.794 → 9.776** (flat).
+- Direction is correct: p(target) rises monotonically, but at **~1e-6 per
+  step** (0.000125 → 0.000134 in 20 steps).
+- Weight drift per step: **2e-7 relative** (0.06 in 306,530).
+- The "CE 2.806" in the training report is the **sampled-softmax** CE
+  (50 negatives), whose floor is log(51) ≈ 3.93. It can never report a
+  good model and never reported learning.
+- Sweep on the overfit sanity test (exact CE after 8 epochs):
+  `1×` 9.776 flat · `10×` 9.595 · `30×` **8.428** · `60×` 11.729
+  (diverges) · `150×` 25.772 (diverges).
+  **Fixed:** `_lr_scale` hook (default 1.0, so other paths are
+  unchanged) and `scripts/train.py --mode linggen` sets 30.0.
+
+**Consequence for the recorded verdict:** the P0 FAIL stands as a
+description of the *pipeline as it was*, but it is **not evidence about
+the decoder** — the decoder never ran, and when it does run its weights
+have learned nothing because of C3. The earlier "coherence −0.037"
+number is therefore a routing/variance effect. This supersedes the
+"identity-training hypothesis falsified" note above: that hypothesis was
+never actually tested, because the thing it was about never executed.
+
+**Remaining design question (needs the brain literature, not more
+tuning):** even at the best stable rate the decoder cannot memorize 20
+sentences in 8 epochs (CE 8.4 from 9.74). A learning rule that cannot
+overfit is not a capacity problem — it points at the architecture: a
+frozen-by-default GRU core plus a mixture gate that mixes GRU logits
+with attention logits (`attn_gate` 0.5) and a sampled-softmax update.
+That is where the next research step belongs (predictive-coding /
+staged-curriculum generative models, error-driven rather than
+sampled-softmax Hebbian), and it is a separate preregistered item.
