@@ -224,3 +224,30 @@ driven by one-hot words, not semantic embeddings. A reservoir with word-vector
 inputs is the fair version of the comparison; if that also loses to the bigram,
 S2b (decoder as a reranker over realizer candidates, grammatical encoding in the
 existing formulator) is the only remaining path.
+
+### 8b. Fair version — embedding-driven reservoir — also fails
+
+`scripts/probe_s2_reservoir_embeddings.py` (same split; input = the projector's
+own 75-D word vectors, so no one-hot handicap):
+
+| reservoir | next-word CE | class acc vs majority |
+|---|---|---|
+| N=1000, embeddings | 8.282 | 0.665 vs 0.605 (**+0.060**) |
+| N=2000, embeddings | 8.270 | 0.677 vs 0.605 (**+0.072**) |
+| bigram | **7.585** | — |
+
+Embeddings move the class readout (+0.041→+0.060, +0.064→+0.072) but **no
+configuration beats the bigram on next-word CE and none clears +0.10**.
+
+**Conclusion: the reservoir family is closed for this task.** Four independent
+reservoir implementations (256-d GRU; 1000/2000 ESN one-hot; 1000/2000 ESN
+embeddings) all lose to adjacent-word statistics on a 300-sentence corpus, and
+the best predictor available here is the bigram — which is exactly what the
+existing cerebellar n-gram already is.
+
+**Therefore S2b is the path:** the decoder must stop trying to be the
+generator. Grammatical encoding belongs to the existing formulator (surface
+realizer / discourse planner), and the decoder's legitimate remaining role is
+**reranking realizer candidates** — scoring whole candidate utterances
+against the conditioned state, which is a ranking problem a small model can
+win, unlike 17k-way open-vocabulary generation.
