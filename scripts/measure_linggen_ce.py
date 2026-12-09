@@ -206,7 +206,33 @@ def _force_decoder_reply(eng, query):
     except Exception:
         ctx = None
     if ctx is None:
-        return None
+        # MEASURED DEFECT (2026-12-09): there is NO `_build_response_context`
+        # anywhere in the engine (grep: zero defs). This branch always
+        # returned None, so the harness's forcing path was dead and the
+        # decoder was dropped from every probe where the flag changed
+        # nothing. Build the context from the engine's own primitives
+        # instead, exactly as engine.py:12226 does at the turn boundary.
+        try:
+            from ravana.chat.models import CognitiveResponseContext
+            _subj = ""
+            try:
+                _g = eng._ground_query(query)
+                _subj = (_g[0] if _g else "") or ""
+            except Exception:
+                _subj = ""
+            _svec = (_sm.get_blended_vector()
+                     if (_sm := getattr(eng, "situation_model", None)) is not None
+                     else None)
+            _snarr = (_sm.get_narrative_suggestions()
+                      if _sm is not None and hasattr(_sm, "get_narrative_suggestions")
+                      else {})
+            ctx = CognitiveResponseContext(
+                subject=_subj, relation="", object="", raw_input=query,
+                cleaned_input=query, associated_concepts=[],
+                situation_vector=_svec, situation_narrative=_snarr,
+            )
+        except Exception:
+            return None
     # Patch the ENGINE INSTANCE. `dir(eng)` also yields class objects, and the
     # first one carrying this method is the class -- calling that gives an
     # unbound function with no decoder and no situation model, so it can only
