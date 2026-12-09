@@ -2281,6 +2281,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._seed_kb_definitions()
         except Exception:
             pass
+        # Cerebellar sequence learning from TEXT THE SYSTEM HAS READ (P2b):
+        # the cerebellar store stayed empty on real engines (measured: 0 phrase
+        # patterns / 0 bigrams after 8 turns) because learn_chain/learn_phrase
+        # were only reachable from the syntactic path that almost never runs.
+        # That starved candidate_reranker.py of the counts it scores with, even
+        # though the transition model beats the decoder on every probe.
+        #
+        # Seeding from stored definitions is external text, not the system's own
+        # output, so it cannot reinforce a bad generation loop. Deterministic
+        # (sorted keys) and bounded.
+        try:
+            self._seed_cerebellar_from_text()
+        except Exception:
+            pass
         # A trained decoder on disk takes priority over the concept vocabulary.
         # `_build_decoder_vocab` otherwise rebuilds a ~217-word concept vocab
         # and a randomly-initialised module, discarding the trained weights --

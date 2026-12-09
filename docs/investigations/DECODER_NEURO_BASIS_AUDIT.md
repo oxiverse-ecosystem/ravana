@@ -360,3 +360,36 @@ shared one global `random` stream (learner retry jitter = 144 draws/turn). Now
 `ravana/randomness.py` gives surface generation a private seeded stream;
 `scripts/probe_determinism.py` reports **5/5 queries identical across 5 fresh
 boots**; grounding battery 0 diffs; 26 suites pass.
+
+---
+
+## 11. The transition model was never learning either — decay bug (2026-12-09)
+
+Before running the reranker decision study, I checked reachability (the
+lesson of this whole thread). Result:
+
+- A fresh engine had **0 phrase patterns and 0 bigrams**; `predict_phrase`
+  returned `{}` for **20/20** relation probes, so `_select_verb_phrase` always
+  fell through to `VerbLexicon` and **the reranker wire added in §10 could never
+  fire.**
+- Root cause: `CerebellarNgram._apply_decay()` ran on **every `learn_chain`
+  call** and subtracted a **flat 0.01** from every edge, while a new transition
+  gained only `lr*0.3 = 0.015`. Any freshly learned edge was deleted within two
+  calls. Measured: 258 seeded definitions changed the store **57 → 57** edges.
+- Fix: decay is **per turn** (guarded on `_turn_counter`) and **proportional**
+  (`w *= 1 - rate`), with a 1e-4 prune floor.
+- After the fix: **9,037 bigram transitions at boot** (was 57). Seeding from
+  stored definitions now runs on a store that can hold what it learns.
+- The realizer also records what it produced (`learn_phrase`/`learn_chain` at
+  the end of `realize`), since the syntactic path that previously did this
+  almost never runs.
+
+**Still unreachable, stated plainly:** `phrase_patterns` is 0 at boot, so the
+verb-phrase reranker fires only after the realizer has emitted at least two
+phrases for the same relation (measured: 1 pattern after 5 turns). The counts
+that now exist (9k transitions) are used by the basal-ganglia transition bias
+and are available for **sentence-level** scoring; the verb-phrase wire stays
+dormant until phrase data accumulates.
+
+Regression: grounding battery **0 diffs**; reranker + consumer suites
+**14 passed**.

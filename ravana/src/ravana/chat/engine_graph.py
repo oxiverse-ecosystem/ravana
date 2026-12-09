@@ -1657,6 +1657,43 @@ class GraphMixin:
                   f"CognitiveDB ({repaired} repaired)")
         return added + repaired
 
+    def _seed_cerebellar_from_text(self, max_defs: int = 1500) -> int:
+        """Feed stored definitions into the cerebellar transition counts.
+
+        Why (measured 2026-12-09): the cerebellar store was EMPTY on real
+        engines — 0 phrase patterns, 0 bigrams after 8 turns — because
+        `learn_chain` is only reachable from the syntactic generation path that
+        rarely runs. `candidate_reranker.py` scores with exactly those counts,
+        so the one mechanism that beats the decoder on probes had no data in
+        production.
+
+        External text only (definitions the system has read), never its own
+        output, so this cannot reinforce a generation loop. Deterministic:
+        sorted keys, fixed cap.
+        """
+        cn = getattr(self, "cerebellar_ngram", None)
+        if cn is None or not hasattr(cn, "learn_chain"):
+            return 0
+        learned = 0
+        try:
+            items = sorted((getattr(self, "_definitions", {}) or {}).items())
+        except Exception:
+            return 0
+        for concept, definition in items[:max_defs]:
+            text = str(definition or "")
+            if len(text) < 20:
+                continue
+            toks = [w.strip(".,!?;:").lower() for w in text.split()]
+            toks = [t for t in toks if t]
+            if len(toks) < 3:
+                continue
+            try:
+                cn.learn_chain(toks, successful=True)
+                learned += 1
+            except Exception:
+                continue
+        return learned
+
     def _seed_kb_definitions(self, top_n: int = 250, workers: int = 8) -> int:
         """Seed _definitions from a DATA-DERIVED concept list (not a hand list):
         the most frequent content words in data/corpora/teen_seeds.txt. For each
