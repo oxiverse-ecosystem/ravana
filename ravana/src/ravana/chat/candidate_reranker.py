@@ -94,3 +94,31 @@ def counts_from_sentences(sentences: Iterable[str]) -> Dict[str, Dict[str, int]]
             counts.setdefault(prev, {})
             counts[prev][nxt] = counts[prev].get(nxt, 0) + 1
     return counts
+
+
+def counts_from_bigram_store(bigram, scale: float = 10.0):
+    """Adapt a CerebellarNgram bigram store into reranker counts.
+
+    Why this exists (measured 2026-12-09, audit §11): the cerebellar store now
+    holds ~9k transitions at boot but `_select_verb_phrase` still has no phrase
+    patterns to choose among, so the verb-phrase wire is dormant. The counts
+    ARE usable one level up — for whole-sentence candidates — which is where
+    multiple alternatives actually exist in the pipeline.
+
+    The store holds decayed weights in (0, 1]; `scale` turns them into
+    pseudo-counts so the add-k smoothing in `score_candidate` does not swamp
+    them. Deterministic: iteration order is sorted.
+    """
+    counts = {}
+    if not bigram:
+        return counts
+    for a in sorted(bigram):
+        row = bigram[a] or {}
+        tgt = {}
+        for b in sorted(row):
+            w = float(row[b] or 0.0)
+            if w > 0.0:
+                tgt[str(b)] = w * scale
+        if tgt:
+            counts[str(a)] = tgt
+    return counts
