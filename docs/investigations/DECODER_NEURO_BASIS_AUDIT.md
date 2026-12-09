@@ -200,3 +200,27 @@ with the next-word result (CE 9.702 vs bigram 8.864).
 **Therefore, by the falsifier written before the measurement: the recurrent
 core is the defective component, and S2 (replace the core) is mandatory.**
 Tuning the readout further is now ruled out by our own criterion, not by taste.
+
+---
+
+## 8. S2 branch test — even a proper reservoir fails (2026-12-09)
+
+`scripts/probe_s2_reservoir_capacity.py`: sparse random echo-state reservoir,
+spectral radius 0.9, one-hot word input (k_in=8), ridge readout, same 240/60
+split, vocabulary 4,144:
+
+| reservoir | next-word CE | top-1 | class acc vs majority |
+|---|---|---|---|
+| N=1000 | 8.287 | 0.140 | 0.646 vs 0.605 (**+0.041**) |
+| N=2000 | 8.269 | 0.194 | 0.669 vs 0.605 (**+0.064**) |
+| bigram | **7.585** | — | — |
+
+Both sizes lose to the bigram on next-word CE, and both miss the +0.10 class
+bar. **S2a (build a real reservoir) does not clear the preregistered test on
+this corpus.**
+
+**Caveat that must be tested before closing the reservoir family:** the ESN was
+driven by one-hot words, not semantic embeddings. A reservoir with word-vector
+inputs is the fair version of the comparison; if that also loses to the bigram,
+S2b (decoder as a reranker over realizer candidates, grammatical encoding in the
+existing formulator) is the only remaining path.
