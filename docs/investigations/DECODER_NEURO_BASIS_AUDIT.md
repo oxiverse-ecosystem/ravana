@@ -251,3 +251,30 @@ realizer / discourse planner), and the decoder's legitimate remaining role is
 **reranking realizer candidates** — scoring whole candidate utterances
 against the conditioned state, which is a ranking problem a small model can
 win, unlike 17k-way open-vocabulary generation.
+
+---
+
+## 9. S2b preregistration — decoder as reranker (2026-12-09)
+
+**Hypothesis.** The decoder cannot generate (measured: CE 9.79 ≈ uniform), but a
+*relative* comparison inside a small candidate set is a much easier problem: it
+only needs the true continuation to score better than a few perturbations. The
+audit's §8 conclusion is that this is the decoder's legitimate remaining role.
+
+**Design.** For each held-out description, build K=4 candidates from the SAME
+words: the gold sentence plus three perturbations (swap adjacent content words;
+replace one content word with another corpus content word of similar length;
+rotate a clause). Every candidate is scored by mean token NLL under the
+decoder, conditioned on the concept's embedding (the engine's own path).
+Lower NLL wins.
+
+**Bars (pre-declared, no tuning):**
+- **B1** forced-choice top-1 accuracy ≥ **0.50** with a 95% bootstrap CI that
+  excludes chance (0.25), on ≥ 200 items.
+- **B2** it must beat the same procedure driven by a bigram LM (otherwise the
+  reranker adds nothing over the cerebellar n-gram we already have).
+- **B3** no change to the free-form promotion bars; `use_linggen` stays False.
+
+**Falsifier.** If B1 fails, the decoder cannot rank either, and the conclusion
+is that this model has no role in production at this scale — which is then
+recorded as such, not worked around.
