@@ -796,3 +796,36 @@ with attention logits (`attn_gate` 0.5) and a sampled-softmax update.
 That is where the next research step belongs (predictive-coding /
 staged-curriculum generative models, error-driven rather than
 sampled-softmax Hebbian), and it is a separate preregistered item.
+
+## Why the decoder cannot learn: parameter-update map (2026-12-09)
+
+Measured per-step relative weight change (`scratch/exp_param_update_map.py`),
+one training sentence, `_lr_scale=30`:
+
+| parameter | freeze_core=True | freeze_core=False |
+|---|---|---|
+| `out_proj` | **3.8e-06 (updates)** | 6.8e-06 (updates) |
+| `word_embedding` | **2.9e-06 (updates)** | 3.9e-06 (updates) |
+| `gru.W_z/W_r/W_h` | 0 (frozen) | 4.8e-05 / 1.4e-05 / **2.2e-04** |
+| `cond_proj` | 0 (frozen) | 2.2e-04 |
+| `attention.output_proj` | 0 (frozen) | 9.1e-06 |
+| `attention.W_q/W_k/W_v` | **0 (never)** | **0 (never)** |
+
+Two consequences, both code, not brain theory:
+
+1. **`freeze_core=True` — the shipped linggen default — freezes the entire
+   sequence model.** Only a linear readout over a fixed, untrained GRU learns.
+   A recurrent network whose recurrent weights never change cannot acquire
+   syntax, no matter how long it trains. The "core" it protects was never
+   trained on language in the first place.
+2. **The attention head's Q/K/V are never updated in either mode**, so
+   "attention over the conditioning concepts" is a fixed random projection.
+   Only its output projection trains. The logit mixture (attn_gate 0.5) is
+   therefore mixing the GRU readout with a random linear map of the concept
+   set — exactly the "roughly constant bias vector" the 2026-11-13 audit
+   measured, now with a different cause.
+
+So the claim "Hebbian updates, no backprop" is also not what the code does:
+the updates are SGD steps on `out_proj`/`word_embedding` (and GRU/cond_proj
+when unfrozen), driven by a sampled-softmax error, with weight decay — no
+local Hebbian rule is involved at any step.
