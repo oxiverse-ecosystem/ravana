@@ -450,3 +450,34 @@ answers "Tornado feeds into causes." (narrative path over a junk edge) and
 route (it describes, it does not explain causation) nor the plan route (no
 typed causal edge; `tornado` has no node) can answer them today. That is a
 coverage problem in the graph, not a route-ordering problem.
+
+### 11d. Causal queries: guards added, the actual defect localised (not fixed)
+
+`what causes tornado` answered **"Tornado feeds into causes."** (and, after a
+guard, "…into happen."). Traced through the pipeline with a wrapper on
+`_decomposition_generation_path`:
+
+- the subject has **no node at boot and no definition** — but by the time the
+  decomposition path runs it has **nids=[322] with 5 `semantic` edges**
+  (lightning, earthquake, fever), created mid-turn by intake;
+- every web sub-answer is withheld (gateway down, circuit breaker open);
+- the synthesizer still emits a clause whose **target is a word from the
+  question** (`causes`, `happen`), not one of the five edge targets.
+
+Guards added (all measured to leave the 15-query grounding battery unchanged):
+
+- POS guard on narrative enrichment candidates; unknown POS now fails **closed**
+  unless the word is a known graph concept;
+- epistemic floor on the narrative paragraph and on the decomposition path:
+  no **edge** and no definition ⇒ refuse to assert (a bare node is not grounds —
+  intake creates empty nodes);
+- query-echo gate on the decomposition synthesis: a novel **noun**, or a novel
+  word that is an actual edge target, must appear.
+
+**What remains, stated plainly:** the sentence still appears, because the defect
+is in `answer_synthesizer.synthesize` — it can compose a relation whose target no
+edge supports, and neither the grounding gate nor lexical guards see it, since
+`causes`/`happen` are ordinary nouns to the POS map. The fix must be structural:
+the synthesizer should only realise targets that exist as edge targets for the
+subject. Lexical patching is the wrong level, and I stopped there rather than
+stack a fourth string filter.
