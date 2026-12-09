@@ -10090,6 +10090,27 @@ class ResponseGenMixin(ChainWalkerMixin):
             _tc_known = bool(
                 (sq_target and sq_target.lower() in getattr(self, '_definitions', {}))
                 or (sq_target and sq_target.lower() in getattr(self, '_concept_sources', {})))
+            # ── EDGE-BACKED TARGET (measured 2026-12-09) ────────────────────
+            # "Known concept" is not the right gate: for `what causes tornado`
+            # the target was the question's own word `causes`, which IS a known
+            # concept, so this path asserted "Tornado feeds into causes." while
+            # the subject's real edges were lightning/earthquake/fever. A
+            # relation may only be realized for a target the graph actually
+            # links to the subject.
+            if _tc_known and sq_target:
+                try:
+                    _subj_nids = self._concept_keywords.get(
+                        (getattr(ctx, 'subject', '') or '').lower(), []) or []
+                    _edge_labels = set()
+                    for _n in _subj_nids[:1]:
+                        for _t, _e in (self.graph.get_outgoing(_n) or []):
+                            _tn = self.graph.get_node(_t)
+                            if _tn is not None and getattr(_tn, 'label', ''):
+                                _edge_labels.add(_tn.label.lower())
+                    if _edge_labels and sq_target.lower() not in _edge_labels:
+                        _tc_known = False
+                except Exception:
+                    pass
             if not answer_text and _tc_known and hasattr(self, 'syntactic_assembly') and hasattr(self, 'surface_realizer'):
                 try:
                     pool = sub_assocs or ctx.associated_concepts

@@ -873,3 +873,52 @@ separate open problem.
 `counter_installed: false`, which made bars (b)/(c) vacuous, and a later run used
 an already-learned subject so bar (a) could never fire (proxy log stayed flat).
 Both were caught by watching the counter, not by trusting the PASS flag.
+
+---
+
+## P6 — bulk knowledge ingestion, wired and measured (2026-12-09)
+
+**Ingestion.** `scripts/ingest_definitions.py` pulls Wikipedia REST summaries
+(the endpoint `kb_describe` already trusts) for GloVe's frequency-ordered head,
+through five gates: exact title match, disambiguation reject, length, navigation
+artefact reject, first-3-sentences. Measured acceptance **936/14,528 (6.4%)** in
+677 s; corpus grew **512 → 1,448** rows.
+
+**Four wiring defects, each found by measurement, not inspection:**
+
+1. Appending to the corpus changed nothing — `_definitions` was fed only from
+   CognitiveDB metadata and the runtime KB seeder, never from the corpus. A
+   post-ingest boot still reported 190 definitions and answered from live web.
+   Fixed with `_merge_corpus_definitions()`.
+2. Admission used `_definition_quality`, which is tuned for SNIPPET fragments and
+   rewards an "a/an/the" opening, so encyclopedic text ("Obsidian is a naturally
+   occurring volcanic glass…") scored 0.0 and **8 of 936** rows were admitted.
+   Replaced with a structural test: no disambiguation markers, length ≥40,
+   and an actual predicate (`is/are/was/were/refers to`).
+3. The path was computed by counting `dirname()` levels — four levels lands in
+   `<repo>/ravana` (the package dir), so the file was never found and the method
+   returned 0 silently. Now climbs by evidence (looks for `data/corpora/`).
+4. State restore REPLACES `_definitions` wholesale (engine.py ~14682), so a merge
+   performed during `__init__` was discarded. The merge now runs after restore.
+
+**Node creation rejected on evidence:** creating nodes for all 1,333 merged
+concepts shifted node ids and broke subject resolution — a taught "frost"
+regressed from answering with its definition to hedging. Definitions alone give
+the coverage; nodes stay with real intake and typed edges.
+
+**Verification** (`scripts/probe_post_ingest.py`, fresh boot):
+
+| metric | before | after |
+|---|---|---|
+| definitions at boot | 190 | **1,470** |
+| coverage (20 sampled concepts) | — | **19/20** |
+| homograph handling | 2/5 | **5/5** |
+| causal echo ("feeds into causes") | present | **0/3** |
+
+Point-page guard: `bass`/`crane`/`seal` returned "may refer to" text; the
+cached-web path bypasses `_web_direct_answer`, so the guard sits at the single
+emission point in `process_turn` and replaces pointer pages with a clarifying
+question.
+
+Regression: grounding battery **0 diffs**; `test_concept_consumer.py`
+**6 passed**.

@@ -540,6 +540,18 @@ class WebSearchMixin:
         if getattr(self, '_trace_enabled', False):
             print(f"  [webans] best snippet (via '{best_term}'): {(best or 'NONE')[:80]}")
         best = self._strip_title_echo(best.strip(), ctx.subject)
+        # ── DISAMBIGUATION SNIPPET GUARD (measured 2026-12-09) ──────────────
+        # `bass`, `crane` and `seal` were answered with "bass or basses may
+        # refer to." — the snippet-quality scorer already returns -1.0 for these
+        # (it is used for STORED definitions), but the emission path never
+        # consulted it, so pointer pages were emitted as if they were knowledge.
+        _dis = (best or "").lower()
+        if any(_m in _dis for _m in (
+                "may refer to", "may also refer to", "topics referred to by the same",
+                "most often refers to", "is the name of", "are topics referred to")):
+            if getattr(self, '_trace_enabled', False):
+                print("  [webans] disambiguation snippet -> withhold")
+            return None
         # Attribute-focused recall: for "what is the capital of France" / "who
         # wrote X" queries, extract the clause carrying the attribute rather
         # than emitting the entity's whole encyclopedic definition (which buries

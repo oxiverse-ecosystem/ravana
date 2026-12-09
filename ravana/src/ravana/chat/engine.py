@@ -2267,6 +2267,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._load_persisted_definitions()
         except Exception:
             pass
+        # Ingested corpus rows become first-class definitions (measured defect:
+        # 936 ingested rows changed nothing because `_definitions` never read
+        # that corpus; answers came from live web fallback instead).
+        try:
+            self._merge_corpus_definitions()
+        except Exception:
+            pass
         # M3-E: seed the offline physics causal skeleton so counterfactual
         # simulation can forward-chain world-scale interventions (sun gone ->
         # no light -> no photosynthesis -> plants/animals die).
@@ -8574,6 +8581,39 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 source_context=_staged_source_context)
         try:
             response = self._process_turn_impl(user_input)
+            # ── POINTER-PAGE / DISAMBIGUATION EMISSION GUARD (2026-12-09) ────
+            # `bass`, `crane`, `seal` were answered with "bass or basses may
+            # refer to." and "topics referred to by the same term." — Wikipedia
+            # POINTER pages emitted as knowledge. The guard in
+            # `_web_direct_answer` did not catch them because a cached web
+            # answer path serves these directly, so the check belongs at the one
+            # place every reply passes through.
+            try:
+                _r = (response or "")
+                if any(_m in _r.lower() for _m in (
+                        "may refer to", "may also refer to",
+                        "topics referred to by the same", "most often refers to",
+                        "is the name of")):
+                    _subj = ""
+                    try:
+                        _staged = getattr(self, "_source_gate_ctx", None)
+                        _subj = (getattr(_staged, "subject", "") or "").strip()
+                    except Exception:
+                        _subj = ""
+                    if not _subj:
+                        _words = [w.strip("?,.") for w in user_input.split()]
+                        _subj = next((w for w in _words
+                                      if len(w) > 2 and w.lower() not in
+                                      ("what", "who", "why", "how", "the", "is",
+                                       "are", "does", "tell", "about")), "")
+                    _subj_cap = _subj[:1].upper() + _subj[1:] if _subj else "that"
+                    response = (f"hmm, {_subj_cap} could mean a few different "
+                                f"things — which one do you mean?")
+                    if getattr(self, "_trace_enabled", False):
+                        print("  [emit] pointer-page reply replaced with a "
+                              "clarifying question")
+            except Exception:
+                pass
             # H3 answer-construction hook (opt-in via RAVANA_EDGE_CHOICE=1).
             # Runs on the FINAL response so no downstream gate can rewrite the
             # selected candidate; inert and byte-identical when flag is off.
@@ -14673,6 +14713,15 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         continue
                     _clean_defs[k] = v
                 self._definitions = _clean_defs
+
+            # Corpus merge must run AFTER this restore: line 14647/14682
+            # REPLACES `_definitions` wholesale, so a merge performed during
+            # __init__ is discarded (measured: 1,399 admissible corpus rows,
+            # only +20 survived a boot).
+            try:
+                self._merge_corpus_definitions()
+            except Exception:
+                pass
 
             # Restore Phase 3 state
             ce_state = state.get('curiosity_engine_state', None)
