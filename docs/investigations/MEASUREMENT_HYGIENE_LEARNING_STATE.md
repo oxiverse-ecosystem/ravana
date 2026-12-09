@@ -116,3 +116,28 @@ Therefore:
 - arm deltas must be aggregated over N boots with variance reported;
 - any result whose CI spans zero under that protocol must be treated as
   unexplained rather than "small but real".
+
+## Fix (2026-12-09): determinism restored — private surface RNG
+
+**Diagnosis.** `engine.py` seeds the module-global `random` at init, but
+background learning threads draw from the same stream (`web/learner.py:313`
+retry jitter — **144 draws per turn**, measured by patching every RNG entry
+point and recording call sites). The foreground's position in that stream is
+therefore thread-timing dependent: 425 RNG draws per turn across ~13 call sites,
+and identical boots occasionally diverge.
+
+**Fix.** New `ravana/randomness.py` provides a private, seeded `surface_rng()`
+(`reseed_surface(seed)` at engine init). All surface-generation choices in
+`language/{verb_lexicon,surface_realizer,prefrontal_workspace,schemas}.py`
+(21 call sites) now draw from it. The learner keeps the global stream for I/O
+backoff, where it cannot affect output.
+
+**Verified.** `scripts/probe_determinism.py`, 5 fresh boots × 5 queries,
+`dim=64, seed=42`: **5/5 queries byte-identical (distinct=1)**. Grounding
+battery on vs off: **0 regression diffs**. Suites: **26 passed**.
+
+**Consequence for past numbers:** any earlier arm comparison built on a single
+turn per item was contaminated by boot noise. Results whose CI excluded zero
+with large margins (e.g. CE deltas ±0.03 on n≈100) survive; small deltas of the
++0.001 magnitude quoted for "CE parity" should be read as unresolved rather
+than as a measured zero.

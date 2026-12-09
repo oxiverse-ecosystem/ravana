@@ -16,6 +16,7 @@ from typing import List, Optional, Dict, Any, Tuple
 from dataclasses import dataclass, field
 import re
 import numpy as np
+from ravana.randomness import surface_rng as _srng
 
 
 class DiscourseType:
@@ -2092,7 +2093,7 @@ class PrefrontalWorkspace:
         unseen = [(l, s) for l, s in associations if l.lower().strip() not in seen]
         if not unseen:
             return None
-        return random.choice(unseen)[0]
+        return _srng().choice(unseen)[0]
 
     def _generate_follow_up_question(self, subject: str,
                                       target_concept: Optional[str] = None) -> str:
@@ -2117,7 +2118,7 @@ class PrefrontalWorkspace:
                 f"how does {target_concept} relate to your experience?",
                 f"would you like to know more about {target_concept}?",
             ]
-        return random.choice(questions)
+        return _srng().choice(questions)
 
     def _pick_marker(self, marker_type: str) -> str:
         """Pick a discourse marker for the given type.
@@ -2130,7 +2131,7 @@ class PrefrontalWorkspace:
         markers = self.DISCOURSE_MARKERS.get(marker_type, [])
         if not markers:
             return ""
-        return random.choice(markers)
+        return _srng().choice(markers)
 
     def get_state(self) -> Dict:
         return {

@@ -42,6 +42,7 @@ import random
 import re
 from typing import Dict, List, Optional, Tuple, Callable, Set
 from collections import defaultdict
+from ravana.randomness import surface_rng as _srng
 
 
 # ── Built-in word vector function (no external dependencies) ──────────────
@@ -426,7 +427,7 @@ class VerbLexicon:
             return pool[idx]
         temperature = max(0.03, 0.3 - dopamine_tone * 0.3)
         probs = cls._softmax(scores, temperature)
-        idx = random.choices(range(len(pool)), weights=probs, k=1)[0]
+        idx = _srng().choices(range(len(pool)), weights=probs, k=1)[0]
         selected = pool[idx]
         return selected
 
@@ -504,7 +505,7 @@ class VerbLexicon:
                         idx = int(np.argmax(scores))
                     else:
                         probs = cls._softmax(scores, max(0.03, 0.3 - dopamine_tone * 0.3))
-                        idx = random.choices(range(len(pool)), weights=probs, k=1)[0]
+                        idx = _srng().choices(range(len(pool)), weights=probs, k=1)[0]
                     components.append(pool[idx])
                     continue
 
@@ -657,7 +658,7 @@ class VerbLexicon:
         rules_list, scores_list = zip(*rule_scores)
         temperature = max(0.05, 0.5 - dopamine_tone * 0.45)
         probs = cls._softmax(list(scores_list), temperature)
-        idx = random.choices(range(len(rules_list)), weights=probs, k=1)[0]
+        idx = _srng().choices(range(len(rules_list)), weights=probs, k=1)[0]
         selected_rule = rules_list[idx]
 
         composed = cls._compose_phrase(selected_rule, relation, dopamine_tone)

@@ -352,3 +352,11 @@ saved-state benchmark run; it does **not** hold for cold boots. Consequences:
    the flag did anything.
 3. Any future arm comparison must be **N boots per item**, with the variance
    reported, not a single pass.
+
+### 10c. Determinism fixed (same day)
+
+Root cause of the §10b variance: surface generation and the background learner
+shared one global `random` stream (learner retry jitter = 144 draws/turn). Now
+`ravana/randomness.py` gives surface generation a private seeded stream;
+`scripts/probe_determinism.py` reports **5/5 queries identical across 5 fresh
+boots**; grounding battery 0 diffs; 26 suites pass.
