@@ -829,3 +829,47 @@ So the claim "Hebbian updates, no backprop" is also not what the code does:
 the updates are SGD steps on `out_proj`/`word_embedding` (and GRU/cond_proj
 when unfrozen), driven by a sampled-softmax error, with weight decay — no
 local Hebbian rule is involved at any step.
+
+---
+
+## P3-d LIVE end-to-end — measured, not blocked (2026-12-09)
+
+The sub-bar recorded as BLOCKED ("gateway :4000 down") is now measured.
+
+**Port correction (the reason it looked down):** the gateway listens on
+**:4001**, not :4000. Port 4000 is a stale Docker proxy (dockerd/wslrelay) that
+completes the TCP handshake and then closes with **no reply**, which is exactly
+what trips RAVANA's circuit breaker. Discovery: `docker ps` shows
+`if-dev-gateway-local` publishing 4001 (a socat forward to the real gateway
+container); `curl localhost:4001/health` → 200 `OK`; `curl localhost:4000/health`
+→ empty reply. Override: `RAVANA_INTENTFORGE_URL`.
+
+**Counting method (after two failed attempts).** In-process instrumentation was
+wrong three times: there is no `_fetch_provider`; the engine has no
+`web_learner` attribute; `WebLearner` has no `search` (it is on `SearchEngine`);
+and class-level patching hung the engine twice. Final method: a **logging proxy**
+(`scripts/logging_proxy.py`, :4100 → :4001) and counts read from its log — an
+external measurement of the same requests the engine makes.
+
+**Results** (`scripts/probe_web_live_e2e.py`, fresh subject `obsidian`, fresh
+suffix `p3live8`; bars fixed before running):
+
+| bar | measurement |
+|---|---|
+| (a) live search produces a real answer | **6** proxy hits; answer produced; no refusal |
+| (b) repeat question, same engine | **0** new hits; non-empty answer |
+| (c) after `save()` + fresh engine | **0** new hits; non-empty answer |
+| (d) no snippet artefacts | pass |
+
+So: live learning from the gateway works, the answer is served from the store on
+re-ask without re-searching, and it survives a restart. **PASS.**
+
+**Quality defect recorded, not hidden:** the answer merges two senses of
+"obsidian" — volcanic glass *and* the note-taking application — and contains a
+spacing artefact ("mineral -like"). Sense disambiguation on homographs is a
+separate open problem.
+
+**Earlier runs are void:** the first successful-looking run reported
+`counter_installed: false`, which made bars (b)/(c) vacuous, and a later run used
+an already-learned subject so bar (a) could never fire (proxy log stayed flat).
+Both were caught by watching the counter, not by trusting the PASS flag.
