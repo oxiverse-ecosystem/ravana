@@ -1419,6 +1419,34 @@ class ResponseGenMixin(ChainWalkerMixin):
 
         subject = ctx.subject
         subject_lower = subject.lower()
+
+        # ── EPISTEMIC FLOOR (measured 2026-12-09) ────────────────────────────
+        # With no node, no stored definition and no event schema for the
+        # subject, this path's remaining material is the question's own
+        # vocabulary plus GloVe neighbours — which is how `what causes tornado`
+        # produced "Tornado feeds into causes." after POS and query-echo guards
+        # removed "happen". Refusing lets the caller fall through to the honest
+        # hedge, which is what a person does when asked about something they
+        # never learned.
+        _nids = self._concept_keywords.get(subject_lower, []) or []
+        _has_node = False
+        try:
+            _has_node = bool(_nids and (self.graph.get_outgoing(_nids[0]) or []))
+        except Exception:
+            _has_node = False
+        _has_def = bool((getattr(self, '_definitions', {}) or {}).get(subject_lower))
+        _has_schema = False
+        try:
+            _lib = getattr(self, 'event_schema_lib', None)
+            _has_schema = bool(_lib and _lib.get_schema(subject_lower))
+        except Exception:
+            _has_schema = False
+        if not (_has_node or _has_def or _has_schema):
+            if getattr(self, '_trace_enabled', False):
+                print("  [trace]   narrative: no node/definition/schema for "
+                      "'%s' — refusing to assert" % subject_lower)
+            return None
+
         situation_vec = getattr(ctx, 'situation_vector', None)
         situation_narrative = getattr(ctx, 'situation_narrative', {})
         coherence = situation_narrative.get('coherence', 0.5)
@@ -1440,6 +1468,32 @@ class ResponseGenMixin(ChainWalkerMixin):
         for label, weight in assocs:
             ll = label.lower()
             if self._is_function_word(ll):
+                continue
+            # POS GUARD (measured 2026-12-09). A function-word filter is not
+            # enough: for `what causes tornado` — a subject with no graph node —
+            # the PFC associations contained `happen`, a VERB lifted from the
+            # question, and the paragraph composed "Tornado feeds into happen."
+            # Attempt 3 below already requires POS == 'noun' for exactly this
+            # reason; this path did not. Unknown POS is admitted (fail-open).
+            # Fail-CLOSED for unknown targets (revised same day): the
+            # fail-open version let `happen` through — no POS entry and no
+            # graph node — and the paragraph asserted "Tornado feeds into
+            # happen." A target is admitted only on evidence: POS == noun, or
+            # the word is a known graph concept.
+            _pos = getattr(self, '_concept_pos', {}).get(ll)
+            if _pos is not None:
+                if _pos != 'noun':
+                    continue
+            elif ll not in self._concept_keywords:
+                continue
+            # QUERY-ECHO GUARD (measured 2026-12-09): with the POS guard above,
+            # `what causes tornado` moved from "feeds into happen" to
+            # "feeds into causes" — the target was still a word the USER typed.
+            # An answer must not present the question's own wording as its
+            # content; that is a paraphrase loop, not knowledge. Applies only to
+            # words that are not separately graph concepts.
+            _raw = (getattr(ctx, 'raw_input', '') or '').lower()
+            if _raw and ll in set(w.strip('.,!?;:"') for w in _raw.split())                     and ll != subject_lower and ll not in self._concept_keywords:
                 continue
             if len(noun_assocs) < 8:
                 noun_assocs.append((label, weight))
@@ -9810,6 +9864,34 @@ class ResponseGenMixin(ChainWalkerMixin):
         sub_questions = getattr(decomposition, 'sub_questions', [])
         if not sub_questions:
             return None
+
+        # ── EPISTEMIC FLOOR (measured 2026-12-09) ────────────────────────────
+        # A decomposition about a subject the system has never learned has no
+        # material to synthesize; every sub-answer comes back withheld, and what
+        # remains is the question's own wording plus a vacuous relation verb.
+        # That produced "Tornado feeds into causes." — the subject had no graph
+        # node and no stored definition at all. Refuse at the entry rather than
+        # let the synthesizer stitch a claim out of nothing; the caller then
+        # falls through to the honest hedge.
+        _subj = (getattr(ctx, 'subject', '') or '').strip().lower()
+        if _subj:
+            # An EDGE, not merely a node: intake creates empty nodes for any
+            # subject it meets (P2-c `_ensure_assertion_node`), so "the node
+            # exists" is not evidence of knowledge — measured directly here:
+            # the floor passed for `tornado` because its node had been created
+            # mid-turn with zero edges.
+            _nids = self._concept_keywords.get(_subj, []) or []
+            _has_edges = False
+            try:
+                _has_edges = bool(_nids and (self.graph.get_outgoing(_nids[0]) or []))
+            except Exception:
+                _has_edges = False
+            _has_def = bool((getattr(self, '_definitions', {}) or {}).get(_subj))
+            if not (_has_edges or _has_def):
+                if getattr(self, '_trace_enabled', False):
+                    print("  [decomp-gen] epistemic floor: no node/definition "
+                          "for '%s' — refusing to synthesize" % _subj)
+                return None
         if getattr(self, '_trace_enabled', False):
             print(f"  [decomp-gen] Generating from {len(sub_questions)} sub-questions")
         synthesizer = getattr(self, 'answer_synthesizer', None)
@@ -10264,6 +10346,56 @@ class ResponseGenMixin(ChainWalkerMixin):
             self._log_monitor_fire(
                 "causal_degenerate_gate", synthesis_text[:80], _deg_reason)
             return None
+
+        # ── QUERY-ECHO GATE (measured 2026-12-09) ────────────────────────
+        # `what causes tornado` produced "Tornado feeds into causes." after
+        # every sub-answer had been withheld: one sub-answer still counted as
+        # answered, and the synthesizer stitched its shell together using the
+        # user's own words. A clause that adds NO content word absent from the
+        # question is a paraphrase of the question, not an answer. Fail-closed:
+        # return None so the caller falls through to the honest hedge.
+        try:
+            _strip_chars = ".,!?;:'"
+            _q_tokens = set(
+                w.strip(_strip_chars) for w in
+                ((getattr(ctx, 'raw_input', '') or '') + ' ' +
+                 (getattr(ctx, 'subject', '') or '')).lower().split())
+            _content = [w.strip(_strip_chars) for w in synthesis_text.lower().split()]
+            _content = [w for w in _content
+                        if w and not self._is_function_word(w)]
+            # Require a novel NOUN, not merely a novel token: "feeds" is a
+            # novel word that carries no knowledge, so "Tornado feeds into
+            # causes." survived the first version of this gate. Without a
+            # content NOUN the user has not been told anything.
+            _novel = [w for w in _content if w not in _q_tokens]
+            _pos_map = getattr(self, '_concept_pos', {}) or {}
+            _novel_nouns = [w for w in _novel if _pos_map.get(w) == 'noun']
+            # Evidence escape: a novel word that is an actual EDGE TARGET of the
+            # subject is grounded even when POS is unknown or mislabelled, so a
+            # real answer is never withheld because of a tagging gap.
+            if not _novel_nouns and _novel:
+                try:
+                    _nids = self._concept_keywords.get(
+                        (getattr(ctx, 'subject', '') or '').lower(), []) or []
+                    _edge_labels = set()
+                    for _n in _nids[:1]:
+                        for _t, _e in (self.graph.get_outgoing(_n) or []):
+                            _tn = self.graph.get_node(_t)
+                            if _tn is not None and getattr(_tn, 'label', ''):
+                                _edge_labels.add(_tn.label.lower())
+                    if any(w in _edge_labels for w in _novel):
+                        _novel_nouns = list(_edge_labels)
+                except Exception:
+                    pass
+            if _content and not _novel_nouns:
+                if getattr(self, '_trace_enabled', False):
+                    print("  [decomp-gen] query-echo gate: no content beyond "
+                          "the question — withholding")
+                self._log_monitor_fire(
+                    "query_echo_gate", synthesis_text[:80], "no_novel_content")
+                return None
+        except Exception:
+            pass
 
         synthesis_text = synthesis_text[0].upper() + synthesis_text[1:] if synthesis_text else synthesis_text
         if not synthesis_text.endswith((".", "?", "!")):
