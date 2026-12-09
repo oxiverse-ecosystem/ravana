@@ -14221,8 +14221,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 state.get('anchor_boost_enabled', False))
             self._plan_prefix_enabled = bool(
                 state.get('plan_prefix_enabled', False))
+            # Default must match __init__ (True): reading a default of False
+            # here meant any PERSISTED engine silently lost the precision
+            # route while a fresh one had it -- an asymmetry that makes
+            # "it works on a fresh boot" untestable against real usage.
             self._plan_narrative_enabled = bool(
-                state.get('plan_narrative_enabled', False))
+                state.get('plan_narrative_enabled', True))
             seq = state.get('linggen_genconf_seq', [])
             self._linggen_genconf_seq = list(seq) if isinstance(seq, (list, tuple)) else []
 
