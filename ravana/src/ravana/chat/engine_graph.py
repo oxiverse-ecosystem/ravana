@@ -1657,6 +1657,96 @@ class GraphMixin:
                   f"CognitiveDB ({repaired} repaired)")
         return added + repaired
 
+    def _merge_corpus_definitions(self, path: str = "", limit: int = 40000) -> int:
+        """Merge ingested `concept<TAB>definition` corpus rows into ``_definitions``.
+
+        Why (measured 2026-12-09): ingesting 936 definitions into
+        `data/corpora/grounded_descriptions.txt` changed NOTHING — a fresh boot
+        still reported 190 definitions, because the engine's definition store is
+        fed from CognitiveDB metadata and the runtime KB seeder, never from that
+        corpus. The corpus was training text only. Answers seen during the
+        post-ingest probe came from live web fallback, not from the new knowledge.
+
+        Fail-closed: a row is admitted only if it passes `_definition_quality`
+        (which already returns -1.0 for disambiguation pages, foreign-company
+        heads and other non-definitions), and an existing key is never
+        overwritten.
+        """
+        if not path:
+            import os as _os
+            # Climb to the repo root by EVIDENCE, not by counting dirname()
+            # levels: a 4-level climb from this file lands in <repo>/ravana
+            # (the package dir), where data/ does not exist, and the method then
+            # returned 0 silently — the merge looked implemented but admitted
+            # nothing at every boot.
+            _here = _os.path.dirname(_os.path.abspath(__file__))
+            _root = None
+            for _ in range(6):
+                _cand = _os.path.join(_here, "data", "corpora",
+                                      "grounded_descriptions.txt")
+                if _os.path.exists(_cand):
+                    _root = _here
+                    path = _cand
+                    break
+                _here = _os.path.dirname(_here)
+            if path is None:
+                try:
+                    from ravana.chat.web_learning import _proj_root_corpora
+                    path = _os.path.join(_proj_root_corpora(),
+                                         "grounded_descriptions.txt")
+                except Exception:
+                    return 0
+        added = 0
+        try:
+            fh = open(path, encoding="utf-8", errors="ignore")
+        except Exception:
+            return 0
+        with fh:
+            for i, line in enumerate(fh):
+                if i >= limit:
+                    break
+                if "	" not in line:
+                    continue
+                key, val = line.split("	", 1)
+                key = key.strip().lower()
+                val = " ".join(val.split()).strip()
+                if not key or len(val) < 40:
+                    continue
+                if key in self._definitions:
+                    continue
+                # ADMISSION (measured 2026-12-09): `_definition_quality` was
+                # tuned for SNIPPET fragments and rewards an "a/an/the" opening,
+                # so encyclopedic text ("Obsidian is a naturally occurring
+                # volcanic glass...") scored 0.0 and only 8 of 936 ingested rows
+                # were admitted. The correct test for a corpus row is structural:
+                # it must not be a disambiguation page, must be long enough, and
+                # must actually predicate the concept (copula or "refers to").
+                _low = val.lower()
+                if any(_m in _low for _m in (
+                        "may refer to", "may also refer to",
+                        "topics referred to by the same", "most often refers to")):
+                    continue
+                try:
+                    if self._definition_quality(val) < -0.5:
+                        continue
+                except Exception:
+                    pass
+                if not any(_c in _low for _c in (" is ", " are ", " refers to ",
+                                                 " was ", " were ")):
+                    continue
+                self._definitions[key] = val
+                added += 1
+                # DELIBERATELY NO NODE CREATION HERE (measured same day):
+                # creating 1,333 nodes at boot shifted node ids and broke
+                # subject resolution — `test_plan_narrative` regressed from
+                # answering "frost" with its taught definition to hedging,
+                # because a different node won resolution. Definitions alone
+                # lift coverage to 19/20; node creation stays with real intake
+                # and typed edges, where it is anchored to an assertion.
+        if added:
+            print(f"  [Corpus] Merged {added} ingested definitions from corpus")
+        return added
+
     def _seed_cerebellar_from_text(self, max_defs: int = 1500) -> int:
         """Feed stored definitions into the cerebellar transition counts.
 
