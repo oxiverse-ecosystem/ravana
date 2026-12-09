@@ -393,3 +393,28 @@ dormant until phrase data accumulates.
 
 Regression: grounding battery **0 diffs**; reranker + consumer suites
 **14 passed**.
+
+### 11b. Sentence-level reranking measured; trigram hypothesis falsified
+
+Production data path (counts learned by `learn_chain` over 240 TRAIN sentences,
+exactly what boot seeding does), K=4 (gold + 3 single-word perturbations),
+n=60, chance 0.25:
+
+| scorer | top-1 | 95% CI |
+|---|---|---|
+| bigram counts (shipped module) | **0.45** | [0.333, 0.583] |
+| + trigram interpolation (best of 6 λ) | 0.467 | [0.267, 0.500] |
+
+- **B1 PASS** (CI excludes chance), **B2 FAIL** (usable bar ≥ 0.50). Not wired
+  as a production selector.
+- **H2 falsified:** trigram interpolation does not help. The best λ is **0.0**
+  (pure bigram) and every λ > 0 lowers accuracy; the store's trigrams are too
+  sparse to beat the bigram estimate on 240 training sentences.
+- The 0.45 number is **not comparable** to the verb-phrase 0.600: there the
+  perturbations replaced whole verb phrases, here a single word inside an
+  otherwise coherent sentence — harder discrimination. Neither reaches the
+  "usable selector" bar as measured.
+- **Real defect fixed en route:** `_select_verb_phrase` passed the cerebellar's
+  decayed 0.0–1.0 weights straight in as counts, so every transition was smaller
+  than the add-0.5 smoothing term and the ranking flattened. It now uses
+  `counts_from_bigram_store()` (×10 pseudo-counts).

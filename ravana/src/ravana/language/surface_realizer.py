@@ -1236,7 +1236,13 @@ class SurfaceRealizer:
                     try:
                         from ravana.chat.candidate_reranker import (
                             pick_best, rerank_enabled)
-                        _counts = getattr(cerebellar_ngram, "bigram", None)
+                        # Adapt decayed 0..1 weights to pseudo-counts: passing
+                        # the raw store made every transition smaller than the
+                        # add-0.5 smoothing term, flattening the ranking.
+                        from ravana.chat.candidate_reranker import (
+                            counts_from_bigram_store as _from_store)
+                        _counts = _from_store(
+                            getattr(cerebellar_ngram, "bigram", None))
                         if (rerank_enabled() and len(phrases) > 1
                                 and isinstance(_counts, dict) and _counts
                                 and subject and object):

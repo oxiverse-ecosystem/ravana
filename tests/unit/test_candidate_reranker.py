@@ -95,3 +95,20 @@ def test_wired_verb_selection_flag_off_keeps_old_behaviour(monkeypatch):
                                 StubCerebellum(),
                                 subject="ocean", object="water")
     assert got == "is opposite to"
+
+
+def test_counts_from_bigram_store_adapts_weights():
+    from ravana.chat.candidate_reranker import counts_from_bigram_store
+    store = {"ocean": {"causes": 0.5}, "causes": {"evaporation": 0.25}}
+    counts = counts_from_bigram_store(store, scale=10.0)
+    assert counts["ocean"]["causes"] == 5.0
+    assert counts["causes"]["evaporation"] == 2.5
+
+
+def test_counts_from_bigram_store_empty_and_junk():
+    from ravana.chat.candidate_reranker import counts_from_bigram_store
+    assert counts_from_bigram_store(None) == {}
+    assert counts_from_bigram_store({}) == {}
+    assert counts_from_bigram_store({"a": {}}) == {}
+    # zero/negative weights are dropped, not scored
+    assert counts_from_bigram_store({"a": {"b": 0.0, "c": -1.0}}) == {}
