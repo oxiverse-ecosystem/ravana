@@ -102,3 +102,17 @@ Contamination inflated both effect sizes and manufactured one significant result
 The direction survived; the confidence did not. Any conclusion of the form "this
 path is measurably worse on X" has to be re-established after an isolation fix,
 not carried forward.
+
+## Correction (2026-12-09): cold boots are NOT deterministic
+
+The standing rule "the engine is deterministic; 800/800 rows identical on
+re-run" holds only for a saved-state benchmark run. Measured on fresh
+`CognitiveChatEngine(dim=64, seed=42, baby_mode=True)` instances: five boots
+of the SAME arm produced two distinct replies for "what causes tornado" and
+"what causes frost" (one stable query out of three).
+
+Therefore:
+- a single-turn-per-item off/on comparison partially measures boot noise;
+- arm deltas must be aggregated over N boots with variance reported;
+- any result whose CI spans zero under that protocol must be treated as
+  unexplained rather than "small but real".

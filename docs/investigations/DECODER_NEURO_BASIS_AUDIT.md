@@ -324,3 +324,31 @@ and which matches the one acquisition result cited here that is `[S]`
 readout does not survive on this corpus in any variant tested (256-d GRU,
 1000/2000 ESN one-hot, 1000/2000 ESN embeddings), for generation or for
 ranking.
+
+### 10b. Completion of the record — CI, and a variance finding that matters
+
+**B1 formally closed:** decoder reranker top-1 0.263, bootstrap 95% CI
+**[0.230, 0.333]**, `excludes_chance=False`. B1 FAIL, B2 FAIL, as recorded.
+
+**NEW — the engine is NOT deterministic across fresh boots.** With the same
+dim/seed (42) and a fresh `CognitiveChatEngine` per sample, five boots of the
+SAME arm produced **2 distinct replies** for "what causes tornado" and for
+"what causes frost", while "how does a fan cool the air" was stable:
+
+| query | off-arm distinct (5 boots) | on-arm distinct |
+|---|---|---|
+| what causes tornado | 2 | 1 |
+| how does a fan cool the air | 1 | 1 |
+| what causes frost | 2 | 1 |
+
+This contradicts the standing claim "the engine is deterministic: 800/800 rows
+identical on re-run" (2026-12-08 handoff). That claim presumably held for a
+saved-state benchmark run; it does **not** hold for cold boots. Consequences:
+
+1. An off-vs-on comparison at one turn per item is partly measuring **boot
+   noise**, which is exactly what the S2b/§3 numbers cannot separate.
+2. The earlier "arm difference without the decoder running" observation is
+   now explained: the arms differ because the *sampler* differs, not because
+   the flag did anything.
+3. Any future arm comparison must be **N boots per item**, with the variance
+   reported, not a single pass.
