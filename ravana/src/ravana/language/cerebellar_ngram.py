@@ -240,15 +240,30 @@ class CerebellarNgram:
         Phrase patterns are usage-protected: a pattern whose relation was
         reinforced within the last `_decay_window` ticks is shielded from
         decay, so memory survives when conversation moves on (PIVOT §A5).
+
+        MEASURED DEFECT (2026-12-09): decay ran on EVERY learn_chain call while
+        a new transition only gained lr*0.3 = 0.015, so subtracting a flat 0.01
+        per call deleted every newly learned edge within two calls. The store
+        saturated at 57 edges on a real engine and 258 seeded definitions
+        changed nothing (57 -> 57). Two fixes:
+          * decay is PER TURN, not per learn call (guard on _turn_counter);
+          * decay is PROPORTIONAL (w *= 1 - rate), so strongly-reinforced
+            transitions survive and weak ones fade, instead of everything
+            losing the same absolute amount.
         """
         decay = self.decay_rate
         now = self._turn_counter
+        _last = getattr(self, "_last_decay_turn", None)
+        if _last is not None and _last == now:
+            return
+        self._last_decay_turn = now
+        _keep = 1e-4
 
         # Decay bigram
         for from_lbl in list(self.bigram.keys()):
             for to_lbl in list(self.bigram[from_lbl].keys()):
-                self.bigram[from_lbl][to_lbl] = max(0.0, self.bigram[from_lbl][to_lbl] - decay)
-                if self.bigram[from_lbl][to_lbl] <= 0:
+                self.bigram[from_lbl][to_lbl] *= (1.0 - decay)
+                if self.bigram[from_lbl][to_lbl] <= _keep:
                     del self.bigram[from_lbl][to_lbl]
             if not self.bigram[from_lbl]:
                 del self.bigram[from_lbl]

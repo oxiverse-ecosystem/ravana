@@ -641,6 +641,33 @@ class SurfaceRealizer:
             return ""
         self._last_realize_incomplete = None
 
+        # ── Cerebellar timing/sequence learning (P2b) ────────────────────────
+        # `learn_phrase` / `learn_chain` were only ever called from the
+        # syntactic pipeline (engine_generation.py:467), which answers only
+        # after every other route has declined — so on a real engine the
+        # cerebellar store stayed EMPTY: measured 0 phrase patterns and 0
+        # bigrams after 8 turns, `predict_phrase` empty 20/20. That starved the
+        # candidate reranker of its data source (candidate_reranker.py) and made
+        # the transition model unusable in production even though it scores far
+        # better than the decoder on probes.
+        #
+        # The realizer is the one place that KNOWS the relation and the verb
+        # phrase it actually produced, on every path. Recording it here is what
+        # a cerebellar forward model does: learn the produced sequence. Weights
+        # are counts, so this cannot corrupt a selection — it only adds the
+        # candidate for later turns.
+        if cerebellar_ngram is not None:
+            try:
+                if relation and verb:
+                    cerebellar_ngram.learn_phrase(
+                        relation=relation, verb_phrase=str(verb),
+                        successful=True)
+                _toks = [w.strip(".,!?").lower() for w in str(sentence).split()]
+                if len(_toks) >= 2:
+                    cerebellar_ngram.learn_chain(_toks, successful=True)
+            except Exception:
+                pass
+
         return sentence
 
     # Content-verb / copula tables for the completeness monitor. A clause that
