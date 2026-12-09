@@ -943,6 +943,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             random.seed(seed)
         except Exception:
             pass
+        # Surface generation gets its OWN seeded stream (ravana/randomness.py):
+        # background learner threads draw from the module-global `random` for
+        # retry jitter, so the foreground's position in that stream depends on
+        # thread timing and identical boots produced different replies
+        # (measured; see DECODER_NEURO_BASIS_AUDIT.md §10b).
+        try:
+            from ravana.randomness import reseed_surface
+            reseed_surface(seed)
+        except Exception:
+            pass
 
         # Update global STOP_WORDS to filter out conversational filler/debris
         STOP_WORDS.update({"please", "sorry", "thanks", "thank", "hello", "hi", "hey", "bye", "goodbye"})

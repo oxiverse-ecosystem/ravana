@@ -39,6 +39,7 @@ import random
 from typing import Dict, Optional, List, Tuple
 from dataclasses import dataclass, field
 import re
+from ravana.randomness import surface_rng as _srng
 
 
 @dataclass
@@ -239,8 +240,8 @@ class SurfaceRealizer:
         At FE=0.0: p≈0, at FE=0.5: p≈0.45, at FE=1.0: p≈0.9
         """
         p_hedge = min(0.9, free_energy * 0.9)
-        if random.random() < p_hedge:
-            return random.choice(self.HEDGE_MORPHEMES)
+        if _srng().random() < p_hedge:
+            return _srng().choice(self.HEDGE_MORPHEMES)
         return ""
 
     def _generate_epistemic_frame(self, confidence_level: str,
@@ -280,7 +281,7 @@ class SurfaceRealizer:
         """
         if free_energy_drop < 0.1:
             return ""
-        if random.random() > free_energy_drop * 2.0:
+        if _srng().random() > free_energy_drop * 2.0:
             return ""
 
         templates_by_magnitude = {
@@ -303,7 +304,7 @@ class SurfaceRealizer:
         else:
             pool = templates_by_magnitude["small"]
 
-        return ", " + random.choice(pool)
+        return ", " + _srng().choice(pool)
 
     def _generate_question(self, subject: str, last_target: str,
                            concept_free_energy: Dict[str, float]) -> str:
@@ -346,7 +347,7 @@ class SurfaceRealizer:
                 "What do you think?",
             ]
 
-        return random.choice(pool)
+        return _srng().choice(pool)
 
     def realize(self, frame, discourse_context: DiscourseState,
                 dopamine_tone: float = 0.5,
@@ -473,7 +474,7 @@ class SurfaceRealizer:
         
         # ~20% chance of inserting an adverbial modifier before the verb
         adverbs = self.ADVERBIAL_MODIFIERS.get(rel_key, ["", "", "", "", ""])
-        adverb = random.choice(adverbs) if discourse_context.sentence_index > 0 else ""
+        adverb = _srng().choice(adverbs) if discourse_context.sentence_index > 0 else ""
         
         # Resolve hedge (kind of / sort of) from free energy
         hedge = self._compose_hedge(free_energy) if discourse_context.sentence_index > 0 else ""
@@ -584,7 +585,7 @@ class SurfaceRealizer:
         fe_drop = self._last_free_energy - free_energy
         reflective = self._generate_reflective_clause(fe_drop)
         if reflective and not has_punct and discourse_context.sentence_index > 0:
-            if random.random() < 0.25 and discourse_context.sentence_index == discourse_context.total_sentences - 1:
+            if _srng().random() < 0.25 and discourse_context.sentence_index == discourse_context.total_sentences - 1:
                 question = self._generate_question(subj, getattr(frame, 'target_concept', ''),
                                                    concept_fe)
                 if question:
@@ -602,7 +603,7 @@ class SurfaceRealizer:
                     discourse_context.sentence_index,
                     dopamine_tone
                 )
-                if marker and random.random() < 0.25:
+                if marker and _srng().random() < 0.25:
                     sentence = f"{marker}, {sentence}"
 
         if not has_punct:
@@ -752,7 +753,7 @@ class SurfaceRealizer:
         if si == 0 and not is_explain_mode:
             choices = ['svo', 'pseudo_cleft', 'cleft']
             weights = [0.85, 0.10, 0.05]
-            return random.choices(choices, weights=weights, k=1)[0]
+            return _srng().choices(choices, weights=weights, k=1)[0]
 
         # Rule 3: Pronoun subject -> only svo (other variants need full NP)
         if subject_is_pronoun:
@@ -761,7 +762,7 @@ class SurfaceRealizer:
         # Rule 4: Subsequent sentences in explain mode -> controlled diversity
         if is_explain_mode:
             # If we have an adverb and dopamine is high, front it
-            if has_adverb and dopamine_tone > 0.5 and random.random() < 0.3:
+            if has_adverb and dopamine_tone > 0.5 and _srng().random() < 0.3:
                 return 'adverb_fronted'
             # Otherwise distribute across SVO variants with STN fatigue penalty.
             # NOTE: 'as_for_topic' and 'topic_fronting_for' are intentionally
@@ -774,7 +775,7 @@ class SurfaceRealizer:
                                                   dopamine_tone, free_energy)
 
         # Rule 5: Subsequent sentences, high dopamine -> full diversity
-        if has_adverb and dopamine_tone > 0.5 and random.random() < 0.3:
+        if has_adverb and dopamine_tone > 0.5 and _srng().random() < 0.3:
             return 'adverb_fronted'
 
         choices = ['svo', 'left_dislocation', 'pseudo_cleft',
@@ -806,7 +807,7 @@ class SurfaceRealizer:
         if total <= 0:
             return 'svo'
         final_weights = [w / total for w in final_weights]
-        return random.choices(choices, weights=final_weights, k=1)[0]
+        return _srng().choices(choices, weights=final_weights, k=1)[0]
 
     def _apply_variant(self, variant: str, subject_phrase: str,
                         verb_phrase: str, object_phrase: str,
@@ -1347,9 +1348,9 @@ class SurfaceRealizer:
         if dopamine_tone > 0.6 and len(markers) > 2:
             weights = [0.5 + dopamine_tone * (idx / len(markers))
                        for idx in range(len(markers))]
-            return random.choices(markers, weights=weights, k=1)[0]
+            return _srng().choices(markers, weights=weights, k=1)[0]
 
-        return random.choice(markers)
+        return _srng().choice(markers)
 
     def reset_turn(self):
         self._used_subjects.clear()
