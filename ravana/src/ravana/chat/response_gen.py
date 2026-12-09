@@ -8758,13 +8758,15 @@ class ResponseGenMixin(ChainWalkerMixin):
         if not subject:
             return None
         nids = self._concept_keywords.get(subject.lower(), [])
-        if not nids:
-            return None
-
+        # NOT an early return: Source B (the stored definition) can commit a
+        # plan for a subject that has no graph node yet. Measured: 'tornado',
+        # 'frost' and 'thunder' had NO node at all, so the route returned here
+        # and the precision path could never fire for them even though their
+        # definitions were present.
         self._graph_lock.acquire()
         try:
             cands = []
-            for tgt, ed in (self.graph.get_outgoing(nids[0]) or []):
+            for tgt, ed in ((self.graph.get_outgoing(nids[0]) or []) if nids else []):
                 tnode = self.graph.get_node(tgt)
                 label = (getattr(tnode, 'label', '') or '').strip()
                 if not label:

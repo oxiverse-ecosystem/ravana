@@ -418,3 +418,35 @@ n=60, chance 0.25:
   decayed 0.0–1.0 weights straight in as counts, so every transition was smaller
   than the add-0.5 smoothing term and the ranking flattened. It now uses
   `counts_from_bigram_store()` (×10 pseudo-counts).
+
+### 11c. Plan-narrative route: two reachability defects fixed; masked by a richer route
+
+Recon on 8 definitional queries (tracing on): the plan route fired **0/8**.
+Two defects found and fixed:
+
+1. **Subject with no graph node aborted the route before its definition
+   fallback.** `_plan_narrative_sentence` returned early on `if not nids`, so
+   Source B (the stored definition, which the route already implements) could
+   never run for subjects like `tornado`, `frost`, `thunder` — all three had
+   **no node at all**, while `wind` and `rain` had nodes with **zero outgoing
+   edges**. The early return is gone; graph lookup is skipped when there is no
+   node.
+2. **Restore asymmetry.** `__init__` set `_plan_narrative_enabled = True`, but
+   state restore read `state.get('plan_narrative_enabled', False)` — so a
+   persisted engine silently lost the precision route while a fresh one had it.
+   Restore now defaults to True.
+
+**Measured outcome, stated honestly: outputs did not change.** For
+`what causes frost` the definition route answers first with
+"Frost is a layer of ice on a solid surface, which forms from water vapour…",
+which is richer content than the plan route's categorize sentence would be. The
+plan route is reached only after every earlier route declines, so reordering it
+in front of definition answers is **not** justified by this measurement — the
+definitions are better text for definitional queries.
+
+**Where the quality gap actually is:** causal queries. `what causes tornado`
+answers "Tornado feeds into causes." (narrative path over a junk edge) and
+`why is the ocean salty` produces a muddled paragraph. Neither the definition
+route (it describes, it does not explain causation) nor the plan route (no
+typed causal edge; `tornado` has no node) can answer them today. That is a
+coverage problem in the graph, not a route-ordering problem.
