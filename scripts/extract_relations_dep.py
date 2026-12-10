@@ -58,6 +58,31 @@ def head_of(tok, depth=0):
     return tok.text.lower()
 
 
+def np_span(tok):
+    """Full surface span of the noun phrase headed by `tok`.
+
+    The head noun alone is what the graph needs as an identity key, but it is
+    the wrong thing to SAY: "Carbon is part of group." dropped "14 of the
+    periodic table" at exactly this point, because only the head survived.
+    """
+    # Keep determiners and punctuation: dropping them turned "directional
+    # stability, propulsion" into "directional stability propulsion" and lost
+    # the article in "part of THE periodic table". Only verbs are skipped (a
+    # relative clause inside the phrase reads as a second sentence).
+    words = []
+    for t in tok.subtree:
+        if t.pos_ in ("VERB", "AUX"):
+            continue
+        words.append(t.text)
+    out = " ".join(words[:8]).strip().rstrip(",;:")
+    if not out:
+        out = tok.text
+    # Never cut mid-word: a blind [:80] produced "... as pet for catc".
+    if len(out) > 60:
+        out = out[:60].rsplit(" ", 1)[0].rstrip(",;:")
+    return out
+
+
 def frames(sent_doc):
     out = []
     for tok in sent_doc:
@@ -74,35 +99,35 @@ def frames(sent_doc):
 
         if lemma in HAS_PART:
             for o in objs:
-                out.append(("has_part", head_of(o)))
+                out.append(("has_part", head_of(o), np_span(o)))
         elif lemma in MADE_OF:
             if ptext in ("of", "from", "mainly of", "primarily of"):
                 for o in pobj:
-                    out.append(("made_of", head_of(o)))
+                    out.append(("made_of", head_of(o), np_span(o)))
         elif lemma in CAUSES:
             for o in objs:
-                out.append(("causes", head_of(o)))
+                out.append(("causes", head_of(o), np_span(o)))
         elif lemma in LOCATED:
             if ptext in ("in", "to", "on"):
                 for o in pobj:
-                    out.append(("located_in", head_of(o)))
+                    out.append(("located_in", head_of(o), np_span(o)))
         elif lemma in USED:
             if ptext in ("for", "to", "as"):
                 for o in pobj + objs:
-                    out.append(("used_for", head_of(o)))
+                    out.append(("used_for", head_of(o), np_span(o)))
         elif lemma == "be":
             for o in objs:
                 rel = "is_a" if o.pos_ in ("NOUN", "PROPN", "ADJ") else None
                 if rel:
-                    out.append((rel, head_of(o)))
+                    out.append((rel, head_of(o), np_span(o)))
             if ptext in ("of", "in") and any(
                     c.text.lower() == "part" for c in tok.children):
                 for o in pobj:
-                    out.append(("part_of", head_of(o)))
+                    out.append(("part_of", head_of(o), np_span(o)))
         elif lemma == "belong":
             if ptext == "to":
                 for o in pobj:
-                    out.append(("part_of", head_of(o)))
+                    out.append(("part_of", head_of(o), np_span(o)))
     return out
 
 
@@ -119,7 +144,7 @@ def main():
         for sent in doc.sents:
             if any(t.text.lower() in NEG for t in sent):
                 continue
-            for rel, tgt in frames(sent):
+            for rel, tgt, span in frames(sent):
                 if not tgt or len(tgt) < 3 or tgt == subj:
                     continue
                 # Same head test the regex extractor needed: a target must be a
@@ -128,6 +153,7 @@ def main():
                 if tgt not in KNOWN and not _is_noun(tgt):
                     continue
                 edges.append({"subject": subj, "relation": rel, "target": tgt,
+                              "target_span": span,
                               "evidence": sent.text[:150]})
     by = {}
     for e in edges:

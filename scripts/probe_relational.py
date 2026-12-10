@@ -18,12 +18,13 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--arm", choices=["on", "off"], default="off")
 args = ap.parse_args()
 # The relational ROUTE needs the edges loaded; measure route+edges together.
+# Both features are default-ON now, so the "off" arm must set "0" explicitly.
 if args.arm == "on":
-    os.environ["RAVANA_EXTRACTED_EDGES"] = "1"
-    os.environ["RAVANA_RELATION_ROUTE"] = "1"
-else:
     os.environ.pop("RAVANA_EXTRACTED_EDGES", None)
     os.environ.pop("RAVANA_RELATION_ROUTE", None)
+else:
+    os.environ["RAVANA_EXTRACTED_EDGES"] = "0"
+    os.environ["RAVANA_RELATION_ROUTE"] = "0"
 
 QS = [
     ("what is pollution causing", "pollution"),
