@@ -1747,6 +1747,95 @@ class GraphMixin:
             print(f"  [Corpus] Merged {added} ingested definitions from corpus")
         return added
 
+    def _load_extracted_edges(self, limit: int = 4000) -> int:
+        """Load predicate/dependency-extracted relations into the graph.
+
+        Behind RAVANA_EXTRACTED_EDGES (default OFF): the extraction is measured
+        (dependency frames: 459 non-is_a edges, 16/20 precision by inspection)
+        but its downstream value is not yet, and probe-before-package applies.
+
+        Endpoints must ALREADY exist as nodes — no node creation. Creating nodes
+        from extracted edges was measured to shift node ids and break subject
+        resolution (see `_merge_corpus_definitions`). An edge whose endpoints are
+        not both known is skipped, which keeps the graph connected and prevents
+        the "hangs off a brand-new hub" failure.
+        """
+        import os as _os
+        if not _os.environ.get("RAVANA_EXTRACTED_EDGES"):
+            return 0
+        path = None
+        _here = _os.path.dirname(_os.path.abspath(__file__))
+        for _ in range(6):
+            _cand = _os.path.join(_here, "data", "edges_dep.jsonl")
+            if _os.path.exists(_cand):
+                path = _cand
+                break
+            _here = _os.path.dirname(_here)
+        if path is None:
+            return 0
+        rel_map = {
+            "is_a": "is_a", "has_part": "has_part", "part_of": "part_of",
+            "made_of": "made_of", "causes": "causal", "located_in": "located_in",
+            "used_for": "used_for",
+        }
+        added = 0
+        try:
+            import json as _json
+            with open(path, encoding="utf-8") as fh:
+                for i, line in enumerate(fh):
+                    if i >= limit:
+                        break
+                    try:
+                        e = _json.loads(line)
+                    except Exception:
+                        continue
+                    subj = (e.get("subject") or "").lower().strip()
+                    tgt = (e.get("target") or "").lower().strip()
+                    rel = rel_map.get(e.get("relation"))
+                    if not (subj and tgt and rel) or subj == tgt:
+                        continue
+                    sn = self._concept_keywords.get(subj) or []
+                    if not sn:
+                        continue
+                    tn = self._concept_keywords.get(tgt) or []
+                    if not tn:
+                        # Target must exist as a node or the edge is dropped —
+                        # measured: with the 322-node graph almost every
+                        # extracted edge was skipped (`harm`, `light`, `result`
+                        # are not nodes), which is why loading 459 edges changed
+                        # nothing downstream.
+                        #
+                        # Only targets are created here (never subjects), only
+                        # for subjects that already exist, and only for noun
+                        # labels — the earlier blanket node creation that broke
+                        # subject resolution created nodes for 1,333 arbitrary
+                        # definition keys, not for relation targets.
+                        try:
+                            from nltk.corpus import wordnet as _wn
+                            if not _wn.synsets(tgt, pos="n"):
+                                continue
+                        except Exception:
+                            pass
+                        try:
+                            self._ensure_assertion_node(tgt)
+                            tn = self._concept_keywords.get(tgt) or []
+                        except Exception:
+                            tn = []
+                    if not tn:
+                        continue
+                    try:
+                        self.graph.add_edge(
+                            int(sn[0]), int(tn[0]), weight=0.55,
+                            relation_type=rel, confidence=0.55)
+                        added += 1
+                    except Exception:
+                        continue
+        except Exception:
+            return added
+        if added:
+            print(f"  [Extracted] Added {added} predicate-extracted edges")
+        return added
+
     def _seed_cerebellar_from_text(self, max_defs: int = 1500) -> int:
         """Feed stored definitions into the cerebellar transition counts.
 

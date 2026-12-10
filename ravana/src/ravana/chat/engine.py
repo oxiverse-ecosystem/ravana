@@ -2274,6 +2274,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._merge_corpus_definitions()
         except Exception:
             pass
+        # Predicate-extracted relations (RAVANA_EXTRACTED_EDGES, default off).
+        # MUST also be called here: wiring it only into the state-restore path
+        # meant a FRESH engine never loaded any of them (measured: 322 nodes,
+        # zero extracted edges, and the relational route therefore silent).
+        try:
+            self._load_extracted_edges()
+        except Exception:
+            pass
         # M3-E: seed the offline physics causal skeleton so counterfactual
         # simulation can forward-chain world-scale interventions (sun gone ->
         # no light -> no photosynthesis -> plants/animals die).
@@ -12319,6 +12327,24 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # cleared in process_turn's finally, so it cannot leak across turns.
         self._source_gate_ctx = ctx
 
+        # ── Relational edge answer (RAVANA_RELATION_ROUTE, default off) ──────
+        # Called HERE, not inside response_gen.generate(): the FOK/uncertainty
+        # gate answers "what is carbon part of" with a hedge long before
+        # generate() runs, so a hook placed there never fired (measured: the
+        # route worked in isolation and produced 4/10 in the pipeline).
+        try:
+            _rel_ans = None
+            _rel_fn = getattr(self, "_relational_edge_answer", None)
+            if _rel_fn is not None:
+                _rel_ans = _rel_fn(ctx)
+            if _rel_ans:
+                if getattr(self, "_trace_enabled", False):
+                    print("  [trace]   relational edge answer")
+                self._source_gate_ctx = None
+                return _rel_ans
+        except Exception:
+            pass
+
         # Behavior 2 (turn-end predictor analog): if the user's turn is a
         # preamble/fragment rather than a complete, answerable unit, hold with a
         # light acknowledgment + invitation to continue — don't dump a guessed
@@ -14720,6 +14746,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # only +20 survived a boot).
             try:
                 self._merge_corpus_definitions()
+            except Exception:
+                pass
+            # Predicate-extracted relations (RAVANA_EXTRACTED_EDGES, default
+            # off): measured extraction, unmeasured downstream value.
+            try:
+                self._load_extracted_edges()
             except Exception:
                 pass
 

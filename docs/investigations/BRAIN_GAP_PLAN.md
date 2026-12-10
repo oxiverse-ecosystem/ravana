@@ -972,3 +972,81 @@ holds, so they are NOT wired into the graph yet (no measured benefit). Getting
 real relations needs either a dependency parse over full article text
 (subject–verb–preposition–object frames) or a relations KB. That is the next
 slice, and it is where the remaining distance to the goal actually sits.
+
+### P8 — dependency-frame extraction: good edges, no downstream gain
+
+**H4 result.** A spaCy dependency-frame extractor (`scripts/extract_relations_dep.py`)
+raises non-is_a relations from **167 → 459 (2.7×)** on the same corpus, with
+**16/20 precision by inspection (0.80)** after requiring WordNet-noun targets:
+
+| relation | edges |
+|---|---|
+| has_part | ~173 |
+| located_in | ~100 |
+| made_of | ~84 |
+| used_for | ~47 |
+| causes | ~17 |
+| part_of | 9 |
+
+**P8 downstream test — NEGATIVE.** `scripts/probe_relational.py`, 10 relational
+questions, two separate engine boots:
+
+| arm | questions whose answer names an extracted target |
+|---|---|
+| edges OFF | **4/10** |
+| edges ON (`RAVANA_EXTRACTED_EDGES=1`) | **4/10** |
+
+No gain. The edges load correctly and the flag is therefore left **OFF** — a
+measured extraction with unmeasured/no downstream value does not ship on by
+default.
+
+**Why:** the answering routes do not traverse these relations. The planner reads
+typed causal/semantic edges; definitions answer the rest. `has_part`, `made_of`
+and `located_in` are produced but never consulted, so supplying them changes
+nothing.
+
+**So the bottleneck is ROUTE COVERAGE of relational question types, not edge
+supply.** Next falsifiable step: a relation-aware answering path for
+"what is X made of / part of / where is X found" that reads these edges directly
+— measured on the same 10 questions, bar ≥ +3 over the 4/10 baseline.
+
+### P9 — relational answering route: +5/10, shipped behind a flag (off)
+
+**Hypothesis confirmed.** The missing piece was a route, not edges.
+
+| arm | questions whose answer names an extracted edge target |
+|---|---|
+| off | **4/10** |
+| on (`RAVANA_RELATION_ROUTE=1` + `RAVANA_EXTRACTED_EDGES=1`) | **9/10** |
+
+Bar was +3; measured **+5**.
+
+**Three defects had to be found first, each by measurement:**
+
+1. The route was hooked inside `response_gen.generate()`, which the
+   FOK/uncertainty gate never lets run for relational questions — 4/10 with the
+   route "working" in isolation. Moved to the point where the turn context is
+   built.
+2. `_load_extracted_edges` was wired only into the state-RESTORE path, so a fresh
+   engine loaded none of them (322 nodes, zero extracted edges). Added the
+   `__init__` call → 453 nodes, 236 edges loaded.
+3. Subject resolution for relational questions **absorbs the relation word**:
+   "what is carbon part of" → subject `carbon part`, which has no node, so the
+   route returned None on every query. Now the route tries the span and then
+   progressively shorter prefixes.
+
+Two more bugs on the way: the intent regexes were written without their raw
+prefix, so every `\b` became a literal BACKSPACE byte (0x08) and no pattern could
+match; and the realizer has no frame for `made_of`/`part_of`, rendering
+"language is DIFFERENT FROM a grammar" — those relations now use grounded
+templates.
+
+**Surface quality is NOT shippable yet**, so the flag stays **OFF** by default:
+
+- "Carbon is part of group." — target lost its context ("group 14 of the periodic table")
+- "Fish is used for stability." — agreement error ("fish are"), and the question asked about fins
+- "Time is found in succession." — semantically weak
+
+16 unit tests pass. Next: target context recovery (keep the modifier phrase) and
+number/agreement handling in the template, then decide the default on a measured
+quality bar rather than on coverage alone.
