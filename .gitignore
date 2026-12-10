@@ -202,3 +202,9 @@ pre_registered/results/
 # IDE state
 .idea/
 .vscode/
+
+# Curated knowledge asset (548K, 936 definitions). CI and fresh checkouts need it:
+# without it the engine boots with ~15 definitions instead of ~1,480, and behaviour
+# that depends on its own knowledge base (honest uncertainty, productively using
+# learned vocabulary) silently changes — measured as CI-only test failures.
+!data/corpora/grounded_descriptions.txt
