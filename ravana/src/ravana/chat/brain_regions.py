@@ -562,7 +562,18 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
             print(f"  [consult_internal] singularized {s!r} -> {_sing!r}")
             s = _sing
     if hasattr(engine, "_definitions") and s in engine._definitions:
-        _ans = InternalAnswer(engine._definitions[s], "definition")
+        # Conversationalize before handing the stored text back: this is the site
+        # that emitted verbatim encyclopedia prose ("Water is a transparent,
+        # tasteless, odourless liquid (H2O)..."), measured at 52% recitation with
+        # a 0.00 stance rate. Fail-open to the verbatim text on any error.
+        _txt = engine._definitions[s]
+        try:
+            _conv = engine._converse_definition(s, _txt)
+            if _conv:
+                _txt = _conv
+        except Exception:
+            pass
+        _ans = InternalAnswer(_txt, "definition")
         print(f"  [consult_internal] HIT definition len={len(_ans.text)} preview={_ans.text[:120]!r}")
         return _ans
     if hasattr(engine, "hippocampal_buffer"):

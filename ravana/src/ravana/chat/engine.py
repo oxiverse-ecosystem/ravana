@@ -8821,8 +8821,6 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 _hon = self._human_like_uncertainty(_uctx)
                 if _hon:
                     return _hon[0]
-            else:
-                import sys as _sx2; print("GATE2 skip uw=%r ung=%r" % (_uw, self._subject_is_ungrounded(_uw) if _uw else None), file=_sx2.stderr)
         except Exception:
             pass
         # External information-gap signals (default OFF; see flag in __init__).
