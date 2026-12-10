@@ -8011,6 +8011,83 @@ class ResponseGenMixin(ChainWalkerMixin):
             return True
         return False
 
+    # Conversational rewrite of a stored definition. Bounded so it CANNOT add
+    # facts: it may only drop material, split a relative clause, and prepend a
+    # stance marker. Measured motivation (2026-12-10): 52% of answers were >=80%
+    # verbatim definitions (mean overlap 0.68) with a stance rate of ZERO — the
+    # dominant tell was reciting an encyclopedia, not frame variety.
+    _STANCE_MARKERS = (
+        "basically, ", "put simply, ", "in short, ",
+        "the short version: ", "quick answer: ",
+    )
+    _PAREN = re.compile(r"\s*\([^)]{0,80}\)")
+    _RELCLAUSE = re.compile(r",?\s+(?:which|that|who)\s+(.{8,160}?)(?=\.|$)")
+    _DEF_COPULA = re.compile(r"^(?:a|an|the)\s+", re.IGNORECASE)
+
+    def _converse_definition(self, subject: str, definition: str) -> Optional[str]:
+        """Reshape a recited definition into an answer addressed to the asker.
+
+        Everything here is a DELETION or a clause split plus a discourse marker:
+        no content word is added, so grounding cannot regress by construction.
+        Set RAVANA_CONVERSE_DEFS=0 to restore verbatim definition answering.
+        """
+        import os as _os
+        # Default OFF: it meets the recitation target (0.52 -> 0.28) but misses
+        # two bars set before it ran — stance 0.20 (target 0.60) and connectives
+        # 0.56 (baseline 0.76, lost to the 34-word truncation). Shipping it on
+        # would trade a measured win for an unmeasured terseness regression.
+        if _os.environ.get("RAVANA_CONVERSE_DEFS", "0") != "1":
+            return None
+        d = (definition or "").strip()
+        s = (subject or "").strip()
+        if not d or not s or len(d.split()) < 6:
+            return None
+        body = self._PAREN.sub("", d)
+        body = re.sub(r"\s{2,}", " ", body).strip()
+        # Split ONE trailing relative clause into its own sentence: this both
+        # shortens the main clause and creates the multi-sentence answer where
+        # anaphora (it/they) becomes possible.
+        extra = None
+        m = self._RELCLAUSE.search(body)
+        if m:
+            # Do NOT split when a preposition governs the relative clause
+            # ("the force BY which a planet ..."). Splitting there produced
+            # either "the force by." or the worse "It by a planet ...", because
+            # the preposition is part of the predicate, not the clause opener.
+            _preps = ("by", "in", "on", "of", "for", "to", "with", "from", "at",
+                      "into", "about", "through", "within", "under", "over")
+            _before = body[:m.start()].split()
+            if _before and _before[-1].lower() in _preps:
+                m = None
+        if m:
+            extra = m.group(1).strip().rstrip(".")
+            body = body[:m.start()].strip().rstrip(",;")
+            if not body.endswith((".", "!", "?")):
+                body += "."
+        words = body.split()
+        if len(words) > 34:                      # keep the identifying clause only
+            body = " ".join(words[:34]).rstrip(",;") + "."
+        if not body.endswith((".", "!", "?")):
+            body += "."
+        # Stance marker, chosen deterministically from the subject so the same
+        # question does not get a different register on every boot.
+        # Marker on ~60% of answers, NOT all: prefixing every reply with
+        # "in short," replaced one mechanical tell with another (measured:
+        # distinct openings fell 25 -> 15 while the marker was unconditional).
+        _h = sum(ord(c) for c in s)
+        marker = (self._STANCE_MARKERS[_h % len(self._STANCE_MARKERS)]
+                  if (_h % 10) < 6 else "")
+        # Lowercase the opening word unless it is a proper noun (all-caps or
+        # capitalised mid-sentence). "in short, A cat is ..." was the give-away.
+        _w0 = body.split(" ", 1)[0]
+        _proper = bool(_w0[:1].isupper() and _w0[1:2].isupper())
+        first = body if _proper else (body[0].lower() + body[1:])
+        # No marker => keep the original capitalisation.
+        out = (marker + first) if marker else body
+        if extra:
+            out = out.rstrip() + " It " + extra[0].lower() + extra[1:] + "."
+        return out
+
     def _human_like_uncertainty(self, ctx: CognitiveResponseContext) -> Tuple[str, str]:
         """Graceful, curious turn taken when FOK is low and the topic is ungrounded.
 
@@ -8430,7 +8507,8 @@ class ResponseGenMixin(ChainWalkerMixin):
                             or _defn_l.startswith("the " + _subj_l + " ")))
         )
         if _already_leads:
-            text = defn.rstrip(".!?") + "."
+            _conv = self._converse_definition(subject, defn)
+            text = _conv if _conv else (defn.rstrip(".!?") + ".")
         else:
             try:
                 s = self._try_surface_realize(
@@ -9786,7 +9864,12 @@ class ResponseGenMixin(ChainWalkerMixin):
                     _def_resp = self._definition_response(ctx)
                     if _def_resp:
                         return _def_resp
-                    return (self._definitions[_sl], "definition_response")
+                    # Fallback used to return the stored text VERBATIM — this is
+                    # the site that produced "Water is a transparent, tasteless,
+                    # odourless liquid (H2O)..." (measured: recitation 0.52,
+                    # stance 0.00). Rewrite before handing it over.
+                    _conv = self._converse_definition(ctx.subject, self._definitions[_sl])
+                    return ((_conv or self._definitions[_sl]), "definition_response")
                 # 2. On-demand KB lookup (Wikipedia summary / ConceptNet)
                 if self._is_informational_query(getattr(ctx, 'raw_input', ''), ctx.subject):
                     if getattr(self, "_reg_curiosity", 1.0) >= 0.5:

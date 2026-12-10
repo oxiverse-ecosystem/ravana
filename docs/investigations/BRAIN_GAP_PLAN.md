@@ -1131,3 +1131,53 @@ the network or a corpus-wide statistic.
 
 Verdicts identical. Regressions: 39 unit tests pass (taught words still used
 productively), relational battery unchanged at 9/10.
+
+### P12 — naturalness: measured baseline, one mechanism built, two bars missed
+
+**Baseline (25-prompt bank, one boot).** The mechanical feel was NOT the relation
+templates (they matched only 12% of answers, openings were 25/25 distinct). It was
+recitation: **52% of answers were ≥80% verbatim stored definitions**, mean overlap
+0.68, with a **stance rate of 0.00** — encyclopedia entries handed back unedited.
+
+**Research (3 parallel subagents, cited notes in the delegation logs).** Construction
+selection is competitive over a learned inventory (entrenchment + priming +
+discourse fit; basal-ganglia gating); anaphora is gated on uniqueness before
+accessibility (repeated name = costly but safe, ambiguous pronoun = cheap but
+unsafe); sentence-length variation is only partly a production constraint, and the
+subagent explicitly recommended the content-only test first because the sampler may
+be decoration. Confirmed in code: `rel_key` collapses every typed relation into
+`semantic`, and `DiscourseState` is rebuilt per sentence with `sentence_index=0`,
+so the pronoun counter can never rise.
+
+**Built (flag `RAVANA_CONVERSE_DEFS`, default OFF).** Deletion-only rewrite of a
+stored definition: strip parentheticals, split one trailing relative clause into
+its own sentence ("… a layer of ice on a solid surface. It forms from…"), cap at
+34 words, prepend a stance marker on ~60% of answers. No content word is added, so
+grounding cannot regress by construction.
+
+**Measured.**
+
+| metric | baseline | with rewrite | bar |
+|---|---|---|---|
+| recitation ≥0.80 | 0.52 | **0.28** | ≤0.25 — MISS (close) |
+| stance markers | 0.00 | **0.20** | ≥0.60 — MISS |
+| connectives | 0.76 | **0.56** | no regression — MISS |
+| mean words | 31.3 | 19.6 | — |
+| distinct openings | 25 | 23 | — |
+
+**Why it is off.** Recitation improved 46% and answers shortened 37%, but the
+34-word cap deleted the explanatory clauses that carried the connectives, and the
+stance markers only reach answers that come through this path. Two of three bars
+missed ⇒ not shipped.
+
+**Three bugs found on the way, all mine.** (1) The rewrite was wired into
+`_definition_response`, but the emitter was `consult_internal` in brain_regions.py —
+no effect at all until that site was patched. (2) Splitting a relative clause
+stranded its preposition: "the force by which…" → "the force by. It a planet…";
+fixed by refusing to split when a preposition governs the clause. (3) An
+unconditional stance marker replaced one mechanical tell with another (openings
+25 → 15); now occasional.
+
+**Next.** Keep the clause instead of truncating it (the frost answer shows the good
+shape: two sentences, "It" subject), which should restore connectives and raise
+stance without raising recitation. Re-measure on the same bank before enabling.
