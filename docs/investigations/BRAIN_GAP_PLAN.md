@@ -972,3 +972,40 @@ holds, so they are NOT wired into the graph yet (no measured benefit). Getting
 real relations needs either a dependency parse over full article text
 (subject–verb–preposition–object frames) or a relations KB. That is the next
 slice, and it is where the remaining distance to the goal actually sits.
+
+### P8 — dependency-frame extraction: good edges, no downstream gain
+
+**H4 result.** A spaCy dependency-frame extractor (`scripts/extract_relations_dep.py`)
+raises non-is_a relations from **167 → 459 (2.7×)** on the same corpus, with
+**16/20 precision by inspection (0.80)** after requiring WordNet-noun targets:
+
+| relation | edges |
+|---|---|
+| has_part | ~173 |
+| located_in | ~100 |
+| made_of | ~84 |
+| used_for | ~47 |
+| causes | ~17 |
+| part_of | 9 |
+
+**P8 downstream test — NEGATIVE.** `scripts/probe_relational.py`, 10 relational
+questions, two separate engine boots:
+
+| arm | questions whose answer names an extracted target |
+|---|---|
+| edges OFF | **4/10** |
+| edges ON (`RAVANA_EXTRACTED_EDGES=1`) | **4/10** |
+
+No gain. The edges load correctly and the flag is therefore left **OFF** — a
+measured extraction with unmeasured/no downstream value does not ship on by
+default.
+
+**Why:** the answering routes do not traverse these relations. The planner reads
+typed causal/semantic edges; definitions answer the rest. `has_part`, `made_of`
+and `located_in` are produced but never consulted, so supplying them changes
+nothing.
+
+**So the bottleneck is ROUTE COVERAGE of relational question types, not edge
+supply.** Next falsifiable step: a relation-aware answering path for
+"what is X made of / part of / where is X found" that reads these edges directly
+— measured on the same 10 questions, bar ≥ +3 over the 4/10 baseline.

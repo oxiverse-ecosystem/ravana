@@ -14722,6 +14722,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 self._merge_corpus_definitions()
             except Exception:
                 pass
+            # Predicate-extracted relations (RAVANA_EXTRACTED_EDGES, default
+            # off): measured extraction, unmeasured downstream value.
+            try:
+                self._load_extracted_edges()
+            except Exception:
+                pass
 
             # Restore Phase 3 state
             ce_state = state.get('curiosity_engine_state', None)
