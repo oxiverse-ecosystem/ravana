@@ -1371,3 +1371,19 @@ function or even explain a for-loop; it answers with the knot definition. Any
 coding work starts from a measured zero, and the first task is a programming-
 sense disambiguation layer, without which every coding query returns the wrong
 homograph.
+
+### P15b — relative-clause predicates: recitation 0.28 -> 0.24
+
+Added 16 predicate verbs that only appear inside relative clauses ("the force BY
+WHICH a planet draws objects … it gives weight"). Propositions 3,008 -> **3,361**;
+used_for 320 -> **627**; causes 198 -> **244**.
+
+Recitation **0.24** (bar ≤0.15, still missed). Water now composes: "Water is an
+inorganic compound. It is used for …" — though the target span is clumsy.
+
+**Why the bar stays out of reach:** subjects like `sun` have no definition row at
+all, `cat` yields no parseable predicate ("kept by humans as a pet and for
+catching pests" has no whitelisted verb), and `light`/`moon` produce only an
+identity. Coverage per subject, not extraction cleverness, is the ceiling.
+
+Regression: 45 unit tests pass, grounding battery 0 diffs / 15.
