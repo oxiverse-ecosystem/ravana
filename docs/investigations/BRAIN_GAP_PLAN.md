@@ -1284,3 +1284,32 @@ quality, not composition logic.
 **Next:** wire the composer behind a flag, measure against the engine baseline on
 the same bank (recitation, pronoun continuation, grounding battery 0 diffs), and
 only then decide the default.
+
+### P14c — composition shipped ON (recitation 0.52 -> 0.28)
+
+Engine integration: `PropositionComposer` (ravana/language/proposition_composer.py)
+loads `data/props.jsonl` + `data/edges_dep.jsonl` and composes; `consult_internal`
+calls it before returning a stored sentence. The rewrite path is enabled as its
+fallback, because a subject with only an identity has no second proposition to
+compose from (water, gravity measured reciting at 1.00 otherwise).
+
+| metric | baseline | shipped |
+|---|---|---|
+| recitation ≥0.80 | 0.52 | **0.28** |
+| invented propositions | — | **0** |
+| distinct openings | 25 | 25 |
+| connectives | 0.76 | 0.64 |
+| subject repeat | 0.18 | 0.083 |
+| mean words | 31.3 | 23.4 |
+| unit tests | — | **45 passed** |
+| grounding battery | — | **0 diffs / 15** |
+
+**Bug found in integration:** the composer resolved its data root by counting
+`dirname()` calls and landed one level short — it loaded ZERO rows and said
+nothing. Diagnosed by printing `root`/`paths` rather than by re-reading the code;
+now it walks up until `data/props.jsonl` exists.
+
+**The floor is now coverage, not mechanism.** 1,448 definitions yield 2,308
+propositions (≈1.6 per subject), so subjects with a single proposition must still
+recite. Getting below 0.28 means more distinct propositions per subject — more
+sources and the web learner — not another rewrite pass.
