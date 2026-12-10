@@ -16,6 +16,15 @@ REL_BY_VERB = {
     "cause": "causes", "produce": "causes", "lead": "causes", "create": "causes",
     "contain": "has_part", "include": "has_part", "comprise": "has_part",
     "use": "used_for", "serve": "used_for",
+    # Predicates inside relative clauses. "Gravity is the force BY WHICH a planet
+    # draws objects ... ; it gives weight" only yields a proposition if these
+    # verbs are recognised — measured: without them gravity/light/moon/cat/sun
+    # had a single proposition each and therefore always recited.
+    "give": "used_for", "provide": "used_for", "supply": "used_for",
+    "emit": "causes", "release": "causes", "absorb": "causes",
+    "attract": "causes", "pull": "causes", "draw": "causes",
+    "heat": "causes", "cool": "causes", "protect": "used_for",
+    "store": "used_for", "carry": "used_for", "support": "used_for",
 }
 REL_BY_PREP = {"in": "located_in", "on": "located_in", "at": "located_in"}
 
