@@ -8064,9 +8064,32 @@ class ResponseGenMixin(ChainWalkerMixin):
             body = body[:m.start()].strip().rstrip(",;")
             if not body.endswith((".", "!", "?")):
                 body += "."
+        # Lead-in clauses stay: the 34-word cap deleted the explanatory material
+        # that carried the connectives (measured: connectives 0.76 -> 0.56). If
+        # the clause is long, SPLIT it at a real boundary and continue with a
+        # pronoun subject instead of dropping it.
+        _pron = "They" if getattr(self, "_subject_is_plural", lambda w: False)(s) else "It"
         words = body.split()
-        if len(words) > 34:                      # keep the identifying clause only
-            body = " ".join(words[:34]).rstrip(",;") + "."
+        if len(words) > 26:
+            # Split ONLY on a semicolon. Splitting on ", and " cut a list apart:
+            # "encoded, stored and retrieved" became "stored. It and retrieved".
+            _idx = body.rfind("; ")
+            if _idx > 40:
+                _tail2 = body[_idx + 2:].strip().rstrip(".")
+                body = body[:_idx].rstrip(",;") + "."
+                if _tail2:
+                    # Do not add a pronoun when the tail already opens with a
+                    # subject or an adjunct: that produced "It on Earth it gives".
+                    _before_tail = _tail2[0].lower() + _tail2[1:]
+                    _open = _tail2.split(" ", 1)[0].lower()
+                    if _open in ("it", "they", "this", "that", "these", "those",
+                                 "on", "in", "at", "for", "because", "when",
+                                 "while", "by", "from", "with", "as"):
+                        body = body.rstrip() + " " + _tail2[0].upper() + _tail2[1:] + "."
+                    else:
+                        body = body.rstrip() + " " + _pron + " " + _before_tail + "."
+        if len(body.split()) > 70:               # safety net only, not the normal path
+            body = " ".join(body.split()[:70]).rsplit(" ", 1)[0].rstrip(",;") + "."
         if not body.endswith((".", "!", "?")):
             body += "."
         # Stance marker, chosen deterministically from the subject so the same

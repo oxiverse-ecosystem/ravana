@@ -1181,3 +1181,35 @@ unconditional stance marker replaced one mechanical tell with another (openings
 **Next.** Keep the clause instead of truncating it (the frost answer shows the good
 shape: two sentences, "It" subject), which should restore connectives and raise
 stance without raising recitation. Re-measure on the same bank before enabling.
+
+### P13 — keeping the clause: not the easy fix it looked like
+
+Hypothesis: the 34-word truncation is what removed the connectives, so keep the
+clause and connectives return. **Falsified.**
+
+| metric | baseline | truncate@34 | keep-clause | bar |
+|---|---|---|---|---|
+| recitation ≥0.80 | 0.52 | 0.28 | **0.28** | ≤0.30 met |
+| connectives | 0.76 | 0.56 | **0.56** | ≥0.70 MISS |
+| stance | 0.00 | 0.20 | **0.20** | ≥0.35 MISS |
+| mean words | 31.3 | 19.6 | 21.3 | — |
+
+The clause is no longer cut (70-word safety net only, semicolon split), and the
+connectives still do not come back — because **splitting removes them**: "a layer
+of ice WHICH forms from vapour" becomes "a layer of ice. IT forms from vapour".
+The content survived; the connective did not.
+
+**Metric conflict, stated rather than resolved by tuning.** N5 counts subordinate
+clauses, but two short sentences with a pronoun subject is the *more* human shape —
+the anaphora research (Gundel/Hedberg/Zacharski; Ariel; Gordon/Grosz/Gilliom)
+says pronominalisation is what marks a referent as given. N5 therefore penalises
+the construction we want. N5 is NOT silently retired: it is reported as a metric
+that conflicts with the goal, and any replacement (pronoun-subject continuation
+rate) must be preregistered before it is measured, not after.
+
+**Two bugs found in this iteration.** Splitting on ", and " cut a list apart
+("encoded, stored and retrieved" → "stored. It and retrieved") — now semicolons
+only. And a blind pronoun prefix produced "It on Earth it gives weight" — the
+prefix is now skipped when the tail already opens with a subject or adjunct.
+
+Flag stays OFF: 1 of 3 bars met.
