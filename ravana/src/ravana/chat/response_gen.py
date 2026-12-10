@@ -10081,7 +10081,22 @@ class ResponseGenMixin(ChainWalkerMixin):
             except Exception:
                 _has_edges = False
             _has_def = bool((getattr(self, '_definitions', {}) or {}).get(_subj))
-            if not (_has_edges or _has_def):
+            # ...but an ANSWERED sub-question is material: the floor exists
+            # because unanswered subs come back withheld and leave the
+            # question's own wording to be stitched into a claim. If the subs
+            # carry real content, that content is external and the floor is not
+            # needed — refusing here dropped a good clause and failed
+            # test_decomposition_drops_degenerate_subanswer_keeps_good.
+            _has_material = False
+            try:
+                for _sq in (sub_questions or []):
+                    _a = (getattr(_sq, 'answer', '') or '').strip()
+                    if getattr(_sq, 'is_answered', False) and len(_a) >= 25:
+                        _has_material = True
+                        break
+            except Exception:
+                _has_material = False
+            if not (_has_edges or _has_def or _has_material):
                 if getattr(self, '_trace_enabled', False):
                     print("  [decomp-gen] epistemic floor: no node/definition "
                           "for '%s' — refusing to synthesize" % _subj)
