@@ -922,3 +922,53 @@ question.
 
 Regression: grounding battery **0 diffs**; `test_concept_consumer.py`
 **6 passed**.
+
+---
+
+## P7 — relation extraction from ingested knowledge (2026-12-09)
+
+**Design basis.** Vector-direction typing is falsified here (`_infer_relation_type`:
+59.4% overall, **0/13** causal; the 75.5% was circular —
+`docs/TYPING_ACCURACY_IS_CIRCULAR.md`). Relations are read off the PREDICATE, not
+off similarity geometry — the construction view (Goldberg 1995/2003;
+Tomasello 2003): "obsidian *forms when* lava cools" states a cause because of
+"forms when", not because the noun vectors are close.
+
+**Implementation.** `scripts/extract_relations.py` — a predicate-frame table
+(is_a, part_of, made_of, located_in, causes, used_for, has_part) with:
+noun-phrase boundary detection, **WordNet noun-head selection** (without it
+"is a hard, brittle crystalline solid" → "hard", "is a culturally … union" →
+"culturally"), negation-scope rejection, pointer-page rejection, and compound
+targets only when the two-word form is a known concept.
+
+**Measured precision: ~37/40 correct by inspection (0.925)**, above the 0.75 bar.
+Two iterations were required: fixed-N-word capture produced truncations
+("major theological | movement"), and last-token heads produced modifier heads.
+
+**Volume, and the honest problem:**
+
+| relation | edges |
+|---|---|
+| is_a | 1,355 |
+| has_part | 57 |
+| used_for | 31 |
+| part_of | 26 |
+| made_of | 22 |
+| causes | 17 |
+| located_in | 14 |
+
+**1,522 edges across 1,230 subjects — but only 167 (11%) are non-is_a.** One-line
+Wikipedia summaries are overwhelmingly copular ("X is a Y"), so the relationally
+useful labels stay sparse.
+
+**H3 falsified:** the hypothesis that the SOURCE was too short is wrong. Running
+the same extractor over the article INTRODUCTION (up to 5 sentences) produced
+**fewer** edges (29 vs 116 on 120 concepts) and fewer non-is_a (5 vs 12):
+introductions are narrative prose, not copular definitions, so copula-anchored
+frames match less.
+
+**Consequence.** `is_a` edges duplicate knowledge the definition store already
+holds, so they are NOT wired into the graph yet (no measured benefit). Getting
+real relations needs either a dependency parse over full article text
+(subject–verb–preposition–object frames) or a relations KB. That is the next
+slice, and it is where the remaining distance to the goal actually sits.
