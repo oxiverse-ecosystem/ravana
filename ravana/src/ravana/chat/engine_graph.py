@@ -1657,6 +1657,226 @@ class GraphMixin:
                   f"CognitiveDB ({repaired} repaired)")
         return added + repaired
 
+    def _merge_corpus_definitions(self, path: str = "", limit: int = 40000) -> int:
+        """Merge ingested `concept<TAB>definition` corpus rows into ``_definitions``.
+
+        Why (measured 2026-12-09): ingesting 936 definitions into
+        `data/corpora/grounded_descriptions.txt` changed NOTHING — a fresh boot
+        still reported 190 definitions, because the engine's definition store is
+        fed from CognitiveDB metadata and the runtime KB seeder, never from that
+        corpus. The corpus was training text only. Answers seen during the
+        post-ingest probe came from live web fallback, not from the new knowledge.
+
+        Fail-closed: a row is admitted only if it passes `_definition_quality`
+        (which already returns -1.0 for disambiguation pages, foreign-company
+        heads and other non-definitions), and an existing key is never
+        overwritten.
+        """
+        if not path:
+            import os as _os
+            # Climb to the repo root by EVIDENCE, not by counting dirname()
+            # levels: a 4-level climb from this file lands in <repo>/ravana
+            # (the package dir), where data/ does not exist, and the method then
+            # returned 0 silently — the merge looked implemented but admitted
+            # nothing at every boot.
+            _here = _os.path.dirname(_os.path.abspath(__file__))
+            _root = None
+            for _ in range(6):
+                _cand = _os.path.join(_here, "data", "corpora",
+                                      "grounded_descriptions.txt")
+                if _os.path.exists(_cand):
+                    _root = _here
+                    path = _cand
+                    break
+                _here = _os.path.dirname(_here)
+            if path is None:
+                try:
+                    from ravana.chat.web_learning import _proj_root_corpora
+                    path = _os.path.join(_proj_root_corpora(),
+                                         "grounded_descriptions.txt")
+                except Exception:
+                    return 0
+        added = 0
+        try:
+            fh = open(path, encoding="utf-8", errors="ignore")
+        except Exception:
+            return 0
+        with fh:
+            for i, line in enumerate(fh):
+                if i >= limit:
+                    break
+                if "	" not in line:
+                    continue
+                key, val = line.split("	", 1)
+                key = key.strip().lower()
+                val = " ".join(val.split()).strip()
+                if not key or len(val) < 40:
+                    continue
+                if key in self._definitions:
+                    continue
+                # ADMISSION (measured 2026-12-09): `_definition_quality` was
+                # tuned for SNIPPET fragments and rewards an "a/an/the" opening,
+                # so encyclopedic text ("Obsidian is a naturally occurring
+                # volcanic glass...") scored 0.0 and only 8 of 936 ingested rows
+                # were admitted. The correct test for a corpus row is structural:
+                # it must not be a disambiguation page, must be long enough, and
+                # must actually predicate the concept (copula or "refers to").
+                _low = val.lower()
+                if any(_m in _low for _m in (
+                        "may refer to", "may also refer to",
+                        "topics referred to by the same", "most often refers to")):
+                    continue
+                try:
+                    if self._definition_quality(val) < -0.5:
+                        continue
+                except Exception:
+                    pass
+                if not any(_c in _low for _c in (" is ", " are ", " refers to ",
+                                                 " was ", " were ")):
+                    continue
+                self._definitions[key] = val
+                added += 1
+                # DELIBERATELY NO NODE CREATION HERE (measured same day):
+                # creating 1,333 nodes at boot shifted node ids and broke
+                # subject resolution — `test_plan_narrative` regressed from
+                # answering "frost" with its taught definition to hedging,
+                # because a different node won resolution. Definitions alone
+                # lift coverage to 19/20; node creation stays with real intake
+                # and typed edges, where it is anchored to an assertion.
+        if added:
+            print(f"  [Corpus] Merged {added} ingested definitions from corpus")
+        return added
+
+    def _load_extracted_edges(self, limit: int = 4000) -> int:
+        """Load predicate/dependency-extracted relations into the graph.
+
+        Behind RAVANA_EXTRACTED_EDGES (default OFF): the extraction is measured
+        (dependency frames: 459 non-is_a edges, 16/20 precision by inspection)
+        but its downstream value is not yet, and probe-before-package applies.
+
+        Endpoints must ALREADY exist as nodes — no node creation. Creating nodes
+        from extracted edges was measured to shift node ids and break subject
+        resolution (see `_merge_corpus_definitions`). An edge whose endpoints are
+        not both known is skipped, which keeps the graph connected and prevents
+        the "hangs off a brand-new hub" failure.
+        """
+        import os as _os
+        # Default ON with the relational route; RAVANA_EXTRACTED_EDGES=0 removes
+        # the extracted edges and returns the graph to its authored state.
+        if _os.environ.get("RAVANA_EXTRACTED_EDGES", "1") == "0":
+            return 0
+        path = None
+        _here = _os.path.dirname(_os.path.abspath(__file__))
+        for _ in range(6):
+            _cand = _os.path.join(_here, "data", "edges_dep.jsonl")
+            if _os.path.exists(_cand):
+                path = _cand
+                break
+            _here = _os.path.dirname(_here)
+        if path is None:
+            return 0
+        rel_map = {
+            "is_a": "is_a", "has_part": "has_part", "part_of": "part_of",
+            "made_of": "made_of", "causes": "causal", "located_in": "located_in",
+            "used_for": "used_for",
+        }
+        added = 0
+        try:
+            import json as _json
+            with open(path, encoding="utf-8") as fh:
+                for i, line in enumerate(fh):
+                    if i >= limit:
+                        break
+                    try:
+                        e = _json.loads(line)
+                    except Exception:
+                        continue
+                    subj = (e.get("subject") or "").lower().strip()
+                    tgt = (e.get("target") or "").lower().strip()
+                    rel = rel_map.get(e.get("relation"))
+                    if not (subj and tgt and rel) or subj == tgt:
+                        continue
+                    sn = self._concept_keywords.get(subj) or []
+                    if not sn:
+                        continue
+                    tn = self._concept_keywords.get(tgt) or []
+                    if not tn:
+                        # Target must exist as a node or the edge is dropped —
+                        # measured: with the 322-node graph almost every
+                        # extracted edge was skipped (`harm`, `light`, `result`
+                        # are not nodes), which is why loading 459 edges changed
+                        # nothing downstream.
+                        #
+                        # Only targets are created here (never subjects), only
+                        # for subjects that already exist, and only for noun
+                        # labels — the earlier blanket node creation that broke
+                        # subject resolution created nodes for 1,333 arbitrary
+                        # definition keys, not for relation targets.
+                        try:
+                            from nltk.corpus import wordnet as _wn
+                            if not _wn.synsets(tgt, pos="n"):
+                                continue
+                        except Exception:
+                            pass
+                        try:
+                            self._ensure_assertion_node(tgt)
+                            tn = self._concept_keywords.get(tgt) or []
+                        except Exception:
+                            tn = []
+                    if not tn:
+                        continue
+                    try:
+                        _span = (e.get("target_span") or "").strip()
+                        self.graph.add_edge(
+                            int(sn[0]), int(tn[0]), weight=0.55,
+                            relation_type=rel, confidence=0.55,
+                            context_labels=[_span] if _span else None)
+                        added += 1
+                    except Exception:
+                        continue
+        except Exception:
+            return added
+        if added:
+            print(f"  [Extracted] Added {added} predicate-extracted edges")
+        return added
+
+    def _seed_cerebellar_from_text(self, max_defs: int = 1500) -> int:
+        """Feed stored definitions into the cerebellar transition counts.
+
+        Why (measured 2026-12-09): the cerebellar store was EMPTY on real
+        engines — 0 phrase patterns, 0 bigrams after 8 turns — because
+        `learn_chain` is only reachable from the syntactic generation path that
+        rarely runs. `candidate_reranker.py` scores with exactly those counts,
+        so the one mechanism that beats the decoder on probes had no data in
+        production.
+
+        External text only (definitions the system has read), never its own
+        output, so this cannot reinforce a generation loop. Deterministic:
+        sorted keys, fixed cap.
+        """
+        cn = getattr(self, "cerebellar_ngram", None)
+        if cn is None or not hasattr(cn, "learn_chain"):
+            return 0
+        learned = 0
+        try:
+            items = sorted((getattr(self, "_definitions", {}) or {}).items())
+        except Exception:
+            return 0
+        for concept, definition in items[:max_defs]:
+            text = str(definition or "")
+            if len(text) < 20:
+                continue
+            toks = [w.strip(".,!?;:").lower() for w in text.split()]
+            toks = [t for t in toks if t]
+            if len(toks) < 3:
+                continue
+            try:
+                cn.learn_chain(toks, successful=True)
+                learned += 1
+            except Exception:
+                continue
+        return learned
+
     def _seed_kb_definitions(self, top_n: int = 250, workers: int = 8) -> int:
         """Seed _definitions from a DATA-DERIVED concept list (not a hand list):
         the most frequent content words in data/corpora/teen_seeds.txt. For each

@@ -390,6 +390,7 @@ def train_decoder_grounded(engine, nd, n_passes=30, pp=500, si=5,
                               for w in desc.split()],
                 freeze_core=freeze_core,
                 sensorimotor_conditioning=av,
+                identity_vec=gv,
                 scheduled_eps=scheduled_eps,
                 aux_lambda=aux_lambda)
             total += 1
@@ -490,7 +491,24 @@ def _gen_one(engine, nd, concept, av, W_sm, glove_fn, anchor_desc=None):
     SAME algorithm the engine runs. Falls back to autoregressive generation when
     no trajectory is available (fail-closed).
     """
-    init = (W_sm @ np.asarray(av, dtype=np.float32)[:65]).astype(np.float32)
+    # P0: mirror the fitted projection exactly — W_sm may be identity-
+    # concatenated (129 wide), in which case the subject's own GloVe vector
+    # must be appended just as inference does. Slicing to 65 here was the
+    # same asymmetry that crashed training.
+    _sig = np.asarray(av, dtype=np.float32).reshape(-1)
+    _in_dim = int(np.asarray(W_sm).shape[1])
+    if _in_dim > _sig.shape[0]:
+        _gv = None
+        try:
+            _gv = glove_fn(concept)
+        except Exception:
+            _gv = None
+        if _gv is not None:
+            _sig = np.concatenate([_sig, np.asarray(_gv, dtype=np.float32).reshape(-1)])
+        else:
+            _sig = np.concatenate([_sig, np.zeros(_in_dim - _sig.shape[0],
+                                                 dtype=np.float32)])
+    init = (np.asarray(W_sm, dtype=np.float32) @ _sig[:_in_dim]).astype(np.float32)
     nn = np.linalg.norm(init)
     if nn > 0:
         init = init / nn
@@ -817,6 +835,13 @@ def _mode_linggen(args):
     t0 = _time.time()
     eng = CognitiveChatEngine(dim=args.dim, seed=args.seed, baby_mode=True)
     nd = eng.neural_decoder
+    # P0 scale fix (BRAIN_GAP_PLAN.md): the shipped learning rates move the
+    # output projection by ~2e-7 relative per step (measured: overfitting 20
+    # sentences for 8 epochs left exact CE at 9.79 vs 9.74 uniform). Sweep on
+    # the overfit sanity test: 1x flat (9.776), 10x 9.595, 30x 8.428, 60x
+    # diverges (11.7), 150x diverges. 30 is the best stable value; set here
+    # rather than as a module default so other training paths are unchanged.
+    nd._lr_scale = 30.0
 
     # 1) Grounded harvest.
     #

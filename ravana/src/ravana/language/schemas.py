@@ -2,6 +2,7 @@ import numpy as np
 import random
 from typing import Dict, List, Tuple, Optional
 from ravana.core.vsa import VSAManager, VSASchema, cosine_sim
+from ravana.randomness import surface_rng as _srng
 
 class SchemaLibrary:
     """A library of learned syntactic utterance schemas stored as VSA structures.
@@ -53,7 +54,7 @@ class SchemaLibrary:
         for s in valid_schemas:
             success_rate = s.success_count / max(1, s.usage_count)
             # Higher dopamine tone increases exploration/randomness
-            noise = random.random() * dopamine_tone * 0.3
+            noise = _srng().random() * dopamine_tone * 0.3
             scores.append(success_rate + noise)
             
         best_idx = int(np.argmax(scores))

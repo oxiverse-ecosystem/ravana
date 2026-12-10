@@ -439,6 +439,13 @@ class GenerationMixin:
                     vsa_sentence = self.schema_library.realize_sentence(vsa_schema, fillers, embeddings)
                     if vsa_sentence and getattr(self, '_trace_enabled', False):
                         print(f"  [trace] VSA Schema realized: {vsa_sentence}")
+                    # P5: the VSA realization used to be computed and
+                    # DISCARDED (only a trace print). Use it as a surface
+                    # FALLBACK — only when the primary realizer produced
+                    # nothing — so it can add a surface without ever
+                    # overriding a working one.
+                    if vsa_sentence and not str(sentence or "").strip():
+                        sentence = vsa_sentence
                 except Exception as e:
                     if getattr(self, '_trace_enabled', False):
                         print(f"  [trace] VSA realization skipped: {e}")
@@ -448,15 +455,25 @@ class GenerationMixin:
                 # Learn from this chain for cerebellar n-gram
                 if len(utterances) > 0:
                     chain_labels = [frame.subject_concept or "it", frame.verb_phrase, frame.object_concept]
-                    self.cerebellar_ngram.learn_chain(chain_labels, successful=True)
+                    # P5: the cerebellar n-gram used to learn every chain as
+                    # successful=True (hardcoded), so it reinforced whatever it
+                    # produced regardless of whether it was speakable. Use the
+                    # emission verdict instead.
+                    try:
+                        _emit_ok = bool(str(sentence or "").strip()) and not _is_word_salad(
+                            str(sentence), subject=ctx.subject)
+                    except Exception:
+                        _emit_ok = bool(str(sentence or "").strip())
+                    self.cerebellar_ngram.learn_chain(chain_labels, successful=_emit_ok)
                     # C4 fix: write the phrase:{relation} key that the reader
                     # (SurfaceRealizer._select_verb_phrase) already queries.
                     self.cerebellar_ngram.learn_phrase(
                         relation=frame.relation_type,
                         verb_phrase=frame.verb_phrase,
-                        successful=True,
+                        successful=_emit_ok,
                     )
-                    VerbLexicon.reinforce(relation, frame.verb_phrase, success=1.0)
+                    VerbLexicon.reinforce(relation, frame.verb_phrase,
+                                          success=1.0 if _emit_ok else 0.0)
 
             if utterances:
                 return " ".join(utterances)
@@ -883,7 +900,8 @@ class GenerationMixin:
 
     def _final_emit_guard(self, text: str, ctx, strategy: str = "") -> str:
         if strategy in ("counterfactual_simulation", "emotional_empathy",
-                        "creative_generation", "seeded_relation"):
+                        "creative_generation", "seeded_relation",
+                        "plan_narrative"):
             return text
         # Research item B fix: a response surfaced verbatim from a verified web
         # source (web_direct_answer) is externally-grounded content, NOT RAVANA's
@@ -1310,6 +1328,27 @@ class GenerationMixin:
         # hippocampal -> neocortex during sleep) and are marked consolidated so
         # they are not re-drained next cycle.
         try:
+            # Replay reactivation (CLS): a sleep cycle rehearses
+            # high-confidence buffer traces, incrementing their rehearsal
+            # counts so the >=2 graduation bar below is reachable by
+            # sleep alone. Previously only retrieval queries incremented
+            # rehearsal (HippocampalReplay keeps its own disjoint
+            # buffer), so buffer-only facts could never drain (P2
+            # isolation probe, BRAIN_GAP_PLAN.md).
+            try:
+                _all_facts = list(
+                    getattr(self.hippocampal_buffer, "_all_facts", []) or [])
+                if not _all_facts:
+                    _all_facts = [f for v in (
+                        getattr(self.hippocampal_buffer, "facts", {})
+                        or {}).values() for f in (v or [])]
+                for _f in _all_facts:
+                    if (float(getattr(_f, "confidence", 0.0) or 0.0) >= 0.7
+                            and not getattr(_f, "consolidated", False)):
+                        _f.rehearsal_count = int(
+                            getattr(_f, "rehearsal_count", 1) or 1) + 1
+            except Exception:
+                pass
             _cands = self.hippocampal_buffer.get_consolidation_candidates()
             _graduated = 0
             _user_skipped = 0
@@ -1370,6 +1409,19 @@ class GenerationMixin:
                         # toward the corroboration threshold.
                         _reh = int(getattr(_ft, 'rehearsal_count', 0) or 0)
                         _corr = _clamp01(_reh / 4.0)
+                        # Ensure endpoint nodes exist (mirrors the live
+                        # assertion path): the intake gate only LOOKS UP
+                        # nodes (_node_id), so a fact about new entities
+                        # would silently write nothing — and was then
+                        # marked consolidated anyway (P2 isolation probe).
+                        _ensure = getattr(
+                            self, "_ensure_assertion_node", None)
+                        if callable(_ensure):
+                            try:
+                                _ensure(_ft.subject)
+                                _ensure(_ft.object)
+                            except Exception:
+                                pass
                         _verdict = _intake.intake(
                             _fact, _Prov(source_type="retrieved",
                                          corroboration=_corr))
@@ -1381,6 +1433,18 @@ class GenerationMixin:
                             # changed (e.g. the incumbent was superseded).
                             _held += 1
                             continue
+                        # Verify the write landed before graduating: a
+                        # route that wrote nothing (missing nodes) must
+                        # not be marked consolidated (silent loss).
+                        try:
+                            _sid = _ensure(_ft.subject) if callable(_ensure) else None
+                            _oid = _ensure(_ft.object) if callable(_ensure) else None
+                            if (_sid is None or _oid is None
+                                    or self.graph.get_edge(_sid, _oid) is None):
+                                _held += 1
+                                continue
+                        except Exception:
+                            pass
                     else:
                         # Host without a gate (no _get_knowledge_intake): keep
                         # the legacy write. There is no gate to override here.
@@ -2027,6 +2091,28 @@ class GenerationMixin:
         return filtered
 
     def _ground_query(self, text: str) -> Tuple[str, float, str]:
+        """Grounding + prefrontal goal maintenance (P5).
+
+        Every resolution path funnels through here, so the resolved topic is
+        appended to `_prefrontal_buffer` in ONE place. The buffer used to be
+        read in four places and appended to nowhere, so the PFC gate could
+        never fire; keeping the write at the choke point means it cannot drift
+        out of sync with the readiness of the topic again.
+        """
+        _r = self._ground_query_impl(text)
+        try:
+            _topic = (_r[0] if isinstance(_r, tuple) and _r else "") or ""
+            _pbuf = getattr(self, "_prefrontal_buffer", None)
+            if isinstance(_pbuf, list) and _topic:
+                _t = str(_topic).strip().lower()
+                if _t and (_pbuf[-1] if _pbuf else None) != _t:
+                    _pbuf.append(_t)
+                    del _pbuf[:-4]  # bounded capacity
+        except Exception:
+            pass
+        return _r
+
+    def _ground_query_impl(self, text: str) -> Tuple[str, float, str]:
         """Multi-strategy query grounding. Returns (subject, confidence, method).
 
         Strategies (tried in order):
@@ -2140,6 +2226,19 @@ class GenerationMixin:
             return (phrase_clean, 0.95, "exact_label")
         if phrase_clean in self._concept_keywords:
             return (phrase_clean, 0.90, "exact_keyword")
+
+        # Strategy A2.5: leading multi-word label match (P2-c, preregistered
+        # in BRAIN_GAP_PLAN.md). Relation questions leave the predicate
+        # inside the extracted phrase ("what does the zorblat portower
+        # connect to" -> "zorblat portower connect"), so the exact test
+        # above misses a subject that IS a stored multi-word label, and
+        # compositional grounding degrades to the head word alone -- whose
+        # only edges are episodic binders. Longest match wins so
+        # "new york city" beats "new york". Single-word labels are left to
+        # the existing paths (no behaviour change for them).
+        _lead = self._match_leading_concept_label(phrase_clean)
+        if _lead is not None:
+            return (_lead, 0.92, "leading_label")
 
         # Strategy C (moved before B)
 
@@ -2521,6 +2620,39 @@ class GenerationMixin:
                     best_score = avg_sim
                     best_word = w
         return best_word
+
+    def _match_leading_concept_label(self, phrase: str):
+        """Longest leading multi-word label present in the phrase.
+
+        P2-c (BRAIN_GAP_PLAN.md): relation questions leave the predicate in
+        the extracted phrase ("zorblat portower connect"), so exact matching
+        misses the real subject. Only multi-word labels (>=2 tokens) and
+        only at a word boundary starting the phrase; longest wins. Returns
+        None when nothing matches (single-word labels are untouched).
+        """
+        toks = [t for t in str(phrase or "").lower().split() if t]
+        if len(toks) < 2:
+            return None
+        labels = set(self._concept_labels) | set(self._concept_keywords)
+        try:
+            labels |= {str(getattr(n, "label", "")).lower()
+                       for n in getattr(self.graph, "nodes", {}).values()}
+        except Exception:
+            pass
+        multi = {l for l in labels if l and " " in l}
+        if not multi:
+            return None
+        # Scan every contiguous span, longest first, leftmost on ties: the
+        # PFC grounding path can hand back the ENTIRE question as the
+        # phrase ("what does the zorblat portower connect to" with
+        # qtype='how'), so a leading-only match never fires.
+        longest = max((len(l.split()) for l in multi), default=0)
+        for n in range(min(longest, len(toks)), 1, -1):
+            for i in range(0, len(toks) - n + 1):
+                cand = " ".join(toks[i:i + n])
+                if cand in multi:
+                    return cand
+        return None
 
     def _extract_topic(self, text: str, activated: List[int]) -> Tuple[str, str]:
         """Extract the main topic from input. Uses graph-activated concepts

@@ -134,6 +134,28 @@ class CodeConceptGraph:
                         self._add_edge(mod, alias.name, "exports")
         # Pass 2: function-scoped calls + assignments (needs enclosing scope).
         self._learn_body_edges(tree)
+        # Pass 3 (P4, BRAIN_GAP_PLAN.md): return expressions and docstrings.
+        # `contains` only records statement KINDS, so an explanation could say
+        # "has a Return" but never WHAT is returned -- the one piece a reader
+        # actually needs. Recorded from the AST, not authored.
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            _doc = ast.get_docstring(node)
+            if _doc:
+                _d = " ".join(_doc.split())[:160]
+                self._add_node(_d, "docstring")
+                self._add_edge(node.name, _d, "docstring")
+            for stmt in ast.walk(node):
+                if isinstance(stmt, ast.Return) and stmt.value is not None:
+                    try:
+                        _expr = ast.unparse(stmt.value)
+                    except Exception:
+                        _expr = ""
+                    _expr = " ".join(str(_expr).split())[:80]
+                    if _expr:
+                        self._add_node(_expr, "return_expr")
+                        self._add_edge(node.name, _expr, "returns")
 
     def _enclosing_functions(self, tree: ast.AST):
         """Yield (func_name, stmt) for every statement under each function,
@@ -219,6 +241,47 @@ class CodeConceptGraph:
         else:
             lines.append("    pass")
         return "\n".join(lines)
+
+    def explain_function(self, name: str) -> Optional[str]:
+        """Describe a LEARNED function from its typed edges (P4).
+
+        Composition order follows the worked-example/schema order a reader
+        needs: what it takes, what it calls, what it assigns, what it
+        returns. Returns None when the graph knows nothing about `name` --
+        the caller then refuses honestly instead of confabulating.
+        """
+        if name not in self.nodes:
+            return None
+        params = self.neighbors(name, "has_param")
+        calls = [c for c in self.neighbors(name, "calls")]
+        assigns = [a for a in self.neighbors(name, "assigns")]
+        returns = self.neighbors(name, "returns")
+        doc = self.neighbors(name, "docstring")
+        if not (params or calls or assigns or returns or doc):
+            return None
+        kind = self.nodes[name].get("kind", "token")
+        head = f"{name} is a {kind} that takes "
+        if params:
+            if len(params) == 1:
+                head += params[0]
+            else:
+                head += ", ".join(params[:-1]) + " and " + params[-1]
+        else:
+            head += "no arguments"
+        parts = [head]
+        if calls:
+            parts.append("it calls " + ", ".join(calls))
+        if assigns:
+            parts.append("it sets " + ", ".join(assigns))
+        if returns:
+            _ret = " or ".join(returns)
+            parts.append("and it returns " + _ret)
+        text = "; ".join(parts) + "."
+        if doc:
+            text += f" Its docstring says: {doc[0]}"
+            if not text.endswith("."):
+                text += "."
+        return text
 
     def stats(self) -> Dict[str, Any]:
         rels: Dict[str, int] = {}

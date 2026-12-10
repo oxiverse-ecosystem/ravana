@@ -39,6 +39,7 @@ import random
 from typing import Dict, Optional, List, Tuple
 from dataclasses import dataclass, field
 import re
+from ravana.randomness import surface_rng as _srng
 
 
 @dataclass
@@ -239,8 +240,8 @@ class SurfaceRealizer:
         At FE=0.0: p≈0, at FE=0.5: p≈0.45, at FE=1.0: p≈0.9
         """
         p_hedge = min(0.9, free_energy * 0.9)
-        if random.random() < p_hedge:
-            return random.choice(self.HEDGE_MORPHEMES)
+        if _srng().random() < p_hedge:
+            return _srng().choice(self.HEDGE_MORPHEMES)
         return ""
 
     def _generate_epistemic_frame(self, confidence_level: str,
@@ -280,7 +281,7 @@ class SurfaceRealizer:
         """
         if free_energy_drop < 0.1:
             return ""
-        if random.random() > free_energy_drop * 2.0:
+        if _srng().random() > free_energy_drop * 2.0:
             return ""
 
         templates_by_magnitude = {
@@ -303,7 +304,7 @@ class SurfaceRealizer:
         else:
             pool = templates_by_magnitude["small"]
 
-        return ", " + random.choice(pool)
+        return ", " + _srng().choice(pool)
 
     def _generate_question(self, subject: str, last_target: str,
                            concept_free_energy: Dict[str, float]) -> str:
@@ -346,7 +347,7 @@ class SurfaceRealizer:
                 "What do you think?",
             ]
 
-        return random.choice(pool)
+        return _srng().choice(pool)
 
     def realize(self, frame, discourse_context: DiscourseState,
                 dopamine_tone: float = 0.5,
@@ -473,7 +474,7 @@ class SurfaceRealizer:
         
         # ~20% chance of inserting an adverbial modifier before the verb
         adverbs = self.ADVERBIAL_MODIFIERS.get(rel_key, ["", "", "", "", ""])
-        adverb = random.choice(adverbs) if discourse_context.sentence_index > 0 else ""
+        adverb = _srng().choice(adverbs) if discourse_context.sentence_index > 0 else ""
         
         # Resolve hedge (kind of / sort of) from free energy
         hedge = self._compose_hedge(free_energy) if discourse_context.sentence_index > 0 else ""
@@ -584,7 +585,7 @@ class SurfaceRealizer:
         fe_drop = self._last_free_energy - free_energy
         reflective = self._generate_reflective_clause(fe_drop)
         if reflective and not has_punct and discourse_context.sentence_index > 0:
-            if random.random() < 0.25 and discourse_context.sentence_index == discourse_context.total_sentences - 1:
+            if _srng().random() < 0.25 and discourse_context.sentence_index == discourse_context.total_sentences - 1:
                 question = self._generate_question(subj, getattr(frame, 'target_concept', ''),
                                                    concept_fe)
                 if question:
@@ -602,7 +603,7 @@ class SurfaceRealizer:
                     discourse_context.sentence_index,
                     dopamine_tone
                 )
-                if marker and random.random() < 0.25:
+                if marker and _srng().random() < 0.25:
                     sentence = f"{marker}, {sentence}"
 
         if not has_punct:
@@ -639,6 +640,33 @@ class SurfaceRealizer:
             self._last_realize_incomplete = _why
             return ""
         self._last_realize_incomplete = None
+
+        # ── Cerebellar timing/sequence learning (P2b) ────────────────────────
+        # `learn_phrase` / `learn_chain` were only ever called from the
+        # syntactic pipeline (engine_generation.py:467), which answers only
+        # after every other route has declined — so on a real engine the
+        # cerebellar store stayed EMPTY: measured 0 phrase patterns and 0
+        # bigrams after 8 turns, `predict_phrase` empty 20/20. That starved the
+        # candidate reranker of its data source (candidate_reranker.py) and made
+        # the transition model unusable in production even though it scores far
+        # better than the decoder on probes.
+        #
+        # The realizer is the one place that KNOWS the relation and the verb
+        # phrase it actually produced, on every path. Recording it here is what
+        # a cerebellar forward model does: learn the produced sequence. Weights
+        # are counts, so this cannot corrupt a selection — it only adds the
+        # candidate for later turns.
+        if cerebellar_ngram is not None:
+            try:
+                if relation and verb:
+                    cerebellar_ngram.learn_phrase(
+                        relation=relation, verb_phrase=str(verb),
+                        successful=True)
+                _toks = [w.strip(".,!?").lower() for w in str(sentence).split()]
+                if len(_toks) >= 2:
+                    cerebellar_ngram.learn_chain(_toks, successful=True)
+            except Exception:
+                pass
 
         return sentence
 
@@ -752,7 +780,7 @@ class SurfaceRealizer:
         if si == 0 and not is_explain_mode:
             choices = ['svo', 'pseudo_cleft', 'cleft']
             weights = [0.85, 0.10, 0.05]
-            return random.choices(choices, weights=weights, k=1)[0]
+            return _srng().choices(choices, weights=weights, k=1)[0]
 
         # Rule 3: Pronoun subject -> only svo (other variants need full NP)
         if subject_is_pronoun:
@@ -761,7 +789,7 @@ class SurfaceRealizer:
         # Rule 4: Subsequent sentences in explain mode -> controlled diversity
         if is_explain_mode:
             # If we have an adverb and dopamine is high, front it
-            if has_adverb and dopamine_tone > 0.5 and random.random() < 0.3:
+            if has_adverb and dopamine_tone > 0.5 and _srng().random() < 0.3:
                 return 'adverb_fronted'
             # Otherwise distribute across SVO variants with STN fatigue penalty.
             # NOTE: 'as_for_topic' and 'topic_fronting_for' are intentionally
@@ -774,7 +802,7 @@ class SurfaceRealizer:
                                                   dopamine_tone, free_energy)
 
         # Rule 5: Subsequent sentences, high dopamine -> full diversity
-        if has_adverb and dopamine_tone > 0.5 and random.random() < 0.3:
+        if has_adverb and dopamine_tone > 0.5 and _srng().random() < 0.3:
             return 'adverb_fronted'
 
         choices = ['svo', 'left_dislocation', 'pseudo_cleft',
@@ -806,7 +834,7 @@ class SurfaceRealizer:
         if total <= 0:
             return 'svo'
         final_weights = [w / total for w in final_weights]
-        return random.choices(choices, weights=final_weights, k=1)[0]
+        return _srng().choices(choices, weights=final_weights, k=1)[0]
 
     def _apply_variant(self, variant: str, subject_phrase: str,
                         verb_phrase: str, object_phrase: str,
@@ -1198,7 +1226,40 @@ class SurfaceRealizer:
             if hasattr(cerebellar_ngram, 'predict_phrase'):
                 ngram_result = cerebellar_ngram.predict_phrase(relation, top_k=3)
                 if ngram_result:
-                    return list(ngram_result.keys())[0]
+                    phrases = list(ngram_result.keys())
+                    # Candidate reranking (candidate_reranker.py): when the
+                    # cerebellar returns more than one phrase, score each in
+                    # its LOCAL context (subject … object) with learned
+                    # transition statistics instead of trusting the phrase's
+                    # own weight alone. Flag-off by default: probe-before-
+                    # package, and the promotion bars are untouched.
+                    try:
+                        from ravana.chat.candidate_reranker import (
+                            pick_best, rerank_enabled)
+                        # Adapt decayed 0..1 weights to pseudo-counts: passing
+                        # the raw store made every transition smaller than the
+                        # add-0.5 smoothing term, flattening the ranking.
+                        from ravana.chat.candidate_reranker import (
+                            counts_from_bigram_store as _from_store)
+                        _counts = _from_store(
+                            getattr(cerebellar_ngram, "bigram", None))
+                        if (rerank_enabled() and len(phrases) > 1
+                                and isinstance(_counts, dict) and _counts
+                                and subject and object):
+                            _cands = [f"{subject} {p} {object}" for p in phrases]
+                            _best, _scored = pick_best(
+                                _cands, _counts,
+                                vocab_size=max(1000, len(_counts) * 10))
+                            if _best:
+                                # recover the phrase from "subject PHRASE object"
+                                _pre = len(subject) + 1
+                                _suf = -(len(object) + 1)
+                                _phrase = _best[_pre:_suf].strip()
+                                if _phrase:
+                                    return _phrase
+                    except Exception:
+                        pass
+                    return phrases[0]
 
         return VerbLexicon.select_verb(
             relation=relation,
@@ -1320,9 +1381,9 @@ class SurfaceRealizer:
         if dopamine_tone > 0.6 and len(markers) > 2:
             weights = [0.5 + dopamine_tone * (idx / len(markers))
                        for idx in range(len(markers))]
-            return random.choices(markers, weights=weights, k=1)[0]
+            return _srng().choices(markers, weights=weights, k=1)[0]
 
-        return random.choice(markers)
+        return _srng().choice(markers)
 
     def reset_turn(self):
         self._used_subjects.clear()

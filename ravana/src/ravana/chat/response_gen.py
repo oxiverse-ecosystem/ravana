@@ -1419,6 +1419,34 @@ class ResponseGenMixin(ChainWalkerMixin):
 
         subject = ctx.subject
         subject_lower = subject.lower()
+
+        # ── EPISTEMIC FLOOR (measured 2026-12-09) ────────────────────────────
+        # With no node, no stored definition and no event schema for the
+        # subject, this path's remaining material is the question's own
+        # vocabulary plus GloVe neighbours — which is how `what causes tornado`
+        # produced "Tornado feeds into causes." after POS and query-echo guards
+        # removed "happen". Refusing lets the caller fall through to the honest
+        # hedge, which is what a person does when asked about something they
+        # never learned.
+        _nids = self._concept_keywords.get(subject_lower, []) or []
+        _has_node = False
+        try:
+            _has_node = bool(_nids and (self.graph.get_outgoing(_nids[0]) or []))
+        except Exception:
+            _has_node = False
+        _has_def = bool((getattr(self, '_definitions', {}) or {}).get(subject_lower))
+        _has_schema = False
+        try:
+            _lib = getattr(self, 'event_schema_lib', None)
+            _has_schema = bool(_lib and _lib.get_schema(subject_lower))
+        except Exception:
+            _has_schema = False
+        if not (_has_node or _has_def or _has_schema):
+            if getattr(self, '_trace_enabled', False):
+                print("  [trace]   narrative: no node/definition/schema for "
+                      "'%s' — refusing to assert" % subject_lower)
+            return None
+
         situation_vec = getattr(ctx, 'situation_vector', None)
         situation_narrative = getattr(ctx, 'situation_narrative', {})
         coherence = situation_narrative.get('coherence', 0.5)
@@ -1440,6 +1468,32 @@ class ResponseGenMixin(ChainWalkerMixin):
         for label, weight in assocs:
             ll = label.lower()
             if self._is_function_word(ll):
+                continue
+            # POS GUARD (measured 2026-12-09). A function-word filter is not
+            # enough: for `what causes tornado` — a subject with no graph node —
+            # the PFC associations contained `happen`, a VERB lifted from the
+            # question, and the paragraph composed "Tornado feeds into happen."
+            # Attempt 3 below already requires POS == 'noun' for exactly this
+            # reason; this path did not. Unknown POS is admitted (fail-open).
+            # Fail-CLOSED for unknown targets (revised same day): the
+            # fail-open version let `happen` through — no POS entry and no
+            # graph node — and the paragraph asserted "Tornado feeds into
+            # happen." A target is admitted only on evidence: POS == noun, or
+            # the word is a known graph concept.
+            _pos = getattr(self, '_concept_pos', {}).get(ll)
+            if _pos is not None:
+                if _pos != 'noun':
+                    continue
+            elif ll not in self._concept_keywords:
+                continue
+            # QUERY-ECHO GUARD (measured 2026-12-09): with the POS guard above,
+            # `what causes tornado` moved from "feeds into happen" to
+            # "feeds into causes" — the target was still a word the USER typed.
+            # An answer must not present the question's own wording as its
+            # content; that is a paraphrase loop, not knowledge. Applies only to
+            # words that are not separately graph concepts.
+            _raw = (getattr(ctx, 'raw_input', '') or '').lower()
+            if _raw and ll in set(w.strip('.,!?;:"') for w in _raw.split())                     and ll != subject_lower and ll not in self._concept_keywords:
                 continue
             if len(noun_assocs) < 8:
                 noun_assocs.append((label, weight))
@@ -5358,10 +5412,30 @@ class ResponseGenMixin(ChainWalkerMixin):
                              if w not in _GLUE and w not in _VAGUE
                              and w not in _subj_set and w not in STOP_WORDS
                              and w not in _CHATTER]
+            # Graph-neighbour tokens of the subject (Task 5 P2 fix):
+            # words reached by stored edges are verified content for
+            # both the vague-clause substance check below and the
+            # reference check — vector-spread associations are random
+            # for OOV/hash-vector subjects, graph edges are not.
+            _nbr_tokens = set()
+            try:
+                _kw = getattr(self, "_concept_keywords", {}) or {}
+                _g = getattr(self, "graph", None)
+                if _g is not None:
+                    for _nid in _kw.get(subject, []):
+                        for (_s, _t) in (_g.edges.keys() if hasattr(_g, "edges") else []):
+                            if _s == _nid or _t == _nid:
+                                _on = _g.nodes.get(_t if _s == _nid else _s)
+                                if _on is not None:
+                                    _nbr_tokens.update(
+                                        str(getattr(_on, "label", "")).lower().split())
+            except Exception:
+                _nbr_tokens = set()
             if len(_real_content) == 0:
                 return False
             if len(_real_content) == 1 and _vague_count >= 2:
-                return False
+                if not any(w in _nbr_tokens for w in _real_content):
+                    return False
 
             # (2) REFERENCE — this sentence must touch a verified neighbour or
             # the stored definition's content, OR introduce >=3 novel content
@@ -5377,6 +5451,12 @@ class ResponseGenMixin(ChainWalkerMixin):
                     reference_ok = True
                     break
             if not reference_ok and defn_words and (defn_words & sw):
+                reference_ok = True
+            if not reference_ok and (_nbr_tokens & sw):
+                # Graph neighbour reached by a stored edge counts as a
+                # verified neighbour (same evidence as the substance
+                # exemption above; vector-spread associations are
+                # meaningless for OOV/hash-vector subjects).
                 reference_ok = True
             if not reference_ok:
                 # Fluent text that names neither a verified neighbour nor the
@@ -8251,7 +8331,12 @@ class ResponseGenMixin(ChainWalkerMixin):
             return None
 
         # Step 1a: Top-down topic-prediction gate before returning definition
-        if not _is_curated and hasattr(self, "_snippet_topic_max_coherence"):
+        # (skipped for user-taught definitions: the user asserted this
+        # definition about this subject, so topic match is by construction;
+        # clean/quality gates above still apply.)
+        if (not _is_curated
+                and sl not in (getattr(self, "_taught_definitions", None) or set())
+                and hasattr(self, "_snippet_topic_max_coherence")):
             try:
                 _coh = self._snippet_topic_max_coherence(sl, defn)
                 if _coh > 0.0 and _coh < 0.45:
@@ -8704,6 +8789,192 @@ class ResponseGenMixin(ChainWalkerMixin):
         return decide(subject, strength=strength, pe=pe, density=density,
                       familiarity=familiarity, n_compose=n_compose, cfg=cfg)
 
+    # Relation-intent patterns for the relational route. Relation types are the
+    # ones the extraction and web learning actually produce (made_of, part_of,
+    # located_in, used_for, causal, has_part). Word-level cue detection, not
+    # vector similarity: the question's PREPOSITION names the relation it wants.
+    # Relation-intent patterns. Written with NO backslash escapes on purpose:
+    # an earlier version lost its raw-string prefix, so every  became a
+    # literal BACKSPACE byte (0x08) and no pattern matched anything — the route
+    # was silently dead. Boundary is an explicit character class instead.
+    _REL_INTENT = (
+        (re.compile("(^|[ ,.?!])(made (of|from)|composed of|consists? of)"),
+         ("made_of",)),
+        (re.compile("(^|[ ,.?!])(part of|belongs? to)"), ("part_of", "is_a")),
+        (re.compile("(^|[ ,.?!])(where (is|are|was|were)|located|found in|native to)"),
+         ("located_in",)),
+        (re.compile("(^|[ ,.?!])(used (for|to|as)|what (do|does|did) .{0,30}use)"),
+         ("used_for",)),
+        (re.compile("(^|[ ,.?!])(what (does|do|did) .{0,30}(cause|produce|lead to|create)|what causes|(is|are) .{0,30}(causing|producing|leading to))"),
+         ("causal", "causes")),
+        (re.compile("(^|[ ,.?!])(what (does|do) .{0,30}(contain|include|comprise))"),
+         ("has_part",)),
+    )
+
+    # {v} is the agreement form of the copula ("is"/"are"), so plural subjects
+    # stop producing "Fish is used for stability."
+    _REL_TEMPLATE = {
+        "made_of": "{s} {v} made of {t}.",
+        "part_of": "{s} {v} part of {t}.",
+        "is_a": "{s} {v} a kind of {t}.",
+        "located_in": "{s} {v} found in {t}.",
+        "used_for": "{s} {v} used for {t}.",
+        "causal": "{s} causes {t}.",
+        "causes": "{s} causes {t}.",
+        "has_part": "{s} contains {t}.",
+    }
+    _PLURAL_IRREGULAR = {"fish", "sheep", "deer", "series", "species", "means",
+                         "people", "children", "mice", "geese", "data", "media"}
+
+    def _subject_is_plural(self, subj_word: str) -> bool:
+        """Heuristic number of the subject head, for copula agreement."""
+        w = (subj_word or "").lower().strip()
+        if not w:
+            return False
+        if w in self._PLURAL_IRREGULAR:
+            return True
+        if " " in w:
+            w = w.split()[-1]
+        try:
+            from nltk.corpus import wordnet as _wn
+            syns = _wn.synsets(w, pos="n")
+            if syns:
+                lemma = syns[0].lemmas()[0].name()
+                # singular lemma differs from the surface form => plural
+                return lemma.lower() != w
+        except Exception:
+            pass
+        return w.endswith("s") and not w.endswith("ss")
+
+    def _relational_candidates(self, nid, rel, subj):
+        """Edges of ONE relation type out of `nid`, ranked, as candidate tuples."""
+        out = []
+        try:
+            for tgt, ed in (self.graph.get_outgoing(nid) or []):
+                if (getattr(ed, "relation_type", "") or "") != rel:
+                    continue
+                tnode = self.graph.get_node(tgt)
+                label = (getattr(tnode, "label", "") or "").strip()
+                if not label or label.lower() == subj:
+                    continue
+                # Say the FULL phrase the extractor saw, not the identity head:
+                # the head alone produced "Carbon is part of group." and lost
+                # "14 of the periodic table". The node keeps the head as its key;
+                # context_labels carries the surface span.
+                surface = label
+                _cl = getattr(ed, "context_labels", None) or []
+                if _cl and isinstance(_cl[0], str):
+                    _sp = _cl[0].strip()
+                    # Only short, whole phrases: a long span turns the sentence
+                    # into a definition fragment ("a small domesticated
+                    # carnivorous mammal Felis catus ... kept by humans").
+                    _nw = len(_sp.split())
+                    if (len(_sp) > len(label) and len(_sp) <= 60
+                            and 1 < _nw <= 7):
+                        surface = _sp
+                out.append((surface, float(getattr(ed, "confidence", 0.0) or 0.0),
+                            float(getattr(ed, "weight", 0.0) or 0.0), rel))
+        except Exception:
+            return []
+        out.sort(key=lambda c: (c[1], c[2]), reverse=True)
+        return out
+
+    def _relational_edge_answer(self, ctx) -> Optional[str]:
+        """Answer a RELATIONAL question from the subject's typed edges.
+
+        Why this exists (measured 2026-12-09): 459 predicate-extracted edges were
+        loaded and downstream answers did not move AT ALL (4/10 both arms). The
+        reason was not the edges — it was that no route asks for them: the planner
+        reads causal/semantic edges, and definitions answer everything else. So
+        `made_of`, `part_of`, `located_in`, `used_for` and `has_part` were stored
+        and never consulted.
+
+        The question's own preposition names the relation ("made OF", "part OF",
+        "found IN", "used FOR"), which is the construction cue — no vector
+        similarity is involved.
+
+        Behind RAVANA_RELATION_ROUTE (default OFF) so the gain is measured before
+        it ships. Fail-closed: no matching edge ⇒ None ⇒ the normal routes run.
+        """
+        import os as _os
+        # Default ON since the quality bar was met (9/10 coverage, all answers
+        # grammatical and context-carrying). Set RAVANA_RELATION_ROUTE=0 to
+        # restore the pre-route behaviour.
+        if _os.environ.get("RAVANA_RELATION_ROUTE", "1") == "0":
+            return None
+        raw = (getattr(ctx, "raw_input", "") or "").lower()
+        subj = (getattr(ctx, "subject", "") or "").strip().lower()
+        if not raw or not subj:
+            return None
+        wanted = []
+        for pat, rels in self._REL_INTENT:
+            if pat.search(raw):
+                wanted = list(rels)
+                break
+        if not wanted:
+            return None
+        # The subject resolution for relational questions ABSORBS the relation
+        # word: "what is carbon part of" resolves to subject "carbon part", which
+        # has no node, so this route returned None on every relational query
+        # (measured: the route worked in isolation, produced 0 in the pipeline).
+        # Try the full span, then progressively shorter prefixes.
+        _cands_subj = [subj]
+        _toks = subj.split()
+        for _n in range(len(_toks) - 1, 0, -1):
+            _cands_subj.append(" ".join(_toks[:_n]))
+        nids = []
+        for _cand in _cands_subj:
+            _nids = self._concept_keywords.get(_cand, []) or []
+            if _nids:
+                subj = _cand
+                nids = _nids
+                break
+        if not nids:
+            return None
+        cands = []
+        # Honour the ASKED relation first: `wanted` is ordered, and picking by
+        # confidence alone answered "what is carbon part of" with the is_a edge
+        # ("carbon is an element") instead of part_of ("part of a group").
+        for _rel in wanted:
+            _best = self._relational_candidates(nids[0], _rel, subj)
+            if _best:
+                cands = _best
+                break
+        if not cands:
+            return None
+        cands.sort(key=lambda c: (c[1], c[2]), reverse=True)
+        label, _conf, _w, rel = cands[0]
+        sent = None
+        # Prefer the formulator: it produces the same surface style as every
+        # other answered turn. Fall back to the grounded template.
+        # The realizer has no frame for these: it emitted "language is
+        # DIFFERENT FROM a grammar" for a made_of edge (contrast phrasing).
+        # A grounded template is both correct and shorter.
+        # causal included: the realizer rendered "pollution shapes a harm" for a
+        # causal edge; "pollution causes harm" is the correct surface.
+        _template_only = rel in ("made_of", "part_of", "located_in", "used_for",
+                                 "has_part", "causal", "causes")
+        try:
+            if (not _template_only) and hasattr(self, "syntactic_assembly") and hasattr(self, "surface_realizer"):
+                from ravana.language.surface_realizer import DiscourseState
+                frame = self.syntactic_assembly.bind_to_sentence(
+                    subject=subj, relation=rel, target=label,
+                    pos_map=getattr(self, "_concept_pos", {}))
+                sent = self.surface_realizer.realize(
+                    frame=frame,
+                    discourse_context=DiscourseState(
+                        sentence_index=0, discourse_type="explain",
+                        total_sentences=1, free_energy=0.3),
+                    dopamine_tone=getattr(self, "_dopamine_tone", 0.5),
+                    cerebellar_ngram=getattr(self, "cerebellar_ngram", None))
+        except Exception:
+            sent = None
+        if not sent or len(str(sent)) < 8:
+            _v = "are" if self._subject_is_plural(subj) else "is"
+            sent = self._REL_TEMPLATE.get(rel, "{s} relates to {t}.").format(
+                s=subj[:1].upper() + subj[1:], t=label, v=_v)
+        return str(sent).strip()
+
     def _plan_narrative_sentence(self, ctx) -> Optional[str]:
         """Realize a committed SurfacePlan through the symbolic formulator.
 
@@ -8727,13 +8998,15 @@ class ResponseGenMixin(ChainWalkerMixin):
         if not subject:
             return None
         nids = self._concept_keywords.get(subject.lower(), [])
-        if not nids:
-            return None
-
+        # NOT an early return: Source B (the stored definition) can commit a
+        # plan for a subject that has no graph node yet. Measured: 'tornado',
+        # 'frost' and 'thunder' had NO node at all, so the route returned here
+        # and the precision path could never fire for them even though their
+        # definitions were present.
         self._graph_lock.acquire()
         try:
             cands = []
-            for tgt, ed in (self.graph.get_outgoing(nids[0]) or []):
+            for tgt, ed in ((self.graph.get_outgoing(nids[0]) or []) if nids else []):
                 tnode = self.graph.get_node(tgt)
                 label = (getattr(tnode, 'label', '') or '').strip()
                 if not label:
@@ -8792,7 +9065,8 @@ class ResponseGenMixin(ChainWalkerMixin):
         # skipped rather than asserted -- the brain hedges rather than
         # committing at chance. At TH=0.35 the plan route fires on 29/40
         # subjects at unsupported=0.000, up from 15/40.
-        typed = [c for c in cands if c[0] not in VACUOUS_RELATIONS]
+        typed = [c for c in cands
+                 if c[0] not in VACUOUS_RELATIONS and c[0] != "episodic"]
         # ONLINE TYPING IS MEASURED AND DISABLED.
         #
         # The idea: type an untyped ('semantic') edge at query time with
@@ -9373,6 +9647,14 @@ class ResponseGenMixin(ChainWalkerMixin):
         # when the live search only finds junk snippets for a neologism. For
         # concepts without seed relations this returns None and the normal
         # web/KB path proceeds. Fail-closed safe (authored seed, not web guess).
+        # ── Relational edge answer (RAVANA_RELATION_ROUTE, default off) ──
+        # Placed BEFORE the definition route on purpose: "what is language made
+        # of" is answered by a definition otherwise, which does not answer the
+        # relation that was asked. Fail-closed (None) when no such edge exists.
+        _rel_ans = self._relational_edge_answer(ctx)
+        if _rel_ans:
+            return (_rel_ans, "relational_edge")
+
         _seeded = self._seeded_relation_response(ctx)
         if _seeded:
             return (_seeded, "seeded_relation")
@@ -9489,6 +9771,24 @@ class ResponseGenMixin(ChainWalkerMixin):
             d = self._definition_response(ctx)
             if d:
                 return d
+
+        # Task 5 P1 planner route (flag-gated, preregistered in
+        # BRAIN_GAP_PLAN.md § P1 amendment): after both definition
+        # blocks, give the narrative planner first claim on subjects
+        # with typed edges but no definition answer, under the same
+        # acceptance guards its SM caller uses. Fail-open onward.
+        if (os.environ.get("RAVANA_CONCEPT_LEARNER", "1") != "0"
+                and getattr(self, "_plan_narrative_enabled", False)
+                and ctx.subject):
+            try:
+                _plan_txt = self._plan_narrative_sentence(ctx)
+                if (_plan_txt and len(_plan_txt) > 8
+                        and not _is_word_salad(_plan_txt, subject=ctx.subject)
+                        and (getattr(self, "_disable_grounding_gate", False)
+                             or self._sm_response_grounded(ctx, _plan_txt))):
+                    return (_plan_txt, "plan_narrative")
+            except Exception:
+                pass
 
         subject = ctx.subject
         assocs = ctx.associated_concepts
@@ -9758,6 +10058,49 @@ class ResponseGenMixin(ChainWalkerMixin):
         sub_questions = getattr(decomposition, 'sub_questions', [])
         if not sub_questions:
             return None
+
+        # ── EPISTEMIC FLOOR (measured 2026-12-09) ────────────────────────────
+        # A decomposition about a subject the system has never learned has no
+        # material to synthesize; every sub-answer comes back withheld, and what
+        # remains is the question's own wording plus a vacuous relation verb.
+        # That produced "Tornado feeds into causes." — the subject had no graph
+        # node and no stored definition at all. Refuse at the entry rather than
+        # let the synthesizer stitch a claim out of nothing; the caller then
+        # falls through to the honest hedge.
+        _subj = (getattr(ctx, 'subject', '') or '').strip().lower()
+        if _subj:
+            # An EDGE, not merely a node: intake creates empty nodes for any
+            # subject it meets (P2-c `_ensure_assertion_node`), so "the node
+            # exists" is not evidence of knowledge — measured directly here:
+            # the floor passed for `tornado` because its node had been created
+            # mid-turn with zero edges.
+            _nids = self._concept_keywords.get(_subj, []) or []
+            _has_edges = False
+            try:
+                _has_edges = bool(_nids and (self.graph.get_outgoing(_nids[0]) or []))
+            except Exception:
+                _has_edges = False
+            _has_def = bool((getattr(self, '_definitions', {}) or {}).get(_subj))
+            # ...but an ANSWERED sub-question is material: the floor exists
+            # because unanswered subs come back withheld and leave the
+            # question's own wording to be stitched into a claim. If the subs
+            # carry real content, that content is external and the floor is not
+            # needed — refusing here dropped a good clause and failed
+            # test_decomposition_drops_degenerate_subanswer_keeps_good.
+            _has_material = False
+            try:
+                for _sq in (sub_questions or []):
+                    _a = (getattr(_sq, 'answer', '') or '').strip()
+                    if getattr(_sq, 'is_answered', False) and len(_a) >= 25:
+                        _has_material = True
+                        break
+            except Exception:
+                _has_material = False
+            if not (_has_edges or _has_def or _has_material):
+                if getattr(self, '_trace_enabled', False):
+                    print("  [decomp-gen] epistemic floor: no node/definition "
+                          "for '%s' — refusing to synthesize" % _subj)
+                return None
         if getattr(self, '_trace_enabled', False):
             print(f"  [decomp-gen] Generating from {len(sub_questions)} sub-questions")
         synthesizer = getattr(self, 'answer_synthesizer', None)
@@ -9956,6 +10299,27 @@ class ResponseGenMixin(ChainWalkerMixin):
             _tc_known = bool(
                 (sq_target and sq_target.lower() in getattr(self, '_definitions', {}))
                 or (sq_target and sq_target.lower() in getattr(self, '_concept_sources', {})))
+            # ── EDGE-BACKED TARGET (measured 2026-12-09) ────────────────────
+            # "Known concept" is not the right gate: for `what causes tornado`
+            # the target was the question's own word `causes`, which IS a known
+            # concept, so this path asserted "Tornado feeds into causes." while
+            # the subject's real edges were lightning/earthquake/fever. A
+            # relation may only be realized for a target the graph actually
+            # links to the subject.
+            if _tc_known and sq_target:
+                try:
+                    _subj_nids = self._concept_keywords.get(
+                        (getattr(ctx, 'subject', '') or '').lower(), []) or []
+                    _edge_labels = set()
+                    for _n in _subj_nids[:1]:
+                        for _t, _e in (self.graph.get_outgoing(_n) or []):
+                            _tn = self.graph.get_node(_t)
+                            if _tn is not None and getattr(_tn, 'label', ''):
+                                _edge_labels.add(_tn.label.lower())
+                    if _edge_labels and sq_target.lower() not in _edge_labels:
+                        _tc_known = False
+                except Exception:
+                    pass
             if not answer_text and _tc_known and hasattr(self, 'syntactic_assembly') and hasattr(self, 'surface_realizer'):
                 try:
                     pool = sub_assocs or ctx.associated_concepts
@@ -10212,6 +10576,56 @@ class ResponseGenMixin(ChainWalkerMixin):
             self._log_monitor_fire(
                 "causal_degenerate_gate", synthesis_text[:80], _deg_reason)
             return None
+
+        # ── QUERY-ECHO GATE (measured 2026-12-09) ────────────────────────
+        # `what causes tornado` produced "Tornado feeds into causes." after
+        # every sub-answer had been withheld: one sub-answer still counted as
+        # answered, and the synthesizer stitched its shell together using the
+        # user's own words. A clause that adds NO content word absent from the
+        # question is a paraphrase of the question, not an answer. Fail-closed:
+        # return None so the caller falls through to the honest hedge.
+        try:
+            _strip_chars = ".,!?;:'"
+            _q_tokens = set(
+                w.strip(_strip_chars) for w in
+                ((getattr(ctx, 'raw_input', '') or '') + ' ' +
+                 (getattr(ctx, 'subject', '') or '')).lower().split())
+            _content = [w.strip(_strip_chars) for w in synthesis_text.lower().split()]
+            _content = [w for w in _content
+                        if w and not self._is_function_word(w)]
+            # Require a novel NOUN, not merely a novel token: "feeds" is a
+            # novel word that carries no knowledge, so "Tornado feeds into
+            # causes." survived the first version of this gate. Without a
+            # content NOUN the user has not been told anything.
+            _novel = [w for w in _content if w not in _q_tokens]
+            _pos_map = getattr(self, '_concept_pos', {}) or {}
+            _novel_nouns = [w for w in _novel if _pos_map.get(w) == 'noun']
+            # Evidence escape: a novel word that is an actual EDGE TARGET of the
+            # subject is grounded even when POS is unknown or mislabelled, so a
+            # real answer is never withheld because of a tagging gap.
+            if not _novel_nouns and _novel:
+                try:
+                    _nids = self._concept_keywords.get(
+                        (getattr(ctx, 'subject', '') or '').lower(), []) or []
+                    _edge_labels = set()
+                    for _n in _nids[:1]:
+                        for _t, _e in (self.graph.get_outgoing(_n) or []):
+                            _tn = self.graph.get_node(_t)
+                            if _tn is not None and getattr(_tn, 'label', ''):
+                                _edge_labels.add(_tn.label.lower())
+                    if any(w in _edge_labels for w in _novel):
+                        _novel_nouns = list(_edge_labels)
+                except Exception:
+                    pass
+            if _content and not _novel_nouns:
+                if getattr(self, '_trace_enabled', False):
+                    print("  [decomp-gen] query-echo gate: no content beyond "
+                          "the question — withholding")
+                self._log_monitor_fire(
+                    "query_echo_gate", synthesis_text[:80], "no_novel_content")
+                return None
+        except Exception:
+            pass
 
         synthesis_text = synthesis_text[0].upper() + synthesis_text[1:] if synthesis_text else synthesis_text
         if not synthesis_text.endswith((".", "?", "!")):

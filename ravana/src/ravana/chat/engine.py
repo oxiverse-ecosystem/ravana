@@ -943,6 +943,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             random.seed(seed)
         except Exception:
             pass
+        # Surface generation gets its OWN seeded stream (ravana/randomness.py):
+        # background learner threads draw from the module-global `random` for
+        # retry jitter, so the foreground's position in that stream depends on
+        # thread timing and identical boots produced different replies
+        # (measured; see DECODER_NEURO_BASIS_AUDIT.md §10b).
+        try:
+            from ravana.randomness import reseed_surface
+            reseed_surface(seed)
+        except Exception:
+            pass
 
         # Update global STOP_WORDS to filter out conversational filler/debris
         STOP_WORDS.update({"please", "sorry", "thanks", "thank", "hello", "hi", "hey", "bye", "goodbye"})
@@ -2257,6 +2267,21 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._load_persisted_definitions()
         except Exception:
             pass
+        # Ingested corpus rows become first-class definitions (measured defect:
+        # 936 ingested rows changed nothing because `_definitions` never read
+        # that corpus; answers came from live web fallback instead).
+        try:
+            self._merge_corpus_definitions()
+        except Exception:
+            pass
+        # Predicate-extracted relations (RAVANA_EXTRACTED_EDGES, default off).
+        # MUST also be called here: wiring it only into the state-restore path
+        # meant a FRESH engine never loaded any of them (measured: 322 nodes,
+        # zero extracted edges, and the relational route therefore silent).
+        try:
+            self._load_extracted_edges()
+        except Exception:
+            pass
         # M3-E: seed the offline physics causal skeleton so counterfactual
         # simulation can forward-chain world-scale interventions (sun gone ->
         # no light -> no photosynthesis -> plants/animals die).
@@ -2269,6 +2294,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # hand-authored prose; concepts with no KB hit are simply skipped.
         try:
             self._seed_kb_definitions()
+        except Exception:
+            pass
+        # Cerebellar sequence learning from TEXT THE SYSTEM HAS READ (P2b):
+        # the cerebellar store stayed empty on real engines (measured: 0 phrase
+        # patterns / 0 bigrams after 8 turns) because learn_chain/learn_phrase
+        # were only reachable from the syntactic path that almost never runs.
+        # That starved candidate_reranker.py of the counts it scores with, even
+        # though the transition model beats the decoder on every probe.
+        #
+        # Seeding from stored definitions is external text, not the system's own
+        # output, so it cannot reinforce a bad generation loop. Deterministic
+        # (sorted keys) and bounded.
+        try:
+            self._seed_cerebellar_from_text()
         except Exception:
             pass
         # A trained decoder on disk takes priority over the concept vocabulary.
@@ -2822,7 +2861,19 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             try:
                 vec = self._glove_vector(term)
                 if vec is None:
-                    continue
+                    # OOV fallback (P2 root cause): invented/compound
+                    # subjects have no GloVe vector and previously never
+                    # materialized, fragmenting compound identity at
+                    # ingest. Deterministic hash projection mirrors
+                    # _ensure_relation's fallback so the same label gets
+                    # the same vector within and across processes.
+                    import zlib
+                    _seed = zlib.crc32(term.encode("utf-8")) % 50000 + 100
+                    _vr = np.random.RandomState(_seed)
+                    vec = _vr.randn(getattr(self, "dim", 64)).astype(np.float32) * 0.1
+                    _n = np.linalg.norm(vec)
+                    if _n > 0:
+                        vec = vec / _n
                 node = self.graph.add_node(vector=vec, label=term)
                 node.stability = 0.9
                 self._learner_materialized_ever.add(term)
@@ -2962,6 +3013,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 return 0
 
             known[term.lower()] = definition[:200]
+            # Provenance tag: user-asserted definitions are topic-guaranteed
+            # by construction, exempting them from the coherence veto in
+            # _definition_response (web-junk definitions remain gated).
+            _taught = getattr(self, "_taught_definitions", None)
+            if _taught is None:
+                _taught = set()
+                self._taught_definitions = _taught
+            _taught.add(term.lower())
             # M7 (docs/BRAIN_NOVEL_TERM_LEARNING.md): exposure bookkeeping.
             # A term enters with ONE exposure; retention is a curvilinear
             # forgetting function (rapid early decay, flattening later), so a
@@ -3147,7 +3206,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             subj = (subject or "").strip()
             if not subj:
                 _skip = {"i", "you", "he", "she", "they", "we", "it", "my",
-                         "your", "his", "her", "their", "our"}
+                         "your", "his", "her", "their", "our",
+                         "the", "a", "an", "this", "that", "these", "those"}
                 subj = next((w for w in content_words if w not in _skip),
                             content_words[0])
             aliases = list(content_words)
@@ -8091,6 +8151,41 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         f"({st['nodes']} symbols, {st['edges']} edges total: {rels}).")
             except Exception:
                 return None
+        # ── detection: EXPLAIN a known function/class (P4) ────────────────────
+        # "what does zorblat do?" for a function RAVANA was just taught used to
+        # fall through to a generic refusal — a KNOWLEDGE answer refused as a
+        # capability gap. Fires only for a target that is actually in the
+        # learned code graph, so ordinary chat is never hijacked.
+        import re as _re2
+        _explain_intent = bool(_re2.search(
+            r"\b(?:what does|what is|explain|describe|how does|how do)\b", low)
+            and _re2.search(r"\b(?:do|work|mean|function|code|this)\b", low))
+        if _explain_intent and not any(p in low for p in (
+                "generate a function", "generate function", "write a function",
+                "write me a function", "code for a function",
+                "generate the function", "generate a class", "write a class",
+                "generate class")):
+            _tgt = None
+            _m = _re2.search(
+                r"\b(?:the\s+)?(?:function|method|class)\s+([A-Za-z_]\w*)", low)
+            if _m:
+                _tgt = _m.group(1)
+            if _tgt is None:
+                _m = _re2.search(
+                    r"\b(?:what does|explain|describe|how does)\s+"
+                    r"(?:the\s+)?(?:function\s+|code\s+)?([A-Za-z_]\w*)\b", low)
+                if _m:
+                    _tgt = _m.group(1)
+            _known = {n.lower(): n for n in
+                      (learner.known_functions() + learner.known_classes())}
+            _resolved = _known.get(_tgt) if _tgt else None
+            if _resolved:
+                try:
+                    _expl = learner.graph.explain_function(_resolved)
+                except Exception:
+                    _expl = None
+                if _expl:
+                    return _expl
         # ── detection: generate a KNOWN function/class ────────────────────────
         gen_intent = any(p in low for p in (
             "generate a function", "generate function", "write a function",
@@ -8494,6 +8589,39 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 source_context=_staged_source_context)
         try:
             response = self._process_turn_impl(user_input)
+            # ── POINTER-PAGE / DISAMBIGUATION EMISSION GUARD (2026-12-09) ────
+            # `bass`, `crane`, `seal` were answered with "bass or basses may
+            # refer to." and "topics referred to by the same term." — Wikipedia
+            # POINTER pages emitted as knowledge. The guard in
+            # `_web_direct_answer` did not catch them because a cached web
+            # answer path serves these directly, so the check belongs at the one
+            # place every reply passes through.
+            try:
+                _r = (response or "")
+                if any(_m in _r.lower() for _m in (
+                        "may refer to", "may also refer to",
+                        "topics referred to by the same", "most often refers to",
+                        "is the name of")):
+                    _subj = ""
+                    try:
+                        _staged = getattr(self, "_source_gate_ctx", None)
+                        _subj = (getattr(_staged, "subject", "") or "").strip()
+                    except Exception:
+                        _subj = ""
+                    if not _subj:
+                        _words = [w.strip("?,.") for w in user_input.split()]
+                        _subj = next((w for w in _words
+                                      if len(w) > 2 and w.lower() not in
+                                      ("what", "who", "why", "how", "the", "is",
+                                       "are", "does", "tell", "about")), "")
+                    _subj_cap = _subj[:1].upper() + _subj[1:] if _subj else "that"
+                    response = (f"hmm, {_subj_cap} could mean a few different "
+                                f"things — which one do you mean?")
+                    if getattr(self, "_trace_enabled", False):
+                        print("  [emit] pointer-page reply replaced with a "
+                              "clarifying question")
+            except Exception:
+                pass
             # H3 answer-construction hook (opt-in via RAVANA_EDGE_CHOICE=1).
             # Runs on the FINAL response so no downstream gate can rewrite the
             # selected candidate; inert and byte-identical when flag is off.
@@ -12199,6 +12327,24 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # cleared in process_turn's finally, so it cannot leak across turns.
         self._source_gate_ctx = ctx
 
+        # ── Relational edge answer (RAVANA_RELATION_ROUTE, default off) ──────
+        # Called HERE, not inside response_gen.generate(): the FOK/uncertainty
+        # gate answers "what is carbon part of" with a hedge long before
+        # generate() runs, so a hook placed there never fired (measured: the
+        # route worked in isolation and produced 4/10 in the pipeline).
+        try:
+            _rel_ans = None
+            _rel_fn = getattr(self, "_relational_edge_answer", None)
+            if _rel_fn is not None:
+                _rel_ans = _rel_fn(ctx)
+            if _rel_ans:
+                if getattr(self, "_trace_enabled", False):
+                    print("  [trace]   relational edge answer")
+                self._source_gate_ctx = None
+                return _rel_ans
+        except Exception:
+            pass
+
         # Behavior 2 (turn-end predictor analog): if the user's turn is a
         # preamble/fragment rather than a complete, answerable unit, hold with a
         # light acknowledgment + invitation to continue — don't dump a guessed
@@ -13224,6 +13370,33 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self.neural_decoder = dec
             self._decoder_word_to_idx = {str(k): int(i) for k, i in w2i.items()}
             self._decoder_idx_to_word = {int(i): str(k) for k, i in w2i.items()}
+            # MEASURED DEFECT (2026-12-09): this restore built the word<->idx
+            # maps and nothing else. `_build_decoder_vocab` returns EARLY when
+            # `_trained_decoder_restored` is set, so `_decoder_word_to_embed`
+            # stayed EMPTY (len 0 with a 16,980-word vocab, measured). Every
+            # conditioning lookup (`engine._decoder_word_to_embed[word]`)
+            # therefore returned None, every decoder attempt failed, and
+            # `_generate_with_situation_model` silently fell through to the
+            # narrative/edge path -- which is what the promotion measurement
+            # was actually scoring. Populate the table from the trained
+            # decoder's OWN embedding matrix so conditioning works.
+            try:
+                import numpy as _np
+                _emb = getattr(dec, "word_embedding", None)
+                _n = int(getattr(_emb, "num_embeddings", 0) or 0)
+                if _emb is not None and _n > 0:
+                    _mat = _emb.embed_batch_raw(_np.arange(_n, dtype=_np.intp))
+                    _mat = _np.asarray(_mat, dtype=_np.float32)
+                    self._decoder_word_to_embed = {
+                        str(k): _mat[int(i)]
+                        for k, i in w2i.items()
+                        if 0 <= int(i) < _mat.shape[0]
+                    }
+                    print(f"  [Decoder] restored word->embed table "
+                          f"({len(self._decoder_word_to_embed)} entries, "
+                          f"{_mat.shape[1]}-D)")
+            except Exception as _e:
+                print(f"  [Decoder] embed table restore failed: {_e}")
             self._decoder_vocab_built = True
             self._freeze_decoder_vocab = True
             self._trained_decoder_restored = True
@@ -14114,8 +14287,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 state.get('anchor_boost_enabled', False))
             self._plan_prefix_enabled = bool(
                 state.get('plan_prefix_enabled', False))
+            # Default must match __init__ (True): reading a default of False
+            # here meant any PERSISTED engine silently lost the precision
+            # route while a fresh one had it -- an asymmetry that makes
+            # "it works on a fresh boot" untestable against real usage.
             self._plan_narrative_enabled = bool(
-                state.get('plan_narrative_enabled', False))
+                state.get('plan_narrative_enabled', True))
             seq = state.get('linggen_genconf_seq', [])
             self._linggen_genconf_seq = list(seq) if isinstance(seq, (list, tuple)) else []
 
@@ -14562,6 +14739,21 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         continue
                     _clean_defs[k] = v
                 self._definitions = _clean_defs
+
+            # Corpus merge must run AFTER this restore: line 14647/14682
+            # REPLACES `_definitions` wholesale, so a merge performed during
+            # __init__ is discarded (measured: 1,399 admissible corpus rows,
+            # only +20 survived a boot).
+            try:
+                self._merge_corpus_definitions()
+            except Exception:
+                pass
+            # Predicate-extracted relations (RAVANA_EXTRACTED_EDGES, default
+            # off): measured extraction, unmeasured downstream value.
+            try:
+                self._load_extracted_edges()
+            except Exception:
+                pass
 
             # Restore Phase 3 state
             ce_state = state.get('curiosity_engine_state', None)
