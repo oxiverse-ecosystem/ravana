@@ -1213,3 +1213,36 @@ only. And a blind pronoun prefix produced "It on Earth it gives weight" — the
 prefix is now skipped when the tail already opens with a subject or adjunct.
 
 Flag stays OFF: 1 of 3 bars met.
+
+### P14a — composing from propositions: prototype measured
+
+`scripts/compose_answer.py` (no engine boot) builds answers from stored
+`(subject, relation, target_span)` rows plus the definition's identity. Bars
+fixed before running: C1 retention 100%, C2 recitation ≤0.30, C3 pronoun
+continuation reported (preregistered).
+
+| variant | C1 invented | C2 recitation | C3 pronoun cont. | mean words |
+|---|---|---|---|---|
+| identity = definition's first sentence | 1 | **0.65** | 1.00 | 19.6 |
+| identity = `is_a` span | 5 | 0.05 | 1.00 | 17.4 |
+| identity = `is_a` head + retention guard | **0** | **0.10** | 1.00 | **9.2** |
+
+Three findings, in the order they appeared:
+
+1. **Using the definition sentence defeats the purpose.** Recitation went UP to
+   0.65 — the identity *is* the stored sentence. Any design that quotes it cannot
+   beat the 0.52 baseline.
+2. **`is_a` spans are whole predicates, not categories** ("a chemical element it
+   symbol C and atomic"), which produced "Water is a kind of an inorganic compound
+   with the chemical formula." The head noun is the usable part.
+3. **The head alone strips the differentia.** "Water is a compound." is grounded,
+   non-recited, and nearly contentless — 9.2 words. The definitions' value IS the
+   differentia, and extraction never captured it in a surface-usable form.
+
+**Conclusion: the blocker is not ordering or joining — it is clean proposition
+extraction.** The dependency extractor was validated for GRAPH edges (0.80
+precision on target heads), not for surface realisation (spans clip mid-list:
+"It has more water vapor than it normally at a."). Next step is an offline
+spaCy pass over the 1,448 definitions producing clean `(subject, relation,
+noun_phrase)` rows, then re-run this exact probe; the composer stays a prototype
+until C1 is 0 with mean words ≥18.
