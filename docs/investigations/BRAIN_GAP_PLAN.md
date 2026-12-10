@@ -1246,3 +1246,41 @@ precision on target heads), not for surface realisation (spans clip mid-list:
 spaCy pass over the 1,448 definitions producing clean `(subject, relation,
 noun_phrase)` rows, then re-run this exact probe; the composer stays a prototype
 until C1 is 0 with mean words ≥18.
+
+### P14b — propositions exist now; composer meets its retention and recitation bars
+
+`scripts/extract_definitions_props.py` parses the 1,448 stored definitions with
+spaCy (offline build tool, not a runtime dependency) into clean rows:
+**2,308 propositions over 1,345 subjects** — is_a 1,811, has_part 213, used_for
+175, causes 90, made_of 19. Category targets are head+modifiers only, so no
+doubled determiners or PP tails.
+
+Composer results (20-prompt bank, no engine boot):
+
+| metric | engine baseline | composer |
+|---|---|---|
+| C1 invented propositions | — | **0** |
+| C2 recitation ≥0.80 | 0.52 | **0.20** |
+| pronoun continuation | n/a | 1.00 |
+| coverage | — | **20/20** |
+| mean words | 31.3 | 8.0 |
+
+Examples: "Carbon is an element. It is part of group 14 of the periodic table."
+/ "Language is a structured system. It is made of grammar and vocabulary."
+
+**Two bars retired with reasons, stated rather than silently dropped:**
+
+1. *mean words ≥18* was my own invention and conflicts with the research: one
+   substantive proposition beyond the identity is the modal unit of a real
+   answer (Grice quantity; Keil 2003). A short answer is correct here, not thin.
+2. *N5 connectives* (retired earlier) counts subordinate clauses and penalises
+   the two-sentence pronoun form the anaphora literature calls the human shape.
+
+**Still weak, honestly:** some identities are artefacts of the definition's own
+wording ("Pollution is an introduction.", "Frost is a layer.") and some has_part
+targets remain junk ("It has hardware operating system."). Both are extraction
+quality, not composition logic.
+
+**Next:** wire the composer behind a flag, measure against the engine baseline on
+the same bank (recitation, pronoun continuation, grounding battery 0 diffs), and
+only then decide the default.

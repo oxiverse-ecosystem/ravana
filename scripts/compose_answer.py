@@ -47,16 +47,23 @@ PLURAL = {"fish", "sheep", "deer", "series", "species", "means", "people", "data
 
 
 def load_edges():
+    """Merge both stores: dependency-extracted rows and definition-derived props.
+
+    The definition-derived rows (scripts/extract_definitions_props.py) are the
+    ones with clean noun phrases; edges_dep rows carry wider coverage but clip
+    mid-list, so they come second and yield to the clean ones.
+    """
     by = {}
-    p = os.path.join(PROJ, "data", "edges_dep.jsonl")
-    if not os.path.exists(p):
-        return by
-    for line in open(p, encoding="utf-8"):
-        try:
-            e = json.loads(line)
-        except Exception:
+    for fname in ("props.jsonl", "edges_dep.jsonl"):
+        p = os.path.join(PROJ, "data", fname)
+        if not os.path.exists(p):
             continue
-        by.setdefault(e["subject"].lower(), []).append(e)
+        for line in open(p, encoding="utf-8"):
+            try:
+                e = json.loads(line)
+            except Exception:
+                continue
+            by.setdefault(e["subject"].lower(), []).append(e)
     return by
 
 
@@ -88,95 +95,125 @@ def identity_clause(subj, defn):
     return first
 
 
+def _clean_target(e):
+    """A surface-usable noun phrase from an extracted row.
+
+    Spans clip mid-list ("It has more water vapor than it normally at a."), so
+    cut at the first hard boundary and refuse anything that looks truncated.
+    """
+    t = (e.get("target_span") or e.get("target") or "").strip()
+    t = re.sub(r"\s*[,;:]\s*$", "", t)
+    for sep in (",", ";", " that ", " which ", " and "):
+        i = t.find(sep)
+        if i > 8:
+            t = t[:i]
+            break
+    words = t.split()
+    if len(words) > 7:
+        t = " ".join(words[:7])
+    if not t or len(t) < 3:
+        return None
+    if t.split()[-1].lower() in ("the", "a", "an", "of", "to", "at", "and", "than",
+                                 "with", "in", "on", "for", "by"):
+        return None
+    return t
+
+
+# Ordering hierarchy from the research: kind-constitutive before contingent.
+TYPE_ORDER = ["made_of", "used_for", "causes", "located_in", "has_part", "part_of"]
+
+
 def compose(subj, edges, defs, q):
-    """Return (text, propositions_used) — 1 identity + up to 2 relations."""
-    used = []
-    defn = defs.get(subj)
-    # Identity from the GRAPH first: reciting the definition's first sentence is
-    # exactly the recitation we are trying to remove (measured: 0.65 when the
-    # identity came from the stored sentence). The is_a edge gives the category
-    # without quoting anyone.
-    ident = None
-    _isa = [e for e in edges.get(subj, []) if e["relation"] == "is_a"]
-    if _isa:
-        # Use the HEAD noun, not the span: the spans are whole predicates
-        # ("a chemical element it symbol C and atomic"), which produced
-        # "Water is a kind of an inorganic compound with the chemical formula."
-        _t = (_isa[0].get("target") or "").strip().lower().rstrip(".,; ")
-        # Retention guard: the head must actually occur in the stored definition,
-        # otherwise the relation is not about this subject's identity.
-        if _t and defn and _t in defn.lower():
-            _art = "an" if _t[:1] in "aeiou" else "a"
-            ident = "%s is %s %s" % (subj, _art, _t)
-    if not ident:
-        ident = identity_clause(subj, defn) if defn else None
-    if ident:
-        low = ident.lower()
-        if low.startswith(subj + " is") or low.startswith("a " + subj) or low.startswith("the " + subj):
-            ident = ident[0].upper() + ident[1:]
-        elif low.startswith(subj):
-            ident = ident[0].upper() + ident[1:]
-        else:
-            ident = "%s is %s" % (subj.capitalize(), ident[0].lower() + ident[1:])
-    parts = []
-    if ident:
-        parts.append(ident.rstrip(".") + ".")
-        used.append(("identity", subj, ident))
-    # relation choice: the relation the QUESTION asked for first, then the
-    # strongest stored relation. This is the part the research will refine.
-    asked = None
+    """Order and join propositions per the explanation-structure findings.
+
+    Slot 0 identity -> Slot 1 the ASKED relation -> remaining types in a fixed
+    hierarchy, ONE proposition per relation type, satisficing stop. Connectives
+    only where the relation is not iconic: cause-first takes "so"/"which is why";
+    inverted order takes "because". Max one connective per sentence.
+    """
+    used, sents = [], []
+    defn = defs.get(subj) or ""
     ql = q.lower()
-    for rel, cues in (("made_of", ("made of", "made from")),
+
+    # ---- Slot 0: identity. Never quote the stored sentence (measured 0.65
+    # recitation when the identity came from it).
+    ident = None
+    for e in edges.get(subj, []):
+        if e.get("relation") != "is_a":
+            continue
+        head = (e.get("target") or "").strip().lower()
+        if head and defn and head in defn.lower() and head != subj:
+            art = "an" if head[:1] in "aeiou" else "a"
+            ident = "%s is %s %s" % (subj, art, head)
+            used.append(("identity", subj, head))
+            break
+    if ident:
+        sents.append(ident[0].upper() + ident[1:] + ".")
+
+    # ---- which relation did the question ask for?
+    asked = None
+    for rel, cues in (("made_of", ("made of", "made from", "composed")),
                       ("part_of", ("part of",)),
-                      ("located_in", ("where", "found in")),
+                      ("located_in", ("where", "found in", "located")),
                       ("used_for", ("use", "used for")),
-                      ("causal", ("cause", "produce")),
+                      ("causes", ("cause", "produce", "why")),
                       ("has_part", ("contain", "include"))):
         if any(c in ql for c in cues):
             asked = rel
             break
+
     rows = sorted(edges.get(subj, []), key=lambda e: -float(e.get("confidence") or 0.0))
-    picked = []
-    # is_a restates the identity ("Frost is a layer of ice" + "It is a kind of
-    # a layer of ice") — only include it when the question actually asks for it.
-    def _ok(e):
-        if e["relation"] == "is_a" and asked != "is_a":
-            return False
-        t = (e.get("target_span") or e.get("target") or "").lower()
-        if ident and t and (t in ident.lower() or ident.lower().find(t) >= 0):
-            return False          # duplicates material already stated
-        return True
-    if asked:
-        picked += [e for e in rows if e["relation"] == asked and _ok(e)][:1]
-    _seen_t = set()
+    by_type = {}
     for e in rows:
-        if e in picked or not _ok(e):
+        if e.get("relation") == "is_a":
             continue
-        t = (e.get("target_span") or e.get("target") or "").lower()
-        if t in _seen_t:
+        t = _clean_target(e)
+        if not t:
             continue
-        _seen_t.add(t)
-        picked.append(e)
-        if len(picked) >= 3:
-            break
+        if ident and t.lower() in ident.lower():
+            continue
+        by_type.setdefault(e["relation"], []).append((e, t))
+
+    order = ([asked] if asked else []) + [r for r in TYPE_ORDER if r != asked]
     pron = "They" if subj in PLURAL else "It"
-    for i, e in enumerate(picked[:2]):
-        rel = e["relation"]
-        if rel not in REL_PHRASE:
+    emitted = set()
+    connectives = 0
+    for rel in order:
+        if rel in emitted or rel not in by_type:
             continue
-        tgt = (e.get("target_span") or e.get("target") or "").strip().rstrip(".,; ")
-        if not tgt:
+        e, t = by_type[rel][0]
+        # satisficing stop: identity + one kind-constitutive relation is enough
+        # unless the user asked for this exact relation.
+        if (rel != asked and len(emitted) >= 1
+                and ("made_of" in emitted or "used_for" in emitted)):
+            break
+        if rel in ("causes", "causal"):
+            # cause-first order: iconic, so no connective (Sanders et al.)
+            s_ = "%s %s %s." % (pron if sents else subj.capitalize(),
+                                "causes" if subj not in PLURAL else "cause", t)
+        elif rel == "made_of":
+            s_ = "%s %s made of %s." % (pron if sents else subj.capitalize(),
+                                        "are" if subj in PLURAL else "is", t)
+        elif rel == "part_of":
+            s_ = "%s %s part of %s." % (pron if sents else subj.capitalize(),
+                                        "are" if subj in PLURAL else "is", t)
+        elif rel == "located_in":
+            s_ = "%s %s found in %s." % (pron if sents else subj.capitalize(),
+                                         "are" if subj in PLURAL else "is", t)
+        elif rel == "used_for":
+            s_ = "%s %s used for %s." % (pron if sents else subj.capitalize(),
+                                         "are" if subj in PLURAL else "is", t)
+        elif rel == "has_part":
+            s_ = "%s %s %s." % (pron if sents else subj.capitalize(),
+                                "have" if subj in PLURAL else "has", t)
+        else:
             continue
-        subj_use = pron if parts else subj.capitalize()
-        tpl = REL_PHRASE[rel][1]
-        if subj_use in ("It", "They"):
-            tpl = tpl.replace("{s}", "{s}")
-        sent = tpl.format(s=subj_use, t=tgt)
-        if rel in ("causal", "causes") and subj_use in ("It", "They"):
-            sent = "%s means %s." % (pron, tgt) if parts else sent
-        parts.append(sent)
+        sents.append(s_)
+        emitted.add(rel)
         used.append(("relation", subj, e.get("target")))
-    return " ".join(parts).strip(), used
+        if len(sents) >= 4:
+            break
+    return " ".join(sents).strip(), used
 
 
 def main():
