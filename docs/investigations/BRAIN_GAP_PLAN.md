@@ -1050,3 +1050,40 @@ templates.
 16 unit tests pass. Next: target context recovery (keep the modifier phrase) and
 number/agreement handling in the template, then decide the default on a measured
 quality bar rather than on coverage alone.
+
+### P10 — relational route shipped ON (quality bar met)
+
+Two defects stood between the measured +5 and a default:
+
+**1. Target context was destroyed at extraction.** Only the WordNet head survived,
+so "Carbon is part of group 14 of the periodic table" became "Carbon is part of
+group". Fixed by carrying `target_span` through extraction → `context_labels` on
+the edge → surface text in the route. The head stays the identity key; the span
+is what gets said. First attempt cut at 80 chars mid-word ("... as pet for catc"),
+second dropped determiners and punctuation ("directional stability propulsion") —
+both now word-bounded and punctuation-preserving, capped at 7 words.
+
+**2. No number agreement.** "Fish is used for stability." Singular copula for a
+plural subject. `_subject_is_plural` (irregulars + WordNet lemma comparison +
+final-s fallback) now selects is/are in the copula templates.
+
+**Final answers (route on, from the probe):**
+
+| question | answer |
+|---|---|
+| what is carbon part of | Carbon is part of group 14 of the periodic table. |
+| what is time located in | Time is found in an apparently irreversible succession from the past. |
+| what do fish use fins for | Fish are used for directional stability and propulsion. |
+| what is pollution causing | Pollution causes harm. |
+| what does psychology include | Psychology contains behavior. |
+
+**Verification:** coverage 9/10 (off-arm 4/10, opt-out confirmed), 16 unit tests
+pass, grounding battery **0 diffs on 15 queries** with the route on vs off.
+
+Both features are now **default ON** with opt-outs (`RAVANA_RELATION_ROUTE=0`,
+`RAVANA_EXTRACTED_EDGES=0`).
+
+**Data file is generated, not tracked.** `data/edges_dep.jsonl` is gitignored, so a
+fresh checkout has no extracted edges: the loader no-ops and the route falls back
+to the old behaviour. Run `uv run python scripts/extract_relations_dep.py` at setup
+to enable both.

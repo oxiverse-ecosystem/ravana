@@ -1761,7 +1761,9 @@ class GraphMixin:
         the "hangs off a brand-new hub" failure.
         """
         import os as _os
-        if not _os.environ.get("RAVANA_EXTRACTED_EDGES"):
+        # Default ON with the relational route; RAVANA_EXTRACTED_EDGES=0 removes
+        # the extracted edges and returns the graph to its authored state.
+        if _os.environ.get("RAVANA_EXTRACTED_EDGES", "1") == "0":
             return 0
         path = None
         _here = _os.path.dirname(_os.path.abspath(__file__))
@@ -1824,9 +1826,11 @@ class GraphMixin:
                     if not tn:
                         continue
                     try:
+                        _span = (e.get("target_span") or "").strip()
                         self.graph.add_edge(
                             int(sn[0]), int(tn[0]), weight=0.55,
-                            relation_type=rel, confidence=0.55)
+                            relation_type=rel, confidence=0.55,
+                            context_labels=[_span] if _span else None)
                         added += 1
                     except Exception:
                         continue
