@@ -8802,6 +8802,29 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
 
     def _process_turn_impl(self, user_input: str) -> str:
         """Process input and generate a response, auto-learning when needed."""
+        # ── Local-knowledge gate for "use the word X" requests ──────────────
+        # Placed at the very top because the VSA-schema path below answers these
+        # before any ctx exists: measured trace for "use the word zorblat in a
+        # sentence" -> "VSA Schema realized: zorblat branches off from word" ->
+        # "Zorblat colors a word." A gate at the ctx-creation site never ran.
+        #
+        # The decision is LOCAL (definition / graph node / decoder vocabulary),
+        # never the network and never a corpus-wide statistic: measured
+        # 2026-12-10, the same code fabricated "Flibbertigibbet colors a cat."
+        # in CI (thin corpus) and declined locally (full corpus).
+        try:
+            _uw = self._use_word_target(user_input)
+            if _uw and self._subject_is_ungrounded(_uw):
+                if getattr(self, "_trace_enabled", False):
+                    print("  [trace]   local-knowledge gate: untaught '%s'" % _uw)
+                _uctx = CognitiveResponseContext(subject=_uw, raw_input=user_input)
+                _hon = self._human_like_uncertainty(_uctx)
+                if _hon:
+                    return _hon[0]
+            else:
+                import sys as _sx2; print("GATE2 skip uw=%r ung=%r" % (_uw, self._subject_is_ungrounded(_uw) if _uw else None), file=_sx2.stderr)
+        except Exception:
+            pass
         # External information-gap signals (default OFF; see flag in __init__).
         self._track_curiosity_signal(user_input)
         # C-fix (round 2026-08-08b): stash the FULL user utterance on the engine
@@ -12332,6 +12355,27 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # gate answers "what is carbon part of" with a hedge long before
         # generate() runs, so a hook placed there never fired (measured: the
         # route worked in isolation and produced 4/10 in the pipeline).
+        # ── Local-knowledge gate ────────────────────────────────────────────
+        # Refuse to make a content claim about a subject nothing local supports.
+        # Must run before generation and must not depend on the network or on how
+        # large the corpus happens to be (measured failure: fabricating
+        # "Flibbertigibbet colors a cat." in CI, declining locally on the same code).
+        try:
+            _subj_g = (getattr(ctx, "subject", "") or "").strip()
+            _ask_g = getattr(self, "_asks_content", None)
+            _ung_g = getattr(self, "_subject_is_ungrounded", None)
+            if (_subj_g and _ask_g and _ung_g
+                    and _ask_g(getattr(ctx, "raw_input", "") or "")
+                    and _ung_g(_subj_g)):
+                if getattr(self, "_trace_enabled", False):
+                    print("  [trace]   local-knowledge gate: ungrounded '%s'" % _subj_g)
+                _hon_g = self._human_like_uncertainty(ctx)
+                if _hon_g:
+                    self._source_gate_ctx = None
+                    return _hon_g[0]
+        except Exception:
+            pass
+
         try:
             _rel_ans = None
             _rel_fn = getattr(self, "_relational_edge_answer", None)
