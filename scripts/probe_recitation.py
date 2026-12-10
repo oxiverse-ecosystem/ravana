@@ -66,7 +66,12 @@ STOP = set("a an the is are was were of in on to for and or that which who it it
 STANCE_WORDS = set("basically put simply in short the version quick answer key".split())
 invented = 0
 for q, a, r, k, st in rows:
-    src = set(norm(defs.get(k, ""))) | set(norm(q)) | STANCE_WORDS
+    # Source = the definition for the QUESTION's subject when present (that is
+    # what the engine actually looked up); the best-overlap key is only a
+    # fallback, because it is chosen BY overlap and so biases this metric.
+    _qw = [w for w in norm(q) if w not in STOP]
+    _skey = _qw[0] if _qw and _qw[0] in defs else k
+    src = set(norm(defs.get(_skey, ""))) | set(norm(q)) | STANCE_WORDS
     extra = [w for w in norm(a) if w not in src and w not in STOP]
     if extra:
         invented += 1
