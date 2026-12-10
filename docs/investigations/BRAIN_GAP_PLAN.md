@@ -1313,3 +1313,61 @@ now it walks up until `data/props.jsonl` exists.
 propositions (≈1.6 per subject), so subjects with a single proposition must still
 recite. Getting below 0.28 means more distinct propositions per subject — more
 sources and the web learner — not another rewrite pass.
+
+### P15 — proposition coverage: 3,008 propositions, recitation unchanged
+
+Multi-source extraction (keyed `grounded_descriptions` + `gutenberg_descriptions`,
+plus free text from `teen_seeds_clean` restricted to ALREADY-KNOWN subjects so the
+subject vocabulary cannot balloon):
+
+| | before | after |
+|---|---|---|
+| propositions | 2,308 | **3,008** |
+| subjects | 1,345 | 1,413 |
+| subjects with ≥2 props | 53% | **59.7%** |
+| used_for | 175 | **320** |
+| has_part | 213 | **337** |
+| causes | 90 | **198** |
+
+**Bar missed, and recitation did not move (0.28 → 0.28).** The subjects that
+still recite are exactly the ones whose definitions yield no relation at all —
+"Gravity is the force by which a planet … draws objects" has no contain/made-of/
+cause predicate for the extractor to take. Adding more SOURCES does not help a
+subject whose single sentence has no relation in it; only a different extraction
+target (predicate frames over relative clauses) or the web learner would.
+
+**Cost noted:** free-text pass parses 14k sentences (~6 min). Acceptable for a
+build step.
+
+### P16 — uptake is conditional now, and measurably never offered
+
+`_definition_response` appended a question on `random.random() < 0.5` — decided by
+RNG, not content (Clark & Carlson; Clark & Brennan). Replaced with a
+content-conditioned offer: thin answer + ≥2-turn gap, deterministic phrasing.
+
+Measured: **U1 thin-uptake 0.00** (bar ≥0.60) — the path is no longer the emitter
+for those queries (web fallback answers them), so the bar was unreachable by this
+change. **U2 solid-uptake 0.00** (bar ≤0.20) — good. **U3 tails deterministic:
+true.** Net effect: random tails removed; conditioned uptake exists but is dormant.
+Bar U1 is reported as unreachable-because-path-unused, not as satisfied.
+
+### P17 — coding baseline: zero, measured by execution
+
+`scripts/probe_coding.py`, no judge: "write" tasks pass only if the emitted code
+runs and satisfies an assertion.
+
+| tier | pass |
+|---|---|
+| explain (≥2 programming terms) | **0/6** |
+| write (executes + asserts) | **0/4** |
+
+The first scorer reported 2/6 and one pass was "a loop (knot) is one of the
+fundamental structures used to tie knots" — matching the token "loop". Homograph
+failure, inflating our own baseline. Tightened to require two programming-sense
+terms; the honest number is **0**.
+
+**This is the answer to "where is coding":** nowhere. The engine cannot write a
+function or even explain a for-loop; it answers with the knot definition. Any
+coding work starts from a measured zero, and the first task is a programming-
+sense disambiguation layer, without which every coding query returns the wrong
+homograph.

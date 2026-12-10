@@ -8573,13 +8573,25 @@ class ResponseGenMixin(ChainWalkerMixin):
             except Exception:
                 text = f"{subj_disp} is {defn}."
 
-        if random.random() < 0.5:
-            q = random.choice([
-                " what do you think about that?",
-                " does that match what you knew?",
-                " pretty interesting, right?",
-            ])
+        # UPTAKE, not a coin flip. The previous `random.random() < 0.5` appended a
+        # question regardless of content — the signature of emitted rather than
+        # addressed output (Clark & Carlson 1982; Clark & Brennan 1991). Offer
+        # uptake when the answer is THIN (little to stand on, so the user's take
+        # is genuinely useful) and not on solid answers, with a turn-gap guard so
+        # it never becomes a tic.
+        _thin = len(text.split()) < 14 or not re.search(
+            r"\b(is made of|contains|has|causes|found in|used for|part of)\b", text)
+        _last_uptake = int(getattr(self, "_uptake_turn", -9))
+        _turn = int(getattr(self, "turn_count", 0) or 0)
+        _offer = _thin and (_turn - _last_uptake) >= 2
+        if _offer:
+            # deterministic choice by subject, so the same answer is stable
+            _qs = (" what do you think about that?",
+                   " does that match what you knew?",
+                   " how does that land for you?")
+            q = _qs[sum(ord(c) for c in (subject or "")) % len(_qs)]
             text = text.rstrip(".!?") + "." + q
+            self._uptake_turn = _turn
         # B8 (epistemic follow-through; Gruber & Ranganath 2019 PACE): if this
         # concept was learned THIS turn (gap just closed by the LPFC pause),
         # preface the answer with an honest acknowledgment that we didn't know

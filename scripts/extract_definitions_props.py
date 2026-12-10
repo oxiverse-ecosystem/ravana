@@ -6,7 +6,7 @@ spans clip mid-list. What the composer needs is one clean NP per relation per
 subject, read off the definition itself. spaCy is an OFFLINE build tool here, not
 a runtime dependency.
 """
-import json, re, sys
+import json, os, re, sys
 import spacy
 
 PROJ = "C:/Users/Likhith/Documents/projects/ravana"
@@ -100,26 +100,80 @@ def extract(subj, defn):
         rows.append((rel, np_))
     return rows
 
+def subject_of(sent):
+    """Root subject head of a sentence, or None."""
+    for t in sent:
+        if t.dep_ in ("nsubj", "nsubjpass") and t.pos_ in ("NOUN", "PROPN"):
+            return t.text.lower()
+    return None
+
 
 def main():
-    src = PROJ + "/data/corpora/grounded_descriptions.txt"
     dst = PROJ + "/data/props.jsonl"
-    n_defs = n_rows = 0
-    by = {}
-    with open(dst, "w", encoding="utf-8") as fh:
-        for line in open(src, encoding="utf-8", errors="ignore"):
+    sources = [
+        ("data/corpora/grounded_descriptions.txt", "keyed"),
+        ("data/corpora/gutenberg_descriptions.txt", "keyed"),
+        ("data/corpora/teen_seeds_clean.txt", "text"),
+    ]
+    # Pass 1: known subjects from the keyed corpora.
+    # Pass 2: free text may only ADD relations to subjects already known —
+    # otherwise 14k sentences invent a subject vocabulary the composer was never
+    # meant to carry, and the graph fills with one-off heads.
+    known, keyed_rows = set(), []
+    for rel_path, mode in sources:
+        path = os.path.join(PROJ, rel_path)
+        if mode != "keyed" or not os.path.exists(path):
+            continue
+        for line in open(path, encoding="utf-8", errors="ignore"):
             parts = line.rstrip("\n").split("\t")
             if len(parts) < 2:
                 continue
-            subj, defn = parts[0].strip().lower(), parts[1].strip()
+            subj, text = parts[0].strip().lower(), parts[1].strip()
+            if not subj or not text:
+                continue
+            known.add(subj)
+            keyed_rows.append((subj, text))
+
+    n_defs = n_rows = 0
+    by = {}
+    seen = set()
+
+    def emit(fh, subj, text):
+        nonlocal n_rows
+        for rel, np_ in extract(subj, text):
+            key = (subj, rel, np_.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            fh.write(json.dumps({"subject": subj, "relation": rel,
+                                 "target": np_, "evidence": text[:100]}) + "\n")
+            by[rel] = by.get(rel, 0) + 1
+            n_rows += 1
+
+    with open(dst, "w", encoding="utf-8") as fh:
+        for subj, text in keyed_rows:
             n_defs += 1
-            for rel, np_ in extract(subj, defn):
-                fh.write(json.dumps({"subject": subj, "relation": rel,
-                                     "target": np_, "evidence": defn[:100]}) + "\n")
-                by[rel] = by.get(rel, 0) + 1
-                n_rows += 1
+            emit(fh, subj, text)
+
+        for rel_path, mode in sources:
+            path = os.path.join(PROJ, rel_path)
+            if mode != "text" or not os.path.exists(path):
+                continue
+            for line in open(path, encoding="utf-8", errors="ignore"):
+                sent_text = line.strip()
+                if not sent_text or len(sent_text) > 300:
+                    continue
+                doc = nlp(sent_text)
+                for sent in doc.sents:
+                    subj = subject_of(sent)
+                    if subj and subj in known:
+                        n_defs += 1
+                        emit(fh, subj, sent.text)
+
     print(json.dumps({"definitions": n_defs, "props": n_rows, "by_relation": by,
-                      "subjects_with_props": len({json.loads(l)["subject"] for l in open(dst, encoding="utf-8")})}, indent=1))
+                      "subjects_with_props": len({json.loads(l)["subject"]
+                                                  for l in open(dst, encoding="utf-8")})},
+                     indent=1))
 
 
 if __name__ == "__main__":
