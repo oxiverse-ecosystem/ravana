@@ -208,3 +208,9 @@ pre_registered/results/
 # that depends on its own knowledge base (honest uncertainty, productively using
 # learned vocabulary) silently changes — measured as CI-only test failures.
 !data/corpora/grounded_descriptions.txt
+
+# Generated deterministically from the tracked corpora by
+# scripts/extract_definitions_props.py. Tracked because PropositionComposer is
+# ON by default: without this file a fresh checkout silently falls back to
+# reciting definitions, and the difference is invisible in CI.
+!data/props.jsonl
