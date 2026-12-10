@@ -966,3 +966,89 @@ learner-materialized words) with seed compounds untouched; battery
 hypothetical diffs from broadening (ocean/gravity/water/sun/brain)
 are likewise reverted to baseline phrases. Default ON semantics
 unchanged; guard scope narrowed back.
+
+## Goal audit — templates, internet learning, coding (2026-12-08)
+
+Empirical batteries (solo boots: chat-memory/correction, zorblat
+teach-probe, coding prompts, online web prompts) + three read-only
+code traces. Verdicts against the project goals:
+
+### Human-like chat: still templates by architecture, not by accident
+
+- Reply generation is **frame splicing over retrieved slots** by
+  default: ~38 early routes in `_process_turn_impl` (engine.py:8675+)
+  win before generation (episodic echo, structured recall, KB
+  definition at 9658, uncertainty shortcut 9928 in offline+test mode),
+  then `_generate_response` (response_gen.py:9181) cascades causal
+  chain → social → counterfactual → decomposition → seeded → web
+  direct → abstract gate → definition block → ACC/ERN uncertainty
+  (`_human_like_uncertainty` 7864, reached ungated 9536) → reflective
+  → PFC syntactic pipeline (explicitly "no neural decoder", 4450) →
+  graph fallback. Surface families: uncertainty openers/closers,
+  hedge frames (chat/hedges.py), `X leads to Y` chains,
+  `X is {defn}.` fragments, `I believe …` epistemic prefixes
+  (surface_realizer.py:137-265).
+- The neural decoder is **default-off by a failed promotion test**:
+  `use_linggen=False` (engine.py:1283) — isolated re-measure: CE
+  undetermined (CI straddles zero), coherence −0.0215 excludes zero
+  (docs/LINGGEN_CE_COMPARISON.md). Every free-form route (SM attempt
+  1 decoder, plan narrative 2341 — itself nested inside SM and thus
+  dead by caller, RG switch 9326 default False) sits behind that
+  flag. There is **no default-reachable free-form token generation**.
+- Empirically: personal memory/correction work well (name/city
+  taught, recalled, updated), KB definitions answer (gravity), but
+  most knowledge/personal questions land in uncertainty/stance/
+  chain templates; abstentions now name the correct subject where
+  the grounding fix applies.
+
+### Internet learning: works at ask-time, fragments at store-time
+
+- Sync path answered France (52s, web fallback) but abstained on
+  World Cup despite searching, and answered Japan's population with
+  the article's lead sentence — snippet selection/verification bars
+  (engine_web_search.py:347+ quality/PE/margin vetoes) kill or
+  mis-pick answers often.
+- **Three inconsistent stores**: sync path writes BeliefStore +
+  OpenIE typed edges but **no `_definitions`**; `learn_from_web`
+  writes definitions + nodes (≥2-source promotion); follow-up recall
+  depends on a wh-only pre-pass (`_consult_internal_knowledge`,
+  engine.py:9658) with exact-key belief lookup — "tell me about X"
+  re-searches, why/how bypass by design, beliefs decay
+  (`prune_stale` 0.4; web beliefs sit at 0.5). Empirically: asked
+  what it just told me about France → denied any exchange.
+- Offline gate is total (all web paths); Docker ships no search
+  service (falls to remote DDG/oxiverse after breaker dance);
+  CI/tests run offline by design.
+
+### Coding: memorize-stub replay only
+
+`CodeConceptGraph` (chat/code_learning.py:57) AST-parses pasted
+Python into symbol/edge graphs; generation replays a stub with
+learned names for previously-taught functions only. No explain,
+debug, fix, or novel-spec generation path exists — empirical:
+write-function → capability refusal template; debug-this → "noted.";
+taught zorblat(x) → abstention on "what does it do".
+
+### Root causes, ranked
+
+1. **Decoder default-off after failed promotion** — templates are
+   the designed fallback, so surface text is frames+slots until the
+   decoder wins a re-test (coherence fix is the known lever:
+   conditioner/context fit, cf. CE comparison doc).
+2. **Route pre-emption**: ~38 early routes + ACC uncertainty monitor
+   (exact-key definition lookup, GloVe≥0.45 assoc gate) fire before
+   any compositional generation for most questions.
+3. **Exact-key/singularization gaps** across definition/belief
+   stores (plural/phrase subjects miss; fixed only for
+   learner-materialized first words).
+4. **Fragmented web stores** (belief vs definitions vs graph, three
+   admission bars, provenance only on edges) + wh-only recall
+   pre-pass → web knowledge doesn't reliably persist or resurface.
+5. **No code-QA generation route** at all: ingestion without
+   explanation/debug/generation semantics.
+
+Next design cycle candidates (not started): retest decoder promotion
+with current fixes in place (resolution/typed-edge/echo-gate changed
+the substrate the CE comparison ran on); sync-path `_definitions`
+write + singularized consult; CodeConceptGraph explanation route
+from stored AST (params/calls/returns) before any code generation.
