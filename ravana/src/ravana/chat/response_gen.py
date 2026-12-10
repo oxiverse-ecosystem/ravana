@@ -8789,6 +8789,149 @@ class ResponseGenMixin(ChainWalkerMixin):
         return decide(subject, strength=strength, pe=pe, density=density,
                       familiarity=familiarity, n_compose=n_compose, cfg=cfg)
 
+    # Relation-intent patterns for the relational route. Relation types are the
+    # ones the extraction and web learning actually produce (made_of, part_of,
+    # located_in, used_for, causal, has_part). Word-level cue detection, not
+    # vector similarity: the question's PREPOSITION names the relation it wants.
+    # Relation-intent patterns. Written with NO backslash escapes on purpose:
+    # an earlier version lost its raw-string prefix, so every  became a
+    # literal BACKSPACE byte (0x08) and no pattern matched anything — the route
+    # was silently dead. Boundary is an explicit character class instead.
+    _REL_INTENT = (
+        (re.compile("(^|[ ,.?!])(made (of|from)|composed of|consists? of)"),
+         ("made_of",)),
+        (re.compile("(^|[ ,.?!])(part of|belongs? to)"), ("part_of", "is_a")),
+        (re.compile("(^|[ ,.?!])(where (is|are|was|were)|located|found in|native to)"),
+         ("located_in",)),
+        (re.compile("(^|[ ,.?!])(used (for|to|as)|what (do|does|did) .{0,30}use)"),
+         ("used_for",)),
+        (re.compile("(^|[ ,.?!])(what (does|do|did) .{0,30}(cause|produce|lead to|create)|what causes|(is|are) .{0,30}(causing|producing|leading to))"),
+         ("causal", "causes")),
+        (re.compile("(^|[ ,.?!])(what (does|do) .{0,30}(contain|include|comprise))"),
+         ("has_part",)),
+    )
+
+    _REL_TEMPLATE = {
+        "made_of": "{s} is made of {t}.",
+        "part_of": "{s} is part of {t}.",
+        "is_a": "{s} is a kind of {t}.",
+        "located_in": "{s} is found in {t}.",
+        "used_for": "{s} is used for {t}.",
+        "causal": "{s} causes {t}.",
+        "causes": "{s} causes {t}.",
+        "has_part": "{s} contains {t}.",
+    }
+
+    def _relational_candidates(self, nid, rel, subj):
+        """Edges of ONE relation type out of `nid`, ranked, as candidate tuples."""
+        out = []
+        try:
+            for tgt, ed in (self.graph.get_outgoing(nid) or []):
+                if (getattr(ed, "relation_type", "") or "") != rel:
+                    continue
+                tnode = self.graph.get_node(tgt)
+                label = (getattr(tnode, "label", "") or "").strip()
+                if not label or label.lower() == subj:
+                    continue
+                out.append((label, float(getattr(ed, "confidence", 0.0) or 0.0),
+                            float(getattr(ed, "weight", 0.0) or 0.0), rel))
+        except Exception:
+            return []
+        out.sort(key=lambda c: (c[1], c[2]), reverse=True)
+        return out
+
+    def _relational_edge_answer(self, ctx) -> Optional[str]:
+        """Answer a RELATIONAL question from the subject's typed edges.
+
+        Why this exists (measured 2026-12-09): 459 predicate-extracted edges were
+        loaded and downstream answers did not move AT ALL (4/10 both arms). The
+        reason was not the edges — it was that no route asks for them: the planner
+        reads causal/semantic edges, and definitions answer everything else. So
+        `made_of`, `part_of`, `located_in`, `used_for` and `has_part` were stored
+        and never consulted.
+
+        The question's own preposition names the relation ("made OF", "part OF",
+        "found IN", "used FOR"), which is the construction cue — no vector
+        similarity is involved.
+
+        Behind RAVANA_RELATION_ROUTE (default OFF) so the gain is measured before
+        it ships. Fail-closed: no matching edge ⇒ None ⇒ the normal routes run.
+        """
+        import os as _os
+        if not _os.environ.get("RAVANA_RELATION_ROUTE"):
+            return None
+        raw = (getattr(ctx, "raw_input", "") or "").lower()
+        subj = (getattr(ctx, "subject", "") or "").strip().lower()
+        if not raw or not subj:
+            return None
+        wanted = []
+        for pat, rels in self._REL_INTENT:
+            if pat.search(raw):
+                wanted = list(rels)
+                break
+        if not wanted:
+            return None
+        # The subject resolution for relational questions ABSORBS the relation
+        # word: "what is carbon part of" resolves to subject "carbon part", which
+        # has no node, so this route returned None on every relational query
+        # (measured: the route worked in isolation, produced 0 in the pipeline).
+        # Try the full span, then progressively shorter prefixes.
+        _cands_subj = [subj]
+        _toks = subj.split()
+        for _n in range(len(_toks) - 1, 0, -1):
+            _cands_subj.append(" ".join(_toks[:_n]))
+        nids = []
+        for _cand in _cands_subj:
+            _nids = self._concept_keywords.get(_cand, []) or []
+            if _nids:
+                subj = _cand
+                nids = _nids
+                break
+        if not nids:
+            return None
+        cands = []
+        # Honour the ASKED relation first: `wanted` is ordered, and picking by
+        # confidence alone answered "what is carbon part of" with the is_a edge
+        # ("carbon is an element") instead of part_of ("part of a group").
+        for _rel in wanted:
+            _best = self._relational_candidates(nids[0], _rel, subj)
+            if _best:
+                cands = _best
+                break
+        if not cands:
+            return None
+        cands.sort(key=lambda c: (c[1], c[2]), reverse=True)
+        label, _conf, _w, rel = cands[0]
+        sent = None
+        # Prefer the formulator: it produces the same surface style as every
+        # other answered turn. Fall back to the grounded template.
+        # The realizer has no frame for these: it emitted "language is
+        # DIFFERENT FROM a grammar" for a made_of edge (contrast phrasing).
+        # A grounded template is both correct and shorter.
+        # causal included: the realizer rendered "pollution shapes a harm" for a
+        # causal edge; "pollution causes harm" is the correct surface.
+        _template_only = rel in ("made_of", "part_of", "located_in", "used_for",
+                                 "has_part", "causal", "causes")
+        try:
+            if (not _template_only) and hasattr(self, "syntactic_assembly") and hasattr(self, "surface_realizer"):
+                from ravana.language.surface_realizer import DiscourseState
+                frame = self.syntactic_assembly.bind_to_sentence(
+                    subject=subj, relation=rel, target=label,
+                    pos_map=getattr(self, "_concept_pos", {}))
+                sent = self.surface_realizer.realize(
+                    frame=frame,
+                    discourse_context=DiscourseState(
+                        sentence_index=0, discourse_type="explain",
+                        total_sentences=1, free_energy=0.3),
+                    dopamine_tone=getattr(self, "_dopamine_tone", 0.5),
+                    cerebellar_ngram=getattr(self, "cerebellar_ngram", None))
+        except Exception:
+            sent = None
+        if not sent or len(str(sent)) < 8:
+            sent = self._REL_TEMPLATE.get(rel, "{s} relates to {t}.").format(
+                s=subj[:1].upper() + subj[1:], t=label)
+        return str(sent).strip()
+
     def _plan_narrative_sentence(self, ctx) -> Optional[str]:
         """Realize a committed SurfacePlan through the symbolic formulator.
 
@@ -9461,6 +9604,14 @@ class ResponseGenMixin(ChainWalkerMixin):
         # when the live search only finds junk snippets for a neologism. For
         # concepts without seed relations this returns None and the normal
         # web/KB path proceeds. Fail-closed safe (authored seed, not web guess).
+        # ── Relational edge answer (RAVANA_RELATION_ROUTE, default off) ──
+        # Placed BEFORE the definition route on purpose: "what is language made
+        # of" is answered by a definition otherwise, which does not answer the
+        # relation that was asked. Fail-closed (None) when no such edge exists.
+        _rel_ans = self._relational_edge_answer(ctx)
+        if _rel_ans:
+            return (_rel_ans, "relational_edge")
+
         _seeded = self._seeded_relation_response(ctx)
         if _seeded:
             return (_seeded, "seeded_relation")

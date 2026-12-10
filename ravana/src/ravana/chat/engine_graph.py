@@ -1795,8 +1795,33 @@ class GraphMixin:
                     if not (subj and tgt and rel) or subj == tgt:
                         continue
                     sn = self._concept_keywords.get(subj) or []
+                    if not sn:
+                        continue
                     tn = self._concept_keywords.get(tgt) or []
-                    if not sn or not tn:
+                    if not tn:
+                        # Target must exist as a node or the edge is dropped —
+                        # measured: with the 322-node graph almost every
+                        # extracted edge was skipped (`harm`, `light`, `result`
+                        # are not nodes), which is why loading 459 edges changed
+                        # nothing downstream.
+                        #
+                        # Only targets are created here (never subjects), only
+                        # for subjects that already exist, and only for noun
+                        # labels — the earlier blanket node creation that broke
+                        # subject resolution created nodes for 1,333 arbitrary
+                        # definition keys, not for relation targets.
+                        try:
+                            from nltk.corpus import wordnet as _wn
+                            if not _wn.synsets(tgt, pos="n"):
+                                continue
+                        except Exception:
+                            pass
+                        try:
+                            self._ensure_assertion_node(tgt)
+                            tn = self._concept_keywords.get(tgt) or []
+                        except Exception:
+                            tn = []
+                    if not tn:
                         continue
                     try:
                         self.graph.add_edge(

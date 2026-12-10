@@ -17,10 +17,13 @@ for p in (PROJ, PROJ + "/ravana/src", PROJ + "/ravana_ml/src", PROJ + "/ravana-v
 ap = argparse.ArgumentParser()
 ap.add_argument("--arm", choices=["on", "off"], default="off")
 args = ap.parse_args()
+# The relational ROUTE needs the edges loaded; measure route+edges together.
 if args.arm == "on":
     os.environ["RAVANA_EXTRACTED_EDGES"] = "1"
+    os.environ["RAVANA_RELATION_ROUTE"] = "1"
 else:
     os.environ.pop("RAVANA_EXTRACTED_EDGES", None)
+    os.environ.pop("RAVANA_RELATION_ROUTE", None)
 
 QS = [
     ("what is pollution causing", "pollution"),
