@@ -567,6 +567,17 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
         # tasteless, odourless liquid (H2O)..."), measured at 52% recitation with
         # a 0.00 stance rate. Fail-open to the verbatim text on any error.
         _txt = engine._definitions[s]
+        # Composition path (flag, default off): build the answer from stored
+        # propositions instead of reciting the sentence. Falls through when the
+        # store cannot supply two propositions.
+        try:
+            _comp = engine._composed_answer(s, getattr(engine, "_last_user_input", "") or "")
+            if _comp:
+                _ans = InternalAnswer(_comp, "composed")
+                print(f"  [consult_internal] COMPOSED {_comp[:80]!r}")
+                return _ans
+        except Exception:
+            pass
         try:
             _conv = engine._converse_definition(s, _txt)
             if _conv:
