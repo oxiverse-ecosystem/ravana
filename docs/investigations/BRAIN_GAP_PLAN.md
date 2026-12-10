@@ -1087,3 +1087,47 @@ Both features are now **default ON** with opt-outs (`RAVANA_RELATION_ROUTE=0`,
 fresh checkout has no extracted edges: the loader no-ops and the route falls back
 to the old behaviour. Run `uv run python scripts/extract_relations_dep.py` at setup
 to enable both.
+
+### P11 — honest uncertainty is now local, not environmental
+
+**Hypothesis (confirmed).** "I don't know that" was not computed from knowledge of
+the subject; it emerged from a chain that depended on how much the system knew in
+aggregate and whether the network was reachable.
+
+**Evidence of the defect.** Same code, three conditions:
+
+| condition | "use the word zorblat in a sentence" |
+|---|---|
+| offline, full corpus | "Zorblat colors a word." |
+| offline, CI corpus (15 defs) | "Zorblat colors a word." |
+| online | declined |
+
+and `flibbertigibbet` declined with the full corpus but fabricated with the thin
+one — the same input producing opposite behaviour.
+
+**Fix — a local-knowledge gate.** Before any answer to a content request, the
+subject must be supported by something local: a stored definition, a graph node
+**with edges**, or an entry in the decoder's 16,980-word table. Nothing consults
+the network or a corpus-wide statistic.
+
+**Three traps found while wiring it, each by measurement:**
+
+1. The gate was first placed where the turn context is created — the VSA-schema
+   path answers before that, so it never ran (`[trace] VSA Schema realized:
+   zorblat branches off from word`).
+2. `_subject_is_ungrounded("zorblat")` was True outside the turn and **False**
+   inside it: the concept learner materialises a node for any word it meets, so
+   node existence was reading as knowledge. Nodes now require an edge.
+3. The same check inside the multi-word token loop still accepted a bare node, so
+   the gate kept returning False after the first fix.
+
+**Result (bar fixed before running: identical verdicts in all three conditions):**
+
+| condition | defs | untaught (4) | known (3) |
+|---|---|---|---|
+| offline, full corpus | 1348 | all decline | all answer |
+| offline, no corpus | 15 | all decline | all answer |
+| online | 1386 | all decline | all answer |
+
+Verdicts identical. Regressions: 39 unit tests pass (taught words still used
+productively), relational battery unchanged at 9/10.

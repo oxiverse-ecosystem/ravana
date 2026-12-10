@@ -7941,6 +7941,76 @@ class ResponseGenMixin(ChainWalkerMixin):
         except Exception:
             return None
 
+    # Content questions that make a CLAIM about their subject. Used by the
+    # local-knowledge gate: a greeting or a style remark is not a knowledge claim.
+    _STOP_TOKENS = {"the", "a", "an", "of", "in", "on", "to", "for", "and",
+                    "or", "is", "are", "was", "were", "word", "sentence"}
+
+    _CONTENT_REQUEST = re.compile(
+        "(^|[ .?!,])(what|who|why|how|when|where|which|whose|tell me|explain|"
+        "describe|define|use the word|make a sentence)", re.IGNORECASE)
+
+    _USE_WORD_TARGET = re.compile(
+        r"(?:use|using)\s+(?:the\s+)?(?:word|term)\s+[\"']?([a-zA-Z][a-zA-Z-]{2,})",
+        re.IGNORECASE)
+
+    def _use_word_target(self, raw: str):
+        """The term in "use the word X in a sentence", else None."""
+        m = self._USE_WORD_TARGET.search(raw or "")
+        return m.group(1).lower() if m else None
+
+    def _asks_content(self, raw: str) -> bool:
+        return bool(self._CONTENT_REQUEST.search(raw or ""))
+
+    def _subject_is_ungrounded(self, subject: str) -> bool:
+        """True when NOTHING local supports this subject.
+
+        Deliberately local-only: definitions, graph nodes, and the decoder's
+        word table. It must not consult the network or a corpus-derived global
+        statistic, because that is exactly the failure measured on 2026-12-10:
+        with a full corpus the engine declined "use the word flibbertigibbet in
+        a sentence", and with a thin one (CI) the identical code fabricated
+        "Flibbertigibbet colors a cat." The decision was reading how much
+        knowledge the SYSTEM had, not whether it knew THIS word.
+        """
+        s = (subject or "").strip().lower()
+        if not s:
+            return False
+        if s in (getattr(self, "_definitions", {}) or {}):
+            return False
+        # A NODE alone is not knowledge: the concept learner materialises one
+        # for any subject it meets mid-turn (measured here — `zorblat` had a node
+        # before the gate ran, so the gate saw "known"). Require an EDGE.
+        try:
+            _n = self._concept_keywords.get(s)
+            if _n and (self.graph.get_outgoing(_n[0]) or []):
+                return False
+        except Exception:
+            pass
+        try:
+            if s in (getattr(self, "_decoder_word_to_embed", {}) or {}):
+                return False
+        except Exception:
+            pass
+        # multi-word spans: EVERY content token must be known. Checking only the
+        # head let "zorblat word" pass because "word" is in the vocabulary —
+        # the same span-absorption that made "carbon part" miss its node.
+        _table = getattr(self, "_decoder_word_to_embed", {}) or {}
+        _defs = getattr(self, "_definitions", {}) or {}
+        for _tok in s.split():
+            if _tok in self._STOP_TOKENS:
+                continue
+            if _tok in _defs or _tok in _table:
+                continue
+            try:
+                _tn = self._concept_keywords.get(_tok)
+                if _tn and (self.graph.get_outgoing(_tn[0]) or []):
+                    continue
+            except Exception:
+                pass
+            return True
+        return False
+
     def _human_like_uncertainty(self, ctx: CognitiveResponseContext) -> Tuple[str, str]:
         """Graceful, curious turn taken when FOK is low and the topic is ungrounded.
 
