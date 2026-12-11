@@ -8558,8 +8558,21 @@ class ResponseGenMixin(ChainWalkerMixin):
                             or _defn_l.startswith("a " + _subj_l + " ")
                             or _defn_l.startswith("the " + _subj_l + " ")))
         )
+        # Composition first (flag RAVANA_COMPOSE_ANSWERS, default ON). The
+        # composer builds from propositions; this function otherwise rebuilds the
+        # answer from the stored sentence, so composition that happened upstream
+        # in consult_internal was being thrown away here and the definition
+        # recited instead — measured: a taught subject answered with its raw
+        # sentence under strategy `definition_with_assoc` while the trace showed
+        # COMPOSED had already fired.
+        _composed = None
+        try:
+            _composed = self._composed_answer(subject, "")
+        except Exception:
+            _composed = None
+
         if _already_leads:
-            _conv = self._converse_definition(subject, defn)
+            _conv = _composed or self._converse_definition(subject, defn)
             text = _conv if _conv else (defn.rstrip(".!?") + ".")
         else:
             try:

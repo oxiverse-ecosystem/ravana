@@ -87,11 +87,50 @@ class PropositionComposer:
     def _paths(self):
         base = os.path.join(self.root, "data")
         return (os.path.join(base, "props.jsonl"),
-                os.path.join(base, "edges_dep.jsonl"))
+                os.path.join(base, "edges_dep.jsonl"),
+                os.path.join(base, "props_learned.jsonl"))
+
+    def refresh(self) -> int:
+        """Re-read the runtime-learned store so this turn's knowledge is composable.
+
+        Without this the composer is frozen at construction, and anything learned
+        during the session can only be recited — which is the failure this store
+        exists to fix. Cheap: only the learned file is re-read, and rows already
+        present are skipped by key.
+        """
+        meta, edges, learned = self._paths()
+        if not os.path.exists(learned):
+            return 0
+        added = 0
+        seen = getattr(self, "_seen_keys", None)
+        if seen is None:
+            seen = set()
+            for rows in self.by_subject.values():
+                for e in rows:
+                    seen.add((e.get("subject"), e.get("relation"),
+                              (e.get("target") or "").lower()))
+            self._seen_keys = seen
+        try:
+            with open(learned, encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        e = json.loads(line)
+                    except Exception:
+                        continue
+                    s = (e.get("subject") or "").strip().lower()
+                    key = (s, e.get("relation"), (e.get("target") or "").lower())
+                    if not s or key in seen:
+                        continue
+                    seen.add(key)
+                    self.by_subject.setdefault(s, []).append(e)
+                    added += 1
+        except OSError:
+            return 0
+        return added
 
     def _load(self) -> None:
-        props, edges = self._paths()
-        for path in (props, edges):
+        props, edges, learned = self._paths()
+        for path in (props, edges, learned):
             if not os.path.exists(path):
                 continue
             try:
