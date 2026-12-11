@@ -119,6 +119,56 @@ def transitions_from_trace(steps: List[Any], var: str,
     return out
 
 
+class TransitionStore:
+    """Append-only store for transitions, kept SEPARATE from propositions.
+
+    A transition row carries subject/relation/target too, so writing them into
+    `props_learned.jsonl` would make the composer read `(subject=action,
+    relation="transition")` as a fact about the world and corrupt answers. Two
+    kinds of knowledge, two files.
+    """
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self._rows: List[Dict[str, Any]] = []
+        self._load()
+
+    def _load(self) -> None:
+        import os
+        if not os.path.exists(self.path):
+            return
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        row = json.loads(line)
+                    except Exception:
+                        continue
+                    if row.get("kind") != "transition":
+                        continue
+                    self._rows.append(row)
+        except OSError:
+            pass
+
+    def add_chain(self, transitions: List[Transition], subject: str,
+                  source: str = "") -> int:
+        import os
+        if not transitions:
+            return 0
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with open(self.path, "a", encoding="utf-8") as fh:
+            for t in transitions:
+                fh.write(json.dumps(t.to_row(subject, source)) + "\n")
+                self._rows.append(t.to_row(subject, source))
+        return len(transitions)
+
+    def chains(self) -> List[Transition]:
+        return [Transition.from_row(r) for r in self._rows]
+
+    def count(self) -> int:
+        return len(self._rows)
+
+
 def satisfies(transition: Transition, goal: Dict[str, str]) -> bool:
     """True when this step's post-state meets (or exceeds) a goal state."""
     return all(transition.post.get(k) == v for k, v in goal.items())
