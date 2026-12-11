@@ -2007,3 +2007,50 @@ corruption this project keeps finding. Two kinds of knowledge, two files, and th
 store ignores non-transition rows if the file is ever shared by accident.
 
 8 tests pass (state model + store).
+
+### P30c — program-by-example over a six-primitive DSL: 8/10, 0 outside the space
+
+`language/pbe.py`. DSL: filters {evens, pos}, map {squares}, aggregates
+{sum, count, max} → 18 possible programs, enumerated exhaustively. No heuristic
+search, no learning — the space is small enough to enumerate, which is the only
+honest way to do this at laptop scale (synthesis from examples is undecidable in
+general; see PROGRAMMING_LEARNING_RESEARCH.md §5).
+
+| bar (fixed before running) | result |
+|---|---|
+| P1 ≥3/10 spec'd tasks solved | **8/10** |
+| P2 programs outside the space | **0** |
+| P3 unsolvable tasks refused | **2/10** (one outside the DSL, one under-determined) |
+| P4 solved programs verified on held-out example | **8/8** |
+| tests | **8 passed** |
+
+**Refusal is a first-class answer**, for two reasons that both fired:
+- "product" is not a primitive → nothing fits → None.
+- "min" produced several consistent programs whose held-out example did not
+  separate them → None. Guessing one would be a confident lie.
+
+**My own arithmetic was wrong first:** the docstring claimed 12 programs; the
+enumeration produced 18 (three filter options, not two). The test caught it and the
+CLAIM was corrected, not the code.
+
+### P31b — dependency propositions: coverage 60% → 93%, precision FAILED the bar
+
+`scripts/extract_props_dep.py` re-extracts relations from the same 1,698 corpus
+definitions using dependency structure (verb+object, verb+preposition, adjective
+complement, apposition).
+
+| bar | result |
+|---|---|
+| V1 subjects with ≥2 distinct propositions | **93.1%** (was 59.7%) — pass |
+| V2 duplicate rows | **0** — pass |
+| V3 precision ≥0.80 on 20 random facts | **FAILED: 0.55–0.75 across two samples** |
+
+**So it is gated OFF by default** (`RAVANA_PROPS_DEP=1` opts in). Noise in answers is
+worse than recitation: the recitation floor would drop while the fact base gained
+fiction. Samples show why — "afghanistan --is_a--> sq mi", "cisco --is_a--> Inc.",
+"prey --is_a--> its prey", "culture --is_a--> English comfort".
+
+Three gates were added from observed failures (question-phrase targets,
+metalinguistic relations like `refer_in`, quantifier subjects, clipped tails ending
+on a conjunction) and coverage held at 93%, but precision stayed under the bar.
+Recorded as a failed bar, not as a win.
