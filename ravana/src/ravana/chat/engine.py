@@ -8652,6 +8652,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         """
         if not response:
             return response
+        # Never trim an answer that declares uncertainty. CI caught this: the cap
+        # dropped a trailing "i don't know for sure", leaving a confident-sounding
+        # reply. Honesty outranks brevity in every trade here.
+        low = response.lower()
+        if any(m in low for m in ("not certain", "don't know", "dont know",
+                                  "not sure", "no idea", "not something i know",
+                                  "i'm not totally sure", "can't say", "cannot say")):
+            return response
         words = response.split()
         if len(words) <= max_words:
             return response
