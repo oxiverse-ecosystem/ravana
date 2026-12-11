@@ -1527,3 +1527,57 @@ the probe could not tell which path had answered.
 
 **Still 0/4 on writing code from a spec.** Repair (P18c) is a separate library and
 is not wired; the write tier needs synthesis, not repair.
+
+### P20 — what the model learns at runtime is now COMPOSED, not recited
+
+Three parts, and the wiring took four attempts because the answer path was not
+where the trace said it was.
+
+1. **Harvest** (`language/learned_props.py` + `engine._harvest_new_definitions`):
+   every definition stored at inference time (web, conversation) is turned into
+   (subject, relation, target) rows in `data/props_learned.jsonl`. Runs at the top
+   of the turn wrapper, because `process_turn` has ~66 early returns.
+2. **Composer refresh**: `PropositionComposer.refresh()` re-reads the learned store
+   so knowledge from this session is composable in this session, not just after a
+   restart.
+3. **Substitution**: `_prefer_composed` swaps a recited definition for the
+   composed answer — hooked around `_process_turn_impl`, not inside it.
+
+| bar | result |
+|---|---|
+| L1 propositions harvested for taught subjects | **3/3** |
+| L2 answer not a verbatim recitation | **3/3** |
+| L3 taught marker present | 2/3 |
+| chat unit tests | **45 passed** |
+| corpus-bank recitation | 0.24 (unchanged — those subjects already composed) |
+
+```
+teach:   "a zorblat is a small metal tool used for cutting rope"
+before:  "It seems to me that zorblat is a small metal tool used for cutting rope.
+          [source: web search (fallback)]"        <- recited, wrongly web-tagged
+after:   "Zorblat is a small metal tool. It is used for cutting rope."
+```
+
+**Four failed fix points, each falsified by measurement:**
+1. `extract()` required a copula, so a taught fragment ("a small metal tool used
+   for cutting rope") produced ZERO propositions. Optional copula + article-initial
+   `is_a` fixed it.
+2. The LPFC web search fires on low feeling-of-knowing even when a definition is
+   already local, so the web path answered over the local one. Now skipped when a
+   usable local definition exists.
+3. Two definition emitters (`response_gen`, `chain_walker`) preferred the stored
+   sentence; patched both — output unchanged.
+4. A hook at the tail of `_process_turn_impl` never ran: instrumenting
+   `_prefer_composed` showed **[prefer] was never printed**, because the definition
+   answer leaves through an EARLY RETURN. Moving the hook around
+   `_process_turn_impl(user_input)` in the wrapper fixed it immediately.
+
+**Two instrument bugs found the same way:** the recitation metric was a
+longest-common-SUBSEQUENCE, which scores a correct composition at 1.0 because it
+reuses the same words in order — it could not distinguish "Zorblat is a small
+metal tool. It is used for cutting rope." from a verbatim recitation. Recitation is
+a CONTIGUOUS property; the probe now measures the longest contiguous run.
+
+**Remaining gap:** a causal teach ("a brimbletap causes rust…") is still not
+learned at all — `learn_novel_term_from_turn` only accepts copula frames, so the
+subject stays unknown and the turn declines. That is why L3 is 2/3.

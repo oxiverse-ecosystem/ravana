@@ -3098,13 +3098,22 @@ class ChainWalkerMixin:
                         dopamine_tone=getattr(self, '_dopamine_tone', 0.5),
                         cerebellar_ngram=getattr(self, 'cerebellar_ngram', None),
                     )
-                    if sentence and len(sentence) > 10:
-                        response = sentence
-                    else:
-                        response = f"{subject.capitalize()} is {defn}."
+                # Composition first: the composer builds from propositions, while
+                # this branch otherwise realises the stored SENTENCE. Measured
+                # symptom: consult_internal printed COMPOSED, then the reply was
+                # the raw definition with a hedge and a stale source tag.
+                _composed_cw = None
+                try:
+                    _composed_cw = self._composed_answer(subject, "")
+                except Exception:
+                    _composed_cw = None
+                if _composed_cw:
+                    response = _composed_cw
+                elif sentence and len(sentence) > 10:
+                    response = sentence
                 else:
                     response = f"{subject.capitalize()} is {defn}."
-                
+
                 # Add association sentences via surface realizer
                 seen_assoc = {subj_lower}
                 for label, score in assocs[:2]:

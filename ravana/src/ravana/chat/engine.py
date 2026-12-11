@@ -8110,6 +8110,41 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         'numbers', 'list', 'value', 'values', 'data', 'file', 'user',
     }
 
+    def _harvest_new_definitions(self) -> int:
+        """Turn each newly stored definition into propositions the composer can use.
+
+        Everything learned mid-session lands in `_definitions` as a whole string,
+        so without this a subject learned five seconds ago can only be recited.
+        Runs once per new key, not per turn.
+        """
+        defs = getattr(self, "_definitions", None) or {}
+        harvested = getattr(self, "_harvested_defs", None)
+        if harvested is None:
+            harvested = set()
+            self._harvested_defs = harvested
+        new_keys = [k for k in defs if k not in harvested]
+        if not new_keys:
+            return 0
+        added_total = 0
+        try:
+            from ravana.language.learned_props import LearnedProps
+            store = getattr(self, "_learned_props", None)
+            if store is None:
+                store = LearnedProps()
+                self._learned_props = store
+            for k in new_keys:
+                added_total += store.add(k, defs[k])
+                harvested.add(k)
+            if added_total:
+                comp = getattr(self, "_prop_composer", None)
+                if comp is not None and hasattr(comp, "refresh"):
+                    comp.refresh()
+        except Exception:
+            for k in new_keys:
+                harvested.add(k)
+            return 0
+        return added_total
+
     def _sandbox_describe(self, text: str, low: str):
         """Explain a pasted snippet from its recorded execution. Flag-gated.
 
@@ -8560,7 +8595,44 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 return _choice
         except Exception:
             pass
+        # Single exit of the impl: substitute a COMPOSED answer when the response
+        # is a recitation of the stored definition. Doing it here (not in each of
+        # the four definition emitters, three of which I patched and still lost
+        # to a fourth) means every path is covered. Clears the stashed web
+        # evidence too, so a composed local answer is not tagged as web-sourced.
+        response = self._prefer_composed(response, user_input)
         return response
+
+    def _prefer_composed(self, response: str, user_input: str) -> str:
+        """Swap a recited definition for a composed one, when one exists."""
+        try:
+            import os as _os
+            if _os.environ.get("RAVANA_COMPOSE_ANSWERS", "1") == "0":
+                return response
+            subject = getattr(self, "_last_subject", None)
+            if not subject:
+                subject, _ = self._extract_topic(user_input, [])
+            if not subject:
+                return response
+            defn = (getattr(self, "_definitions", {}) or {}).get(subject.lower(), "")
+            if len(defn) < 20:
+                return response
+            _norm = lambda s: " ".join(  # noqa: E731
+                "".join(c.lower() if c.isalnum() else " " for c in s).split())
+            head = _norm(defn)[:60]
+            if head and head not in _norm(response):
+                return response  # not a recitation of this definition
+            composed = self._composed_answer(subject, user_input)
+            if not composed or _norm(composed) == _norm(response):
+                return response
+            # The web evidence was fetched for a subject we already knew; keeping
+            # it would label a local, composed answer as web-sourced.
+            if hasattr(self, "_pending_web_evidence"):
+                self._pending_web_evidence = None
+            self._last_strategy = "definition_composed"
+            return composed
+        except Exception:
+            return response
 
     def process_turn(self, user_input: str) -> str:
         """Process input and generate a response, auto-learning when needed.
@@ -8608,6 +8680,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._observe_concept_stream(user_input)
         except Exception:
             pass
+        # Harvest any definitions stored since the last turn into propositions, so
+        # a subject learned a moment ago can be COMPOSED this turn rather than
+        # recited. Runs here (top of the wrapper) because process_turn has ~66
+        # early returns and a tail hook would miss most turns.
+        try:
+            self._harvest_new_definitions()
+        except Exception:
+            pass
         # Stamp the turn that is ABOUT to produce a reply, so
         # notify_user_idle's stale-reply guard (web_learning.py) can tell a
         # same-turn record from a leftover buffer entry.
@@ -8635,6 +8715,15 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 source_context=_staged_source_context)
         try:
             response = self._process_turn_impl(user_input)
+            # Composition substitution at the WRAPPER: _process_turn_impl has
+            # several early returns (the definition answer is one of them), so a
+            # hook at its last line never ran — instrumented and confirmed the
+            # function was never called. This covers every impl path.
+            # getattr-guarded: older tests duck-type engines that lack the hook
+            # entirely, and CI caught exactly that (AttributeError in 8 suites).
+            _prefer = getattr(self, "_prefer_composed", None)
+            if _prefer is not None:
+                response = _prefer(response, user_input)
             # ── POINTER-PAGE / DISAMBIGUATION EMISSION GUARD (2026-12-09) ────
             # `bass`, `crane`, `seal` were answered with "bass or basses may
             # refer to." and "topics referred to by the same term." — Wikipedia
@@ -12259,11 +12348,24 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     f"{subject} definition meaning explained"
                 if (self.baby_mode and not self._fok_pause_done
                         and self._curiosity_gate_allows(subject)):
+                    # Local knowledge wins. The FOK signal is computed from
+                    # association strength, so a subject taught one turn ago
+                    # scores as UNKNOWN and the web search overwrote the
+                    # definition that had just been stored — measured: a taught
+                    # subject answered "[source: web search (fallback)]" with the
+                    # stored sentence recited, instead of being composed.
+                    _has_local_def = bool(
+                        subject and len(getattr(self, "_definitions", {}).get(
+                            subject.lower(), "") or "") >= 20)
+                    if _has_local_def and self._trace_enabled:
+                        print(f"  [LPFC] local definition for '{subject}' — "
+                              f"skipping web search")
                     self._fok_pause_done = True
-                    if self._trace_enabled:
+                    if not _has_local_def and self._trace_enabled:
                         print(f"  [LPFC] Pausing generation — searching '{_fok_query}'...")
                     try:
-                        self.learn_from_web(_fok_query, max_results=2)
+                        if not _has_local_def:
+                            self.learn_from_web(_fok_query, max_results=2)
                         if self._trace_enabled:
                             print(f"  [LPFC] Web search complete — re-activating concepts")
                         # B8 (epistemic tag; Gruber & Ranganath 2019 PACE): mark
