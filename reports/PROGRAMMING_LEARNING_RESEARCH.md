@@ -1,5 +1,14 @@
 # Learning programming in RAVANA — research synthesis
 
+> **REVISION (later same day):** the framing below — "learning *writing* is a
+> different mechanism" — was too strong. A second research pass found shared
+> acquisition machinery (language aptitude predicts Python and Java with unique
+> variance; the same form/meaning ERP partition; one declarative+procedural
+> architecture serving both parsing and task skill). The defensible split is
+> **one acquisition mechanism, two representational targets** — see
+> `UNIFIED_LEARNING_RESEARCH.md`, which supersedes §0 and §6 of this document.
+> Everything measured in this file stands; only the *interpretation* changed.
+
 **Question asked:** "I thought RAVANA could learn programming just like it learns
 language — does that work, or does this need proper research?"
 
