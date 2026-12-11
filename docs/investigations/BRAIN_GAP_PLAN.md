@@ -1422,3 +1422,35 @@ read as coding by default.
 **Honest limits:** `what is a list` still declines — ambiguous name, no cue, so
 it falls through rather than guessing, which is the correct behaviour for a
 system that cannot see the context.
+
+### P18b — execution traces: the notional machine, 10/10
+
+`ravana/language/execution_trace.py` records what a snippet DOES: `sys.settrace`
+captures a target name's ordered `(line, value)` bindings, and `verbalise` states
+the outcome from the states. Bars fixed before running (scripts/trace_probe.py):
+
+| bar | result |
+|---|---|
+| T1 final value named correctly | **10/10** (bar 8/10) |
+| T2 loop snippets carry intermediate changes | **8/8** (bar 4/5) |
+| T3 failing snippet yields a usable trace, not a crash | **2/2** |
+
+Example: `total = 0; for x in [1,2,3,4]: total += x` →
+"total runs 0 -> 1 -> 3 -> 6 -> 10 over 4 changes while the code executes."
+**The number 10 appears nowhere in the source.** That is the mechanism working:
+the answer states a fact the text cannot supply.
+
+**The trap, measured:** a `line` trace event fires BEFORE the line executes, so
+the last assignment of a program is never observed. `q = n / d` as the final line
+left `q` recorded `<unset>`; `b = t` left `b` at its previous value. First run was
+8/10 for exactly this reason. Fixed by reading the scope once more after exec.
+
+**Second bug:** `steps` hold `repr()` output, so the sentinel appears as
+`'<unset>'` with quotes — comparing to `"<unset>"` leaked the placeholder into
+every trace's value list.
+
+**NOT wired into chat, deliberately.** The module executes the source in-process
+with caller privileges. Wiring it to `process_turn` requires a subprocess sandbox
+with a timeout and no network first (`agent/tool_registry.py:_run_script` is the
+pattern). Shipping it unguarded would be a remote-code-execution path opened by a
+chat message.
