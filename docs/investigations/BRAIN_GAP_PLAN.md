@@ -1454,3 +1454,43 @@ with caller privileges. Wiring it to `process_turn` requires a subprocess sandbo
 with a timeout and no network first (`agent/tool_registry.py:_run_script` is the
 pattern). Shipping it unguarded would be a remote-code-execution path opened by a
 chat message.
+
+### P18c — repair from a failing test: 14/16, and the ceiling is the operator set
+
+`ravana/language/repair_engine.py`: a failing test is the impasse; the repair is
+one or two edits from a FIXED operator vocabulary (`cmp_flip`, `bound_shift`,
+`operand_swap`, `init_change`, `range_pad`), accepted only when the test passes.
+Candidates run in a subprocess with a timeout.
+
+| bar (fixed before running) | result |
+|---|---|
+| R0 vacuous bugs (test passed before any edit) | **0** |
+| R1 repaired | **14/16** (bar 8/16) |
+| R2 median candidates tried | **1** (bar ≤40) |
+| R3 edits outside the operator set | **0** |
+
+**The first run reported 11/16 and four of those were fake.** `tried=0` meant the
+test passed on the unmodified code — nothing was repaired, but the count said it
+was. A vacuity guard now refuses those, and the corpus's four bad tests were
+replaced with ones that genuinely fail. Real number: 14/16, median 1 candidate.
+
+**Two operator bugs found by the failures:**
+1. `bound_shift` moved `len(xs) - 1` in the wrong direction (to `- 2`), so the
+   commonest off-by-one was unreachable in 11 candidates. Subtracting moves the
+   bound down.
+2. `operand_swap` did not cover `**`, and `range(...)` with a non-constant bound
+   had no operator at all — that is why `range_pad` exists.
+
+**The two misses are the predicted ceiling.** `xs[-2:-1] -> xs[-2:]` needs
+DELETING a slice bound (no operator expresses deletion), and swapping two
+`return` statements is not a binary operator. An operator set repairs within
+itself; it cannot invent a new operator — exactly what the chunking literature
+says (compilation compiles the result of a search, it does not create operators).
+
+**The oracle can be satisfied wrongly.** `x % 2` swapped to `2 % x` passed a
+two-value test by coincidence. A passing repair is evidence, not proof — a
+test-suite quality problem, not a search problem, and worth stating before anyone
+reads 14/16 as "the code is correct".
+
+13 unit tests (execution trace + repair engine). Not wired to chat: it executes
+code, so it needs the subprocess sandbox path first.
