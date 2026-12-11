@@ -296,10 +296,18 @@ class LearnedProps:
         s = (subject or "").strip().lower()
         if not s:
             return 0
+        def _norm(t: str) -> str:
+            # Stored targets keep their article ("the deep ocean"); a caller names
+            # the fact without it. Without this, retract() silently matched nothing
+            # and the disagreement keot being reported — measured in the D3 probe.
+            return " ".join(w for w in (t or "").lower().split()
+                            if w not in ("a", "an", "the"))
+
+        want = _norm(target) if target is not None else None
         victims = [(ss, rr, tt) for ss, rr, tt in list(self._keys)
                    if ss == s
                    and (relation is None or rr == relation)
-                   and (target is None or tt == (target or "").lower())]
+                   and (want is None or _norm(tt) == want)]
         if not victims:
             return 0
         rows = []
