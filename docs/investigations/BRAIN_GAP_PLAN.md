@@ -1920,3 +1920,38 @@ fits an append-only JSONL store — not the full alternating scheme.
 the support gap is ≥0.25. On the disagreement probe both claims came from the same
 domain, the gap was 0, and it correctly declined to lean — the right behaviour, and
 visible in the recorded reply.
+
+### P29 — two more relation classes: adjective properties and apposition
+
+The extractor only read `attr` (noun complements) and verb frames, so two large,
+ordinary classes of fact were dropped entirely.
+
+Added (both syntactic rules, no knowledge):
+- **`has_property`** — "obsidian is glassy" / "pumice is very light". The parse
+  tags these as `acomp` (ADJ) or as a NOUN `attr` with a `conj` (a property list);
+  both now emit `has_property` instead of `is_a`. Measured slip it fixes:
+  "obsidian --is_a--> glassy dark" was asserting an identity.
+- **apposition** — "Ravana, the demon king of Lanka, was a scholar" → `(ravana,
+  is_a, demon king of Lanka)`. Previously the appositive was silently dropped and
+  only the copula survived.
+
+| metric | before | after |
+|---|---|---|
+| facts (3 pages) | 302 | **360** |
+| obsidian per 1000 words | 18.4 | **29.8** |
+| relation types | 181 | 140 (fewer, because junk classes were removed) |
+| precision, 20 read by hand | ~0.70 | **~0.75** |
+
+**Two bugs found by reading the sample:**
+1. Every "X is glassy" target came back EMPTY because `attr` sits in the
+   noun-phrase skip list — correct for children, wrong for a phrase head. The skip
+   now applies only at depth > 0.
+2. IPA pronunciation junk was extracted as facts: "əb ən --is_a--> SID ee". Any
+   non-ASCII letter now disqualifies a token. Heading fragments ("surgical scalpel
+   origin properties --is_a--> …") are skipped when a span has <8 words and no
+   terminal punctuation.
+
+**Still wrong, and visible in the sample:** "obsidian --has_property--> like" and
+"obsidian --use_as--> surgical scalpel Origin properties" — heading text glued to a
+sentence, and a determiner-ish adjective ("like") taken as a property. Precision on
+this pipeline sits at ~0.75, not higher.

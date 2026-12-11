@@ -112,6 +112,10 @@ def _clean_token(text: str) -> bool:
     t = text.strip()
     if len(t) < 2:
         return False
+    # Non-ASCII letters are IPA (pronunciation templates) or foreign-script noise,
+    # never a usable fact target: measured "əb ən --is_a--> SID ee" in the sample.
+    if any(ord(ch) > 127 for ch in t):
+        return False
     bad = set("[](){}<>/\\|@#$%^&*=_~`\"")
     if any(ch in bad for ch in t):
         return False
@@ -130,7 +134,10 @@ def _np_text(token, depth: int = 0) -> str:
     out as "obsidian obsidian /əb.ˈsɪd.i.ən ɒb.-/ əb sid ee ən ob-)[5". Precision
     matters more than recall here, because a stored fact is permanent.
     """
-    if depth > 3 or token.dep_ in _NP_SKIP_DEPS:
+    if depth > 3 or (depth > 0 and token.dep_ in _NP_SKIP_DEPS):
+        # The skip list applies to CHILDREN only. `attr` is on it (an attribute must
+        # not be folded into its subject), but an attr token is itself a legitimate
+        # phrase head — blocking it at depth 0 made every "X is glassy" target empty.
         return ""
     # Children must be emitted in TEXT order. Iterating token.children gives
     # dependency order, which produced "glass occurring naturally volcanic
@@ -269,6 +276,13 @@ def extract_triples(text: str, max_sentences: int = MAX_SENTENCES) -> List[Dict[
     for si, sent in enumerate(doc.sents):
         if si >= max_sentences:
             break
+        # Skip heading-like fragments: short spans with no terminal punctuation are
+        # section titles or table cells, and they produced facts such as
+        # "surgical scalpel origin properties --is_a--> Natural History by Roman writer".
+        _st = sent.text.strip()
+        if len(_st.split()) < 8 and not _st.endswith((".", "!", "?", ":")):
+            prev_subjects = _sentence_subjects(sent)
+            continue
         for tok in sent:
             if tok.dep_ not in ("nsubj", "nsubjpass"):
                 continue
@@ -300,7 +314,13 @@ def extract_triples(text: str, max_sentences: int = MAX_SENTENCES) -> List[Dict[
                     if c.dep_ == "attr" and c.pos_ in ("NOUN", "PROPN"):
                         obj = _np_text(c)
                         if _usable(subj, obj, c.pos_):
-                            out.append({"subject": subj.lower(), "relation": "is_a",
+                            # "obsidian is glassy and dark" parses glassy as a NOUN
+                            # attr with a `conj`; that is a property list, not an
+                            # identity ("obsidian IS a glassy dark" is wrong).
+                            rel = ("has_property"
+                                   if any(ch.dep_ == "conj" for ch in c.children)
+                                   else "is_a")
+                            out.append({"subject": subj.lower(), "relation": rel,
                                         "target": obj})
                 continue
             # direct object
@@ -321,6 +341,41 @@ def extract_triples(text: str, max_sentences: int = MAX_SENTENCES) -> List[Dict[
                                 out.append({"subject": subj.lower(),
                                             "relation": "%s_%s" % (verb, prep),
                                             "target": obj})
+        # ---- copular property: "obsidian is glassy" -> has_property ----
+        # The main loop only reads `attr` (noun complements) inside the nsubj pass,
+        # so every adjective complement — a large class of real facts — was dropped.
+        for tok in sent:
+            if tok.dep_ != "acomp" or tok.pos_ not in ("ADJ", "NOUN"):
+                continue
+            hv = tok.head
+            if hv.pos_ not in ("VERB", "AUX") or hv.lemma_.lower() != "be":
+                continue
+            if _is_negated(hv):
+                continue
+            subj_tok = next((c for c in hv.children
+                             if c.dep_ in ("nsubj", "nsubjpass")), None)
+            if subj_tok is None:
+                continue
+            if _is_pronoun(subj_tok):
+                subj = _resolve_pronoun(subj_tok, prev_subjects)
+                if not subj:
+                    continue
+            else:
+                subj = _np_text(subj_tok)
+            if _usable(subj, tok.text, tok.pos_):
+                out.append({"subject": subj.lower(), "relation": "has_property",
+                            "target": tok.text})
+
+        # ---- apposition: "Ravana, the demon king, ..." -> is_a ----
+        for tok in sent:
+            if tok.dep_ != "appos":
+                continue
+            subj = _np_text(tok.head)
+            tgt = _np_text(tok)
+            if _usable(subj, tgt, tok.pos_):
+                out.append({"subject": subj.lower(), "relation": "is_a",
+                            "target": tgt})
+
         # After the sentence is fully processed, its nominal subjects become the
         # candidate antecedents for the NEXT sentence's pronouns.
         prev_subjects = _sentence_subjects(sent)
