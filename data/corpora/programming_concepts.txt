@@ -1,0 +1,25 @@
+for loop	A for loop runs the same block of code once for each item in a sequence.
+while loop	A while loop repeats a block of code as long as a condition stays true.
+if statement	An if statement runs a block of code only when a condition is true.
+else clause	An else clause runs when the matching if condition was false.
+function	A function is a named block of code that takes inputs, does one job, and returns a value.
+variable	A variable is a name that stores a value so it can be used again later.
+list	A list is an ordered collection of values that you can add to, index, and loop over.
+array	An array is a fixed-size collection of values of the same type, addressed by index.
+string	A string is a sequence of characters, such as a word or a sentence.
+integer	An integer is a whole number with no fractional part.
+boolean	A boolean is a value that is either true or false.
+recursion	Recursion is when a function calls itself on a smaller part of the problem until it reaches a base case.
+return statement	A return statement ends a function and hands a value back to whoever called it.
+argument	An argument is a value you pass into a function when you call it.
+parameter	A parameter is the name a function uses for a value it expects to receive.
+loop	A loop repeats a block of code without writing it out many times.
+condition	A condition is an expression that evaluates to true or false and decides which branch runs.
+class	A class is a blueprint that bundles data together with the functions that operate on it.
+object	An object is one thing created from a class, carrying its own copy of the data.
+module	A module is a file of code that other code can import and use.
+exception	An exception is an error raised at runtime that stops normal execution unless it is caught.
+debugging	Debugging is finding why code behaves differently from what you expected.
+syntax	Syntax is the set of rules that decides which arrangements of symbols count as valid code.
+algorithm	An algorithm is a finite list of steps that turns an input into an output.
+index	An index is a position number used to pick one item out of a sequence.

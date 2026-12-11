@@ -214,3 +214,9 @@ pre_registered/results/
 # ON by default: without this file a fresh checkout silently falls back to
 # reciting definitions, and the difference is invisible in CI.
 !data/props.jsonl
+
+# Hand-authored construct knowledge for language/programming_lexicon.py.
+# Tracked for the same reason as data/props.jsonl: if it is missing the lexicon
+# loads 0 concepts and every coding question silently falls through to the
+# homograph, with no error anywhere.
+!data/corpora/programming_concepts.txt

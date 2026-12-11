@@ -96,7 +96,20 @@ for q, _ref, assertion in WRITE:
     code_pass += ok
     rows.append(["write", q, ok, (code or a)[:70]])
 
-out = {"explain_pass": exp_pass, "explain_n": len(EXPLAIN),
+# Sense regression: teaching the coding sense must not steal the ordinary one.
+# "what is a loop" is the knot; if it starts answering "a block of code" then the
+# lexicon is over-firing and the coding gain is paid for with a worse failure.
+REG = [("what is a loop", ("block of code", "repeat")),
+       ("what is a knot loop", ("block of code",)),
+       ("what is water", ("block of code", "function"))]
+reg_bad = 0
+for q, forbidden in REG:
+    a = ask(q).lower()
+    bad = any(f in a for f in forbidden)
+    reg_bad += bad
+    rows.append(["sense", q, not bad, a[:70]])
+
+out = {"explain_pass": exp_pass, "explain_n": len(EXPLAIN), "sense_regressions": reg_bad,
        "write_pass": code_pass, "write_n": len(WRITE),
        "explain_rate": round(exp_pass / len(EXPLAIN), 3),
        "write_rate": round(code_pass / len(WRITE), 3)}

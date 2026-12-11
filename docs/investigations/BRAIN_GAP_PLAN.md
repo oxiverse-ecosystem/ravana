@@ -1387,3 +1387,38 @@ catching pests" has no whitelisted verb), and `light`/`moon` produce only an
 identity. Coverage per subject, not extraction cleverness, is the ceiling.
 
 Regression: 45 unit tests pass, grounding battery 0 diffs / 15.
+
+### P18a — programming constructs with sense tagging: explain 0/6 -> 5/6
+
+Full research synthesis: `reports/PROGRAMMING_LEARNING_RESEARCH.md`.
+
+**Corrected premise first.** "RAVANA has no code module" was wrong.
+`chat/code_learning.py` learns via `ast.parse` and explains a learned function
+correctly: `explain add -> "add is a function that takes a and b; and it returns
+a + b."` It scored 0/6 because the probe asks about CONSTRUCTS (for loop,
+variable), which no store held, and 0/4 because `generate_function` emits a
+signature plus a stub — there is no synthesis of any kind.
+
+**What was built.** `language/programming_lexicon.py` + 25 construct definitions
+in `data/corpora/programming_concepts.txt`, hooked into the turn right after the
+code pre-pass (`engine.py:8871`). Sense rule: unambiguous constructs ("for
+loop", "if statement") always answer in the coding sense; ambiguous ones ("loop",
+"list") answer only with a coding cue, except function/variable/recursion which
+read as coding by default.
+
+| metric | before | after |
+|---|---|---|
+| explain tier | 0/6 | **5/6** |
+| write tier | 0/4 | 0/4 (unchanged — needs P18c) |
+| sense regressions | — | **0** ("what is a loop" still the knot) |
+
+**Two bugs found by measuring, not reading:**
+1. The first run answered "what is a loop" with the *programming* definition —
+   because "loop" was in the cue list, so the construct was evidence for its own
+   disambiguation. Construct names are no longer cues.
+2. `_CUES` matched substrings, so "program" fired inside "programming" and
+   "api" inside other words; matching is now space-delimited.
+
+**Honest limits:** `what is a list` still declines — ambiguous name, no cue, so
+it falls through rather than guessing, which is the correct behaviour for a
+system that cannot see the context.

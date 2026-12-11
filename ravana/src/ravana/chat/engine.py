@@ -8868,6 +8868,30 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 self._last_responses = self._last_responses[-10:]
             self.notify_user_idle()
             return _code_ans
+        # ── Programming-construct knowledge (sense-tagged) ───────────────────
+        # code_learning can explain a function it has LEARNED, but holds no
+        # knowledge of constructs ("what does a for loop do"), so a coding
+        # question fell through to the general store and answered with a
+        # homograph: measured "explain what a for loop does" -> "a loop (knot)
+        # is one of the fundamental structures used to tie knots".
+        # The lexicon answers only in the coding sense; anything else returns
+        # None and falls through, so "what is a loop" still means the knot.
+        try:
+            _prog = getattr(self, "_programming_lexicon", None)
+            if _prog is None:
+                from ravana.language.programming_lexicon import ProgrammingLexicon
+                _prog = ProgrammingLexicon()
+                self._programming_lexicon = _prog
+            _pa = _prog.answer(user_input)
+        except Exception:
+            _pa = None
+        if _pa:
+            self._last_strategy = "programming_lexicon"
+            self._last_responses.append(_pa)
+            if len(self._last_responses) > 10:
+                self._last_responses = self._last_responses[-10:]
+            self.notify_user_idle()
+            return _pa
         # ── Agentic evidence is PER-TURN (round 2026-09-29T1239Z) ──
         # `_pending_web_evidence` is stashed by the agentic pre-check and
         # consumed by the end-of-turn block that appends it to the reply. Those
