@@ -8814,7 +8814,18 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if not confs:
                 return response
             key, targets = sorted(confs.items())[0]
-            relation = key.split("|", 1)[1].replace("_", " ")
+            relation = key.split("|", 1)[1]
+            # Order by support when the store can rank, so the better-corroborated
+            # claim is named first rather than by file order.
+            try:
+                ranked = store.ranked_targets(subject, relation)
+                if len(ranked) >= 2:
+                    targets = [t for t, _ in ranked]
+                    spread = ranked[0][1] - ranked[1][1]
+                else:
+                    spread = 0.0
+            except Exception:
+                spread = 0.0
             low = response.lower()
             # Do not restate what the reply already says (an answer that lists both
             # targets is already honest), and do not annotate a non-answer.
@@ -8822,6 +8833,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 return response
             clause = (" sources disagree — one says %s, another says %s."
                       % (targets[0], targets[1]))
+            if spread >= 0.25:
+                # Only claim a lean when the support gap is substantial; a coin-flip
+                # gap said with confidence is worse than not saying it.
+                clause += (" the first is the better-supported one.")
             if "disagree" in low:
                 return response
             return response.rstrip() + clause

@@ -1884,3 +1884,39 @@ subject; the fact then attaches to a real entity instead of being lost.
 only. "Rama struck Ravana. He fled." resolves to Ravana (the subject) even though a
 human reads "he" as Rama — the object is not in the candidate set. This is why the
 rule abstains on two-subject sentences rather than ranking them.
+
+### P28 — which source to believe: one iteration of the source half of truth discovery
+
+Conflicts were surfaced but never ranked, so ten scraper sites repeating a lie
+counted the same as one correct page.
+
+`learned_props` now keeps per-domain statistics and computes a **noisy-OR over
+distinct domains**, each discounted by that domain's retraction history:
+
+    weight(domain)   = 0.5 / (1 + retractions)
+    confidence(claim) = 1 - Π (1 - weight(domain_i))
+
+| bar | result |
+|---|---|
+| T1 a clean domain outranks a domain whose facts were retracted | **pass** |
+| T2 three distinct domains outrank one | **0.875 vs 0.5** |
+| T3 a single-source fact is not zeroed | **0.5** |
+| D1–D3 (disagreement probe) unaffected | **all pass** |
+| tests | **9 passed** (4 new + 5 conflict) |
+
+Evidence basis: truth discovery alternates fact confidence and source reliability
+(Yin, Han & Yu, KDD 2007); Knowledge-Based Trust estimates a source's accuracy
+jointly (Dong et al., VLDB 2015). This is one iteration of the source half — what
+fits an append-only JSONL store — not the full alternating scheme.
+
+**Two bugs found by the failing bars:**
+1. Base weight 1.0 made every claim saturate the cap, so ranking was a no-op — all
+   targets returned exactly 1.0. Base is now 0.5: one clean source is evidence, not
+   proof.
+2. Tombstones did not record the SOURCE they withdrew, so a domain that supplied a
+   false fact kept full weight and the retraction never affected credibility.
+
+**Not claimed:** the answer only says "the first is the better-supported one" when
+the support gap is ≥0.25. On the disagreement probe both claims came from the same
+domain, the gap was 0, and it correctly declined to lean — the right behaviour, and
+visible in the recorded reply.
