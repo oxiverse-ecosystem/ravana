@@ -1955,3 +1955,30 @@ Added (both syntactic rules, no knowledge):
 "obsidian --use_as--> surgical scalpel Origin properties" — heading text glued to a
 sentence, and a determiner-ish adjective ("like") taken as a property. Precision on
 this pipeline sits at ~0.75, not higher.
+
+### P31 — recitation audit: every remaining case named, one mechanism bug fixed
+
+`scripts/probe_recitation_audit.py` reports each answer's strategy, its proposition
+count and its contiguous overlap with the stored definition. Result: **all**
+recitations came from ONE strategy (`internal_knowledge`) and every one had 3–5
+propositions available — so composition was possible and never used.
+
+**The mechanism bug:** `PropositionComposer.compose` preferred `target_span` over
+`target` unconditionally. For star/causes the span is "light and" (clipped
+mid-phrase), `_clean_target` rejects it for ending on a conjunction, and the good
+target "light" was discarded with it. Five subjects could therefore never compose.
+Now the span is tried first and the plain target is the fallback.
+
+| metric | before | after |
+|---|---|---|
+| recitation (20-subject bank) | 0.25 | **0.20** |
+| recitations from `internal_knowledge` | 5 | **4** |
+
+**The four that remain are a data floor, not a bug.** memory, light, sound and sun
+have 2–5 propositions and EVERY one is `is_a` — duplicates of the hypernym with no
+relation at all. There is nothing honest to compose a second sentence from; they
+will recite until the store holds a relation for them.
+
+Also found while auditing: proposition COUNT is inflated by duplicates (memory shows
+5 rows for 3 distinct facts), so any future "≥2 propositions" bar must count
+distinct (relation, target) pairs, not rows.

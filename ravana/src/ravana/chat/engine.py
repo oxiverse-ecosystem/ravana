@@ -8843,6 +8843,25 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             return response
 
+    @staticmethod
+    def _contiguous_overlap(a: str, b: str) -> float:
+        """Longest contiguous shared word run, as a fraction of the shorter text."""
+        def norm(x):
+            return " ".join("".join(c.lower() if c.isalnum() else " " for c in x).split()).split()
+        x, y = norm(a), norm(b)
+        if not x or not y:
+            return 0.0
+        best = 0
+        prev = [0] * (len(y) + 1)
+        for w in x:
+            cur = [0] * (len(y) + 1)
+            for j, v in enumerate(y):
+                if w == v:
+                    cur[j + 1] = prev[j] + 1
+                    best = max(best, cur[j + 1])
+            prev = cur
+        return best / min(len(x), len(y))
+
     def _prefer_composed(self, response: str, user_input: str) -> str:
         """Swap a recited definition for a composed one, when one exists."""
         try:
@@ -8857,11 +8876,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             defn = (getattr(self, "_definitions", {}) or {}).get(subject.lower(), "")
             if len(defn) < 20:
                 return response
-            _norm = lambda s: " ".join(  # noqa: E731
-                "".join(c.lower() if c.isalnum() else " " for c in s).split())
-            head = _norm(defn)[:60]
-            if head and head not in _norm(response):
-                return response  # not a recitation of this definition
+            # Recitation is a CONTIGUOUS property, and a hedged reply hides it: the
+            # audit found five replies of the form "in short, a star is a luminous
+            # sphere …" where the head-match failed only because a framing phrase sat
+            # in front of the definition. Longest contiguous run / shorter length
+            # catches them regardless of prefix.
+            if self._contiguous_overlap(response, defn) < 0.75:
+                return response
             composed = self._composed_answer(subject, user_input)
             if not composed or _norm(composed) == _norm(response):
                 return response
