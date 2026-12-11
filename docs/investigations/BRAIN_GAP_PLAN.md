@@ -1494,3 +1494,36 @@ reads 14/16 as "the code is correct".
 
 13 unit tests (execution trace + repair engine). Not wired to chat: it executes
 code, so it needs the subprocess sandbox path first.
+
+### P19 — code in chat: sandbox + read-only explain path (flag OFF by default)
+
+**Why the flag is off.** Connecting code to chat means running untrusted strings.
+`language/code_sandbox.py` is now the only place that does it, with: isolated
+interpreter (`-I -S`, so our package is not importable), scrubbed environment,
+temp cwd, hard timeout, no shell, truncated output. It does **not** provide
+network isolation or a filesystem jail — those need a container or firewall rule.
+Enabling the flag means trusting the paste; 9 unit tests guard the guards.
+
+**Wiring.** `_sandbox_describe` runs only on a pasted snippet PLUS an explicit
+explain request, behind `RAVANA_CODE_SANDBOX=1`. Measured (scripts/probe_code_chat.py):
+
+| bar | result |
+|---|---|
+| C1 final value correct, flag on | **4/4** |
+| C2 sandbox never fires with the flag off | **0/4** |
+| C3 non-code explain unchanged | **true** |
+
+```
+"what does this code do? <total += each of [1,2,3,4]>"
+-> "total runs 0 -> 1 -> 3 -> ... -> 10 over 4 changes while the code executes."
+```
+
+**Bug found by the probe (first run 1/4):** the target variable was
+`targets()[-1]`, which is the LOOP variable (`x`, `i`, `v`, `ch`), so three of
+four answers explained the iterator instead of the result. `pick_target` now
+chooses the most-assigned name — an accumulator is written on entry and again
+inside the loop. Second bug: the caller overwrote the `_last_strategy` label, so
+the probe could not tell which path had answered.
+
+**Still 0/4 on writing code from a spec.** Repair (P18c) is a separate library and
+is not wired; the write tier needs synthesis, not repair.

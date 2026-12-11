@@ -8110,6 +8110,44 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         'numbers', 'list', 'value', 'values', 'data', 'file', 'user',
     }
 
+    def _sandbox_describe(self, text: str, low: str):
+        """Explain a pasted snippet from its recorded execution. Flag-gated.
+
+        Off by default (RAVANA_CODE_SANDBOX=1 to enable): it RUNS the user's code
+        in a child interpreter. The guards (isolated interpreter, scrubbed env,
+        temp cwd, timeout) stop accidents, not a determined attacker — there is no
+        network isolation and no filesystem jail, so enabling this means trusting
+        the paste.
+        """
+        import os as _os
+        if _os.environ.get("RAVANA_CODE_SANDBOX", "0") != "1":
+            return None
+        if not any(p in low for p in ("what does", "what will", "explain",
+                                      "describe", "run this", "execute this",
+                                      "what's the output", "what is the output",
+                                      "what does it print", "trace")):
+            return None
+        try:
+            from ravana.chat.code_learning import _extract_code
+            from ravana.language.code_sandbox import describe
+            from ravana.language.execution_trace import ExecutionTracer
+            code = _extract_code(text)
+            if not code or len(code.strip()) < 10:
+                return None
+            # targets()[-1] was the loop variable in 3 of 4 probe cases, so the
+            # answer explained the iterator instead of the result. pick_target
+            # chooses the accumulator (most-assigned name).
+            target = ExecutionTracer.pick_target(code)
+            if not target:
+                return None
+            said = describe(code, target)
+            if not said:
+                return None
+            self._last_strategy = "code_sandbox_trace"
+            return said
+        except Exception:
+            return None
+
     def _maybe_code_learn_or_generate(self, user_input: str):
         """Code pre-pass (pivot task #104). Returns a reply string when the turn
         is genuinely about code, else None (normal path continues).
@@ -8141,6 +8179,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                                "here's the code", "here is the code")
         )
         if looks_like_code or shared_code_intent:
+            # Read-only path first: explain what a PASTED snippet does, by
+            # recording its execution in the sandbox. Gated by
+            # RAVANA_CODE_SANDBOX=1 because it runs the user's code (in a child
+            # interpreter with a timeout, scrubbed env and temp cwd — see
+            # language/code_sandbox.py for what those guards do and do not buy).
+            _sb = self._sandbox_describe(text, low)
+            if _sb:
+                return _sb
             try:
                 r = learner.learn(text)
                 st = learner.graph.stats()
@@ -8862,7 +8908,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # None for anything else, so ordinary chat is untouched.
         _code_ans = self._maybe_code_learn_or_generate(user_input)
         if _code_ans is not None:
-            self._last_strategy = "code_learning"
+            # Do not clobber a more specific strategy set inside the pre-pass
+            # (code_sandbox_trace): the probe reads this label to tell which path
+            # actually answered.
+            if self._last_strategy != "code_sandbox_trace":
+                self._last_strategy = "code_learning"
             self._last_responses.append(_code_ans)
             if len(self._last_responses) > 10:
                 self._last_responses = self._last_responses[-10:]
