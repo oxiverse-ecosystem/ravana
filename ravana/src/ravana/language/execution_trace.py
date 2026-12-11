@@ -149,3 +149,29 @@ class ExecutionTracer:
                 if node.id not in names:
                     names.append(node.id)
         return names
+
+    @staticmethod
+    def pick_target(source: str) -> Optional[str]:
+        """The variable most worth explaining.
+
+        `targets()[-1]` returned the LOOP variable (x, i, v, ch) instead of the
+        accumulator in 3 of 4 probe cases, so the answer described the iterator
+        rather than the result. An accumulator is the name assigned more than
+        once — it is written on entry and again inside the loop — so assignment
+        count is the discriminator, with the last-defined name breaking ties.
+        """
+        import ast
+
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            return None
+        counts: Dict[str, int] = {}
+        last_seen: Dict[str, int] = {}
+        for i, node in enumerate(ast.walk(tree)):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                counts[node.id] = counts.get(node.id, 0) + 1
+                last_seen[node.id] = i
+        if not counts:
+            return None
+        return max(counts, key=lambda n: (counts[n], last_seen[n]))
