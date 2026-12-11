@@ -183,7 +183,14 @@ class PropositionComposer:
             rel = e.get("relation") or ""
             if rel == "is_a":
                 continue
-            t = _clean_target(e.get("target_span") or e.get("target") or "")
+            # Prefer the richer span, but FALL BACK to the plain target. Measured:
+            # the span for star/causes is "light and" (clipped mid-phrase), which
+            # _clean_target rejects for ending on a conjunction — and because the
+            # span was preferred unconditionally, the perfectly good target "light"
+            # was thrown away with it, so five subjects could never compose.
+            t = _clean_target(e.get("target_span") or "")
+            if not t:
+                t = _clean_target(e.get("target") or "")
             if not t:
                 continue
             by_type.setdefault(rel, []).append((e, t))
