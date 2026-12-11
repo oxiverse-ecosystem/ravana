@@ -2054,3 +2054,33 @@ Three gates were added from observed failures (question-phrase targets,
 metalinguistic relations like `refer_in`, quantifier subjects, clipped tails ending
 on a conjunction) and coverage held at 93%, but precision stayed under the bar.
 Recorded as a failed bar, not as a win.
+
+### P30d — "write me a function where f([1,2,3,4]) == 20": synthesis in chat
+
+`engine._maybe_synthesize_from_examples`, hooked at the top of the turn. It parses
+ONLY examples — there is no keyword-to-program table, so naming a task without
+giving an example falls through instead of guessing.
+
+| bar | result |
+|---|---|
+| Q1 in-DSL spec → code that runs and matches | **pass** (the emitted `def f` was executed and returned 20) |
+| Q2 out-of-DSL spec refused, naming the DSL limit | **pass** |
+| Q3 ambiguous spec refused, asks for another example | **pass** |
+| Q4 task name without examples is not a synthesis request | **pass** |
+| regression | **31 passed** |
+
+Reply for Q1:
+```
+that fits 2 examples. here's the program:
+def f(xs):
+    xs = [x for x in xs]
+    xs = [x for x in xs if x % 2 == 0]
+    xs = [x * x for x in xs]
+    return sum(xs)
+it keep only evens, then square each, then add them up.
+```
+
+**Honest scope:** this writes functions only when the spec is examples AND the
+program is one of 18. It is not "write anything" — it is a bounded synthesiser that
+says so. The refusal text names the DSL and asks for another example, which is the
+behaviour the whole design rests on.
