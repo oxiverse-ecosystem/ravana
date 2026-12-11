@@ -8719,7 +8719,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # several early returns (the definition answer is one of them), so a
             # hook at its last line never ran — instrumented and confirmed the
             # function was never called. This covers every impl path.
-            response = self._prefer_composed(response, user_input)
+            # getattr-guarded: older tests duck-type engines that lack the hook
+            # entirely, and CI caught exactly that (AttributeError in 8 suites).
+            _prefer = getattr(self, "_prefer_composed", None)
+            if _prefer is not None:
+                response = _prefer(response, user_input)
             # ── POINTER-PAGE / DISAMBIGUATION EMISSION GUARD (2026-12-09) ────
             # `bass`, `crane`, `seal` were answered with "bass or basses may
             # refer to." and "topics referred to by the same term." — Wikipedia
