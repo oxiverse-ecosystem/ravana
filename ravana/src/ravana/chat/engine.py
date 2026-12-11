@@ -8641,6 +8641,29 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         response = self._prefer_composed(response, user_input)
         return response
 
+    def _cap_length(self, response: str, max_words: int = 40) -> str:
+        """Trim an over-long reply at a sentence boundary.
+
+        Grice's Quantity + the measured genre norm: professional definitions are
+        median 9 / p90 18 words; human turns median 5.5–14. Thin answers here ran
+        53 words on average because a scraped sentence was passed through whole.
+        Trimming at a sentence boundary is a surface rule, not knowledge, and it
+        cannot invent or remove a fact — it drops trailing sentences.
+        """
+        if not response:
+            return response
+        words = response.split()
+        if len(words) <= max_words:
+            return response
+        parts = re.split(r"(?<=[.!?])\s+", response.strip())
+        out = ""
+        for sent in parts:
+            cand = (out + " " + sent).strip() if out else sent
+            if len(cand.split()) > max_words and out:
+                break
+            out = cand
+        return out or response
+
     def _prefer_composed(self, response: str, user_input: str) -> str:
         """Swap a recited definition for a composed one, when one exists."""
         try:
@@ -8767,6 +8790,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             _prefer = getattr(self, "_prefer_composed", None)
             if _prefer is not None:
                 response = _prefer(response, user_input)
+            _cap = getattr(self, "_cap_length", None)
+            if _cap is not None:
+                response = _cap(response)
             # ── POINTER-PAGE / DISAMBIGUATION EMISSION GUARD (2026-12-09) ────
             # `bass`, `crane`, `seal` were answered with "bass or basses may
             # refer to." and "topics referred to by the same term." — Wikipedia

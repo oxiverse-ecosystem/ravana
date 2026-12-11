@@ -1689,3 +1689,49 @@ question-tailed where they fall back to the web. Both complaints are real; they
 just live on opposite sides of the knowledge boundary. Pronoun violations remain 0
 on this bank — the "It is used for..." reply came from a path this bank does not
 reach, so that defect is still unreproduced.
+
+### P23 — clumsiness: what the research changed, and what the measurements show
+
+**The research overturned one of my assumptions.** "Answers are too short" is
+mostly wrong as a diagnosis: Switchboard main-body turns average **13.97 words**
+(Mayor, Bietti & Bangerter 2025, *Cognitive Science* 49(9)), and professional
+definitions median **9 words** (WordNet 3.0 glosses, n=117,659, measured here). A
+9-word answer is not short by any norm. What was actually wrong is:
+- **bimodality** — 11 words on known subjects vs 53 on thin ones;
+- **fragments** — 3/10 definitional replies were ungrammatical
+  ("Gravity is a force. It is used for Earth.");
+- **a question pool that was 100% interrogative** — `_SEED_POOLS["follows"]` held
+  four templates and all four ended in "?", so every follow-up was a question by
+  construction. Human base rate: questions are **5.36%** of utterances, tag
+  questions **0.047%** (Jurafsky, Shriberg & Biasca 1997, SWBD-DAMSL, 197,489
+  utterances).
+
+Fixes shipped:
+1. `follows` pool 4 → 10 items with 3 questions (30%), plus a no-repeat-within-3
+   guard (`RealizerLexicon._recent`). Unit-tested.
+2. `engine._cap_length` — trim at a sentence boundary above 40 words, citing
+   Grice's Quantity and the genre norm. It can only drop trailing sentences, never
+   invent a fact.
+
+| metric | before | after |
+|---|---|---|
+| known mean words | 15.5 | **13.9** |
+| thin mean words | 53.2 | **23.8** |
+| overall mean | 28.1 | **17.2** |
+| thin question rate | 0.333 | 0.333 |
+| pronoun violations | 0 | 0 |
+| unit tests | 45 | **48 passed** |
+
+**The unchanged question rate is the honest result, and it is not the defect.**
+Reading the actual replies: both "questions" on the thin set are
+*disambiguations* — "harrow could mean a few different things — which one do you
+mean?" — which is required behaviour for a homograph, not a decorative tail. The
+decorative tail lived in the realizer pool, and that path is not exercised by this
+bank. Counting disambiguations as violations would push the metric the wrong way.
+
+**Still open, with the evidence for the target:** fragment rate is not yet
+instrumented (research measured 3/10 definitional replies as ungrammatical). The
+target from centering theory is 0% — a pronoun is licensed only if its referent is
+the subject or theme of the immediately preceding sentence (Grosz, Joshi &
+Weinstein 1995, Rule 1 + locality), and a subjectless fragment fails that test
+before any pronoun appears.
