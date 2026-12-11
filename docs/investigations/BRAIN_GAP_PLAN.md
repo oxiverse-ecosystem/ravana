@@ -1777,3 +1777,28 @@ reads as language; otherwise the reply stops at the counts.
 **Known limits:** synchronous — a slow page blocks the turn for up to the 15 s
 fetch timeout; the return path skips dialogue-memory recording for that turn;
 non-HTML and JS-rendered pages yield nothing and say so.
+
+### P25 — contradictions are kept as disagreements; facts can be withdrawn
+
+The failure this addresses is the one that makes a learning system get worse as it
+grows: two pages disagree, the second silently overwrites or is silently ignored,
+and nothing records that a conflict ever existed.
+
+`learned_props` now:
+- **flags conflicts** — `conflicts()` returns every (subject|relation) with more
+  than one live target, and the ingest reply says so: "N places where two sources
+  claim different things are kept as disagreements, not merged."
+- **retracts with a tombstone** — `retract()` appends `{"retracted": true, ...}`
+  instead of deleting, so the fact stops being used while its provenance survives.
+  Deleting would destroy the trail that makes a wrong fact fixable.
+- **applies tombstones at load** — the bug this guards: dropping a key from memory
+  looks like a successful retraction, then the row is re-read on the next restart
+  and the fact quietly returns. Measured by a test that reloads a fresh store.
+
+5 unit tests: conflicting targets flagged; same fact restated is not a conflict;
+retraction removes from live knowledge; **retraction survives reload**; tombstone
+keeps its reason and subject.
+
+**Not yet surfaced in normal answers** — only the ingest reply mentions
+disagreements. Making a "what is X" answer say "sources disagree" needs the
+composer to consult conflicts, which is the next step and is not done here.
