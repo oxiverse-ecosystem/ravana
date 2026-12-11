@@ -121,6 +121,15 @@ _ACTIVITY_VERB_LEXICON = {
 _ACTIVITY_LEARNED: set = set()
 
 
+# Relation vocabulary for the headless-possessive splitter (module level, not a
+# function local). The fact miner, the structured recaller and the T28 temporal-name
+# regression test must read ONE vocabulary; as a local it was invisible to the test,
+# which then failed intermittently (CI, twice) whenever a matching fact existed.
+_REL_WORDS = frozenset({
+    "name", "age", "breed", "job", "work", "is", "does", "location",
+    "live", "color", "type", "kind", "favorite", "gender", "role",
+})
+
 def learn_activity_verb(word: str) -> bool:
     """Register `word` as an activity/predicate verb seen in a live disclosure.
 
@@ -1824,10 +1833,7 @@ class UserModel:
         # A multi-word attr whose final token is one of these resolves to
         # (entity=<head>, relation=<word>); anything else stays a genuine
         # self-fact (e.g. "favorite color" -> (None, attr)).
-        _REL_WORDS = {
-            "name", "age", "breed", "job", "work", "is", "does", "location",
-            "live", "color", "type", "kind", "favorite", "gender", "role",
-        }
+        # vocabulary lives at module level as _REL_WORDS (see top of file)
         # A leading qualifier that marks a SELF-FACT attribute (not an entity).
         # "my favorite color is ochre" must stay subject 'i' (attr 'favorite
         # color'), not be split into entity 'favorite' / relation 'color' — the
