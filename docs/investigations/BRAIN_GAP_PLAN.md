@@ -2153,3 +2153,44 @@ time`, `happens --put--> one arm`, `jamaica --lie--> about km`.
 - coverage with the learned filter would be 88.5% of subjects at ≥2 distinct props;
 - **a random split is invalid for this task — validation must be relation-disjoint,
   or it measures memorisation of the bucket, not generalisation.**
+
+### P31f/31g — relation-disjoint validation kills the filter; the ceiling is extraction
+
+**P31f — the honest split.** 240 hand labels over 24 relations, split so validation
+relations NEVER appear in training (12 train / 12 val). The relation one-hot scored:
+
+| threshold | precision | recall | kept |
+|---|---|---|---|
+| 0.30 | **0.649** | 0.900 | 111 |
+| 0.70 | 0.689 | 0.637 | 74 |
+
+Base rate on those val relations: **0.667**. So the classifier is *indistinguishable
+from keeping everything*. The 0.95 from the random split was relation memorisation,
+exactly as suspected — and now measured rather than argued.
+
+**P31g — corpus-distributional features instead of relation identity.** Dropped the
+relation one-hot, added corpus-derived signals that exist for unseen relations:
+target token coverage, target head-noun frequency, frame productivity, subject
+frequency, target length.
+
+| threshold | precision | recall | kept |
+|---|---|---|---|
+| 0.30 | 0.707 | 0.613 | 78 |
+| 0.50 | **0.810** | 0.212 | 21 |
+| 0.60 | 1.000 | 0.037 | 3 |
+
+E1 (precision ≥0.80) passes only where recall collapses to 0.21; E3 (beat base rate
+on F1) fails. **There is a real high-precision operating point, but it keeps a fifth
+of the rows — not enough to move coverage.**
+
+**Decision (final for this path):** dependency propositions stay gated OFF. Three
+ranking strategies — hand gates, relation-keyed classifier, corpus-feature classifier
+— all fail to beat the base rate on unseen relations. The bottleneck is not ranking
+but **extraction**: surface dependency patterns over single-sentence definitions
+produce fragments ("sq mi", "Inc.", "from its own food") that no downstream filter can
+repair, because there is no signal in the pair itself that says it is broken.
+
+**Next falsifiable step (not started):** multi-source *typed* agreement — fetch 3+
+independent sources per subject and keep a fact only when the same (relation family,
+head noun) recurs across sources. Exact-string agreement already failed (0 pairs),
+so the test must be on head nouns, not strings.
