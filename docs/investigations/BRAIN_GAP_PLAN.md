@@ -2122,3 +2122,34 @@ rescues it. It stays gated OFF. The next falsifiable step is a **learned precisi
 classifier** over extracted pairs (features: relation, head POS, target shape, subject
 in-vocabulary, target seen elsewhere) trained on hand labels — not more hand gates,
 which is the hardcoding the project forbids.
+
+### P31e — a learned precision filter: passes its split, FAILS on fresh rows
+
+Hand gates were replaced by a logistic regression over 11 features (target length,
+digit/unit presence, stopword tail, subject repetition, capitalisation, relation
+one-hot, bucket size), trained on **168 hand labels** (114 true, 54 false → 0.68 base
+rate; `scripts/label_props_sample.py`, labels in-scratch).
+
+On a random 75/25 split the model looked excellent:
+
+| threshold | precision | recall | kept |
+|---|---|---|---|
+| 0.80 | **0.95** | 0.73 | 20/42 |
+
+C1 (precision ≥0.80) → pass; C2 (recall ≥0.35) → pass; C3 (F1 0.826 vs 0.744 for
+relation-only gating) → pass.
+
+**Then the honest test.** The split was random, so training and test shared
+relations — the model was partly memorising buckets. Retrained on all labels and
+applied to the full 4,489 rows, then hand-scored 20 KEPT rows that were never in the
+label set: **precision 0.70 (14/20)**. Bar missed.
+
+Failures in that sample: `cost --count_as--> cost` (circular), `health --use_over-->
+time`, `happens --put--> one arm`, `jamaica --lie--> about km`.
+
+**Decision:** dependency propositions stay gated OFF. What was actually learned:
+- relation gating alone reaches precision 0.94 but recall 0.62 (it keeps only
+  border/border_to/consist_of/define_as/share);
+- coverage with the learned filter would be 88.5% of subjects at ≥2 distinct props;
+- **a random split is invalid for this task — validation must be relation-disjoint,
+  or it measures memorisation of the bucket, not generalisation.**
