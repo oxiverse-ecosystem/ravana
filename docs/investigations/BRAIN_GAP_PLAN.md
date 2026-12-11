@@ -2194,3 +2194,45 @@ repair, because there is no signal in the pair itself that says it is broken.
 independent sources per subject and keep a fact only when the same (relation family,
 head noun) recurs across sources. Exact-string agreement already failed (0 pairs),
 so the test must be on head nouns, not strings.
+
+### P31h — typed agreement across three sources: fails too (fifth and final negative)
+
+Agreement was computed on (relation family, target head noun) instead of exact
+strings, over three independent sources per subject: local corpus definition, en
+Wikipedia summary, simple Wikipedia summary.
+
+| bar | result |
+|---|---|
+| F1 ≥6 of 12 subjects yield an agreed triple | **5/12 — fail** |
+| F2 precision ≥0.80 on agreed triples | **2/7 = 0.29 — fail** |
+
+The agreed triples themselves: `volcano --has--> volcanoes`, `moon --kind_of--> mi`,
+`coffee --has--> humans`, `muscle --has--> ability`. Only `gold --kind_of--> metals`
+and `muscle --kind_of--> tissues` are true.
+
+**Why agreement cannot rescue this extractor:** the heads it produces are not
+entities ("mi", "humans", "ability"), so two sources "agreeing" usually means both
+produced the same junk. Corroboration amplifies the extractor's error model instead
+of averaging it out.
+
+### Decision — five hypotheses, five negatives: stop iterating on this extractor
+
+| # | hypothesis | outcome |
+|---|---|---|
+| H1 | hand gates raise precision | 0.63 → still below bar |
+| H2 | redundancy/agreement | 0 candidates (single-source corpus) |
+| H3 | exact-string agreement across sources | 0 pairs |
+| H4 | learned filter (relation one-hot) | 0.65 on disjoint relations vs 0.67 base rate |
+| H5 | corpus-distributional filter | 0.71 best; high-precision point keeps 21% |
+| H6 | typed agreement (family + head noun) | 5/12 subjects, precision 0.29 |
+
+**The extractor is the ceiling.** Surface dependency patterns over single-sentence
+definitions yield fragments that no ranking or corroboration step can repair, because
+nothing in a broken pair signals that it is broken.
+
+**What this means for "learn anything from the web":** fact precision is bounded by
+extraction quality, and the honest sources of high-precision facts today are
+(a) curated keyed corpora — `props.jsonl`, 3,361 propositions, and (b) things the user
+states in chat, which arrive pre-formed. Dependency extraction from free text needs a
+trained dependency-path classifier, not more heuristics: that is a modelling project,
+not a gating tweak, and it is where the next real gain lives.
