@@ -1627,3 +1627,55 @@ reply. The composer's continuation rule assumes an identity sentence precedes it
 
 **Still out of reach of this slice:** page-level ingest (whole fetched article),
 and any relation outside the frame list. Coverage of the frames is the limit.
+
+### P22 — whole-page ingest: 275 facts from 3 pages, precision ~0.70
+
+`language/page_ingest.py`: fetch (requests, 15 s timeout, 2 MB cap) → main text
+(trafilatura, BeautifulSoup fallback) → spaCy dependency parse → open-relation
+triples (relation = verb lemma, or verb+preposition) → dedupe → store with the
+source URL as provenance.
+
+**No relation whitelist.** The six hand-written frames cannot cover a page; the
+relation is whatever the verb is (`build_on`, `boil_at`, `drive_through`).
+
+| bar (fixed before running) | result |
+|---|---|
+| W1 ≥10 facts per 1000 words, on ≥2 of 3 pages | **2/3** (18.4, 11.9, 5.1) |
+| W2 ≥8 distinct relation types | **181** |
+| W3 precision ≥0.70 on a 20-fact sample | **0.70** — my own reading: 13 clear, 2 partial, 5 wrong |
+| W4 zero pronoun subjects | **0** |
+
+**Precision is judged by me, not by an instrument**, so treat 0.70 as "meets the
+bar on this sample", not as a general precision.
+
+Three bugs found by reading the output, each fixed:
+1. **Lemmatizer disabled** → every `verb.lemma_` was empty and every verb-driven
+   triple silently skipped (4 sentences yielded 1 fact, the copular one).
+2. **Children emitted in dependency order** → "glass occurring naturally volcanic
+   formed". Now sorted by token position.
+3. **Negation leaked** — the page says obsidian "is not a true mineral" and it was
+   stored as `(obsidian, is_a, mineral)`: the opposite of the source. Negated
+   predicates and negated objects are dropped. This is the worst error class here
+   (a fact stored forever with inverted meaning), so it is filtered twice.
+
+Also added: noun phrases rebuilt from allowed dependencies only (a raw subtree
+sweep pulled in IPA and citation brackets — the subject came out as
+"obsidian obsidian /əb.ˈsɪd.i.ən ɒb.-/ əb sid ee ən ob-)[5"), immediate-duplicate
+word collapse (page titles appear twice), and length/POS gates on subject and
+target.
+
+**Known failures, seen in the sample and NOT fixed:** garbled subjects lifted from
+headings or appositives ("elder", "remainder", "yellowstone national park have
+mountainside"); no coreference, so pronoun-subject sentences are simply dropped
+(costs recall, keeps precision); no contradiction handling between sources.
+
+### Baseline — clumsiness (before any fix)
+
+`scripts/probe_clumsiness.py`, 12-question bank: mean **15.5 words** (min 9),
+question rate **0.0**, pronoun violations **0**.
+
+The user's impression is right about length, and the question-ending habit does not
+show on THIS bank — it needs thin/unknown queries added, since those are the ones
+that end with "what do you think?". The pronoun defect is real but was not
+reproduced here (the reply that began "It is used for..." came from a different
+subject path). Recording the gap rather than claiming a fix.

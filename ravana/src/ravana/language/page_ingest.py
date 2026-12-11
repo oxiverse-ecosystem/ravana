@@ -1,0 +1,306 @@
+"""Learn from a whole web page, not one definition sentence.
+
+Design constraints, and why each choice was made
+------------------------------------------------
+* **No relation whitelist.** A page can say anything, and six regex frames cannot
+  cover it. The relation is the VERB (lemma), plus a preposition when the object
+  arrives through one — the open-relation approach of OpenIE (Banko et al. 2007;
+  Fader et al. 2011). Nothing here encodes what a fact is *about*.
+* **Dependency parse, not regex.** Subject/object attachment is what a regex
+  cannot get right ("the cat that the dog chased ran away"). spaCy is used here
+  only — this module runs as a background job, never inside a chat turn, so it is
+  not a runtime dependency of the engine.
+* **Pronoun subjects are dropped, not guessed.** "He mastered the Vedas" is not a
+  fact about "he". Resolving it needs coreference, and a nearest-antecedent
+  heuristic produces confidently wrong attributions. Dropping costs recall and
+  keeps precision, which is the right trade when a wrong fact is stored forever.
+* **Provenance on every row.** A page can be wrong; a stored fact that cannot be
+  traced to the URL that supplied it can never be withdrawn.
+* **Bounded everything.** Timeout, byte cap, sentence cap, per-page fact cap. A
+  page must not hang the process or flood the store.
+
+What this does NOT do: resolve coreference, handle tables/lists, detect
+contradictions between sources, or rank source reliability. Those are named in
+reports/PAGE_INGEST_RESEARCH.md as the next limits, not solved here.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from typing import Dict, List, Optional, Tuple
+
+MAX_BYTES = 2_000_000
+MAX_SENTENCES = 400
+MAX_FACTS_PER_PAGE = 120
+TIMEOUT = 15
+
+# Pronouns and bare determiners cannot be proposition subjects: a fact whose
+# subject is "he" is unusable without coreference, and a wrong attribution is
+# worse than a missing fact.
+_BAD_SUBJECTS = {
+    "he", "she", "it", "they", "we", "you", "i", "this", "that", "these",
+    "those", "there", "here", "who", "which", "what", "one", "ones", "some",
+    "many", "most", "all", "both", "each", "such", "another", "others",
+}
+_OBJECT_DEPS = {"dobj", "obj", "attr", "dative", "oprd"}
+
+
+def _nlp():
+    """Load the parser once per process; return None if unavailable."""
+    global _NLP
+    try:
+        return _NLP
+    except NameError:
+        pass
+    try:
+        import spacy
+        try:
+            # Do NOT disable the lemmatizer: with it off, verb.lemma_ is empty and
+            # EVERY verb-driven triple is silently skipped. Measured: 4 sentences
+            # yielded 1 fact (the copular one) instead of 4.
+            _NLP = spacy.load("en_core_web_sm", disable=["ner"])
+        except Exception:
+            _NLP = None
+    except Exception:
+        _NLP = None
+    return _NLP
+
+
+def fetch_text(url: str, timeout: int = TIMEOUT) -> Optional[str]:
+    """Fetch a page and reduce it to its main text. None on any failure."""
+    try:
+        import requests
+        r = requests.get(url, timeout=timeout,
+                         headers={"User-Agent": "RAVANA/1.0 (+learning)"})
+        if r.status_code != 200:
+            return None
+        html = r.content[:MAX_BYTES]
+    except Exception:
+        return None
+    # trafilatura is the maintained main-content extractor (boilerplate, nav,
+    # ads). Fall back to a crude tag strip so a failure is a quality loss, not a
+    # crash.
+    try:
+        import trafilatura
+        text = trafilatura.extract(html.decode("utf-8", "ignore"),
+                                   include_comments=False,
+                                   include_tables=False)
+        if text and len(text) > 200:
+            return text
+    except Exception:
+        pass
+    try:
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(html.decode("utf-8", "ignore"), "html.parser")
+        for tag in soup(["script", "style", "nav", "footer", "header"]):
+            tag.decompose()
+        return soup.get_text(" ")
+    except Exception:
+        return None
+
+
+_NP_SKIP_DEPS = {"det", "punct", "cc", "mark", "aux", "relcl", "advcl", "ccomp",
+                 "acl", "csubj", "npadvmod", "expl", "attr",
+                 "xcomp", "parataxis", "appos", "dep", "meta", "quantmod",
+                 "predet", "intj", "discourse", "nmod:poss"}
+_PRONOUN_SKIP = {"det", "punct", "cc", "mark", "aux", "advmod"}
+
+
+def _clean_token(text: str) -> bool:
+    """A usable word: letters (and a few internal characters), no brackets/digits."""
+    t = text.strip()
+    if len(t) < 2:
+        return False
+    bad = set("[](){}<>/\\|@#$%^&*=_~`\"")
+    if any(ch in bad for ch in t):
+        return False
+    if t.isdigit():
+        return False
+    if sum(ch.isalpha() for ch in t) / max(len(t), 1) < 0.6:
+        return False
+    return True
+
+
+def _np_text(token, depth: int = 0) -> str:
+    """The noun phrase headed by `token`.
+
+    Rebuilt from allowed dependents only. A raw subtree sweep pulls in relative
+    clauses, citations and IPA brackets — measured on Wikipedia: the subject came
+    out as "obsidian obsidian /əb.ˈsɪd.i.ən ɒb.-/ əb sid ee ən ob-)[5". Precision
+    matters more than recall here, because a stored fact is permanent.
+    """
+    if depth > 3 or token.dep_ in _NP_SKIP_DEPS:
+        return ""
+    # Children must be emitted in TEXT order. Iterating token.children gives
+    # dependency order, which produced "glass occurring naturally volcanic
+    # formed" for "naturally occurring volcanic glass".
+    parts = [(token.i, token.text)] if _clean_token(token.text) else []
+    for c in token.children:
+        if c.dep_ in _NP_SKIP_DEPS:
+            continue
+        if c.dep_ == "prep":
+            pobj = [pc for pc in c.children if pc.dep_ == "pobj"]
+            pobj_text = " ".join(_np_text(pc, depth + 1) for pc in pobj)
+            if pobj_text:
+                parts.append((c.i, "%s %s" % (c.text, pobj_text)))
+            continue
+        sub = _np_text(c, depth + 1)
+        if sub:
+            parts.append((c.i, sub))
+    out = " ".join(p for _, p in sorted(parts))
+    words = out.strip(" ,;:").split()
+    # Collapse immediate word repeats: a page's own title often appears in the
+    # heading AND the first sentence, giving "obsidian obsidian".
+    dedup = [w for i, w in enumerate(words) if i == 0 or w.lower() != words[i - 1].lower()]
+    return " ".join(dedup)
+
+
+def _is_negated(verb) -> bool:
+    """A negated predicate must not become a positive fact.
+
+    Wikipedia says obsidian "is not a true mineral"; storing that as
+    (obsidian, is_a, mineral) would assert the opposite of the source — the worst
+    class of error this system can make.
+    """
+    for c in verb.children:
+        if c.dep_ == "neg" or c.lower_ in ("not", "never", "no"):
+            return True
+    return False
+
+
+_NEG_WORDS = {"not", "never", "no", "none", "nothing", "neither", "nor", "without"}
+
+
+def _usable(subj: str, target: str, head_pos: str) -> bool:
+    """Quality gates measured against a Wikipedia sample.
+
+    These are shape rules, not knowledge: long spans are almost always clauses
+    or citation runs, and a negation inside the object ("mineral not true")
+    silently inverts the meaning of the fact.
+    """
+    if not subj or not target:
+        return False
+    if len(subj.split()) > 5 or len(target.split()) > 8:
+        return False
+    for w in (subj + " " + target).lower().split():
+        if w in _NEG_WORDS:
+            return False
+    if head_pos not in ("NOUN", "PROPN", "NUM", "SYM", "ADJ"):
+        return False
+    return True
+
+
+def extract_triples(text: str, max_sentences: int = MAX_SENTENCES) -> List[Dict[str, str]]:
+    """(subject, relation, object) from text, relation = verb lemma (+prep)."""
+    nlp = _nlp()
+    if nlp is None or not text:
+        return []
+    out: List[Dict[str, str]] = []
+    try:
+        doc = nlp(text[:20000])
+    except Exception:
+        return []
+    for si, sent in enumerate(doc.sents):
+        if si >= max_sentences:
+            break
+        for tok in sent:
+            if tok.dep_ not in ("nsubj", "nsubjpass"):
+                continue
+            subj = _np_text(tok)
+            if not subj or len(subj) < 3:
+                continue
+            if subj.lower() in _BAD_SUBJECTS or subj.lower().split()[-1] in _BAD_SUBJECTS:
+                continue
+            head = tok.head
+            if head.pos_ not in ("VERB", "AUX"):
+                continue
+            if _is_negated(head):
+                continue
+            verb = head.lemma_.lower().strip()
+            if not verb or verb == "be":
+                # Copular sentences ("X is a Y") are handled as identity below;
+                # "be" as an open relation carries no information.
+                for c in head.children:
+                    if c.dep_ == "attr" and c.pos_ in ("NOUN", "PROPN"):
+                        obj = _np_text(c)
+                        if _usable(subj, obj, c.pos_):
+                            out.append({"subject": subj.lower(), "relation": "is_a",
+                                        "target": obj})
+                continue
+            # direct object
+            for c in head.children:
+                if c.dep_ in _OBJECT_DEPS:
+                    obj = _np_text(c)
+                    if _usable(subj, obj, c.pos_):
+                        out.append({"subject": subj.lower(), "relation": verb,
+                                    "target": obj})
+            # prepositional object: relation = verb + prep ("lives in" -> live_in)
+            for c in head.children:
+                if c.dep_ == "prep":
+                    prep = c.text.lower()
+                    for pc in c.children:
+                        if pc.dep_ == "pobj":
+                            obj = _np_text(pc)
+                            if _usable(subj, obj, pc.pos_):
+                                out.append({"subject": subj.lower(),
+                                            "relation": "%s_%s" % (verb, prep),
+                                            "target": obj})
+    return out
+
+
+def ingest_url(url: str, store_path: Optional[str] = None) -> Dict[str, object]:
+    """Fetch, extract, dedupe and store facts from one page."""
+    text = fetch_text(url)
+    if not text:
+        return {"url": url, "ok": False, "facts": 0, "reason": "fetch failed"}
+    triples = extract_triples(text)
+    words = len(text.split())
+
+    root = os.path.dirname(os.path.abspath(__file__))
+    for _ in range(8):
+        if os.path.exists(os.path.join(root, "data", "props.jsonl")):
+            break
+        parent = os.path.dirname(root)
+        if parent == root:
+            break
+        root = parent
+    path = store_path or os.path.join(root, "data", "props_learned.jsonl")
+
+    seen = set()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    e = json.loads(line)
+                except Exception:
+                    continue
+                seen.add((e.get("subject"), e.get("relation"),
+                          (e.get("target") or "").lower()))
+    except OSError:
+        pass
+
+    added = 0
+    rows = []
+    for t in triples[:MAX_FACTS_PER_PAGE]:
+        key = (t["subject"], t["relation"], t["target"].lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        t["source"] = url
+        t["evidence"] = text[:120]
+        rows.append(t)
+        added += 1
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            for r in rows:
+                fh.write(json.dumps(r) + "\n")
+    except OSError:
+        return {"url": url, "ok": False, "facts": 0, "reason": "store write failed"}
+
+    rels = sorted({r["relation"] for r in rows})
+    return {"url": url, "ok": True, "facts": added, "words": words,
+            "per_1000_words": round(added / max(words, 1) * 1000, 1),
+            "relations": rels[:15], "relation_types": len(rels),
+            "sample": rows[:5]}
