@@ -8110,6 +8110,67 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         'numbers', 'list', 'value', 'values', 'data', 'file', 'user',
     }
 
+    _URL_RE = None
+
+    def _maybe_ingest_url(self, user_input: str):
+        """Learn from a URL the user hands over. Returns a reply or None.
+
+        Flag-gated (RAVANA_PAGE_INGEST=1, default ON) and synchronous, because the
+        user asked for this turn. Bounded by page_ingest's own timeout and caps.
+
+        The reply reports the REAL numbers from the ingest — facts added, words
+        read, relation types — plus one extracted example, so it cannot claim work
+        it did not do. Content comes from the page, never from a template.
+        """
+        import os as _os
+        if _os.environ.get("RAVANA_PAGE_INGEST", "1") == "0":
+            return None
+        import re as _re
+        m = _re.search(r"https?://[^\s<>\"')]+", user_input)
+        if not m:
+            return None
+        url = m.group(0).rstrip(".,;")
+        low = user_input.lower()
+        intent = any(k in low for k in (
+            "learn", "read", "ingest", "remember", "absorb", "study",
+            "from this", "this page", "this article", "this site", "url",
+            "add this", "store this"))
+        # A bare pasted URL is also a learn request; a URL with a long unrelated
+        # question around it is not.
+        if not intent and len(user_input.split()) > len(url.split()) + 8:
+            return None
+        try:
+            from ravana.language.page_ingest import ingest_url
+            r = ingest_url(url)
+        except Exception as exc:
+            return "i couldn't read that page (%s)." % type(exc).__name__
+        if not r.get("ok"):
+            return "i couldn't read that page — %s." % r.get("reason", "no content")
+        if not r.get("facts"):
+            return ("i read that page but everything on it was already known, "
+                    "so nothing new went in.")
+        comp = getattr(self, "_prop_composer", None)
+        if comp is not None and hasattr(comp, "refresh"):
+            comp.refresh()
+        example = ""
+        sample = r.get("sample") or []
+        if sample:
+            s0 = sample[0]
+            # Only cite an example if it reads as a sentence fragment a person
+            # would accept. Measured: the first sample produced "pumice call pu"
+            # (a truncated verb form), which reads worse than no example at all.
+            _ok = (len(s0["subject"].split()) <= 4 and len(s0["target"].split()) <= 6
+                   and len(s0["target"]) >= 3 and s0["relation"].isalpha()
+                   and not s0["relation"].endswith("_"))
+            if _ok:
+                example = " for instance, %s %s %s." % (
+                    s0["subject"], s0["relation"].replace("_", " "), s0["target"])
+        self._last_strategy = "page_ingest"
+        return ("read that page — %d new facts from %d words (%s per thousand), "
+                "using %d relation types.%s"
+                % (r["facts"], r["words"], r["per_1000_words"],
+                   r["relation_types"], example))
+
     def _ingest_user_sentence(self, text: str) -> int:
         """Learn propositions from a declarative chat statement.
 
@@ -8758,6 +8819,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # propositions. Order matters: a non-copula teach ("X causes Y") only
             # becomes a definition via _ingest_user_sentence, so harvesting first
             # would miss it for one turn.
+            # A URL the user hands over is a learn request: read the page before
+            # anything else looks at the turn.
+            _page = self._maybe_ingest_url(user_input)
+            if _page is not None:
+                return _page
             self._ingest_user_sentence(user_input)
             self._harvest_new_definitions()
         except Exception:

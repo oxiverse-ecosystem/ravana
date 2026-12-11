@@ -1735,3 +1735,45 @@ target from centering theory is 0% — a pronoun is licensed only if its referen
 the subject or theme of the immediately preceding sentence (Grosz, Joshi &
 Weinstein 1995, Rule 1 + locality), and a subjectless fragment fails that test
 before any pronoun appears.
+
+### P23b — fragments instrumented: 0/18 real, 6% reported
+
+Added dependency-based fragment detection to `probe_clumsiness.py` (a sentence
+with no `nsubj`/`nsubjpass`/`csubj` and no imperative reading). First run reported
+1/18 — and that one was `"[source: web search -- 1 result]"`, a provenance tag, not
+prose. Filtered; real rate is **0/18** on this bank.
+
+**Honest reading:** the fragment defect the research measured (3/10 definitional
+replies, e.g. "Gravity is a force. It is used for Earth.") does NOT reproduce on
+this 18-question bank. Either it is path-specific (composer with a degenerate
+relation target) or the research probe's prompts hit it and mine do not. Until a
+prompt is found that reproduces it, the fix would be guesswork — and the instrument
+is now in place to catch it the moment one is.
+
+### P24 — "learn from this URL" works in chat
+
+`engine._maybe_ingest_url`, hooked at the top of the turn (default ON, opt-out
+`RAVANA_PAGE_INGEST=0`). A URL plus a learn intent — or a bare pasted URL —
+fetches, extracts, stores with provenance, refreshes the composer, and replies
+with the REAL numbers from that ingest. Content in the reply comes from the page,
+never from a template.
+
+| bar (fixed before running) | result |
+|---|---|
+| E1 ≥10 facts stored and real numbers reported | **95 facts**, "95 new facts from 5435 words (17.5 per thousand), using 72 relation types" |
+| E2 a later "what is X" answers from the page | **pass** — "pumice, called pumicite in its powdered or dust form, is a volcanic rock. It consists of …" |
+| E3 dead URL → honest failure, no invented facts | **pass** — "i couldn't read that page — fetch failed" |
+| E4 URL inside an unrelated sentence does not trigger | **pass** |
+| subject not in seed before ingest | **confirmed** (known_before=false) |
+| regression | **66 passed** |
+
+Example of the whole loop: ingest Pumice → 95 propositions → ask what pumice is →
+the answer's content is the page's, composed.
+
+**Cosmetic fix found by reading the reply:** the example line rendered as "pumice
+call pu" (a truncated verb form). An example is now emitted only if the triple
+reads as language; otherwise the reply stops at the counts.
+
+**Known limits:** synchronous — a slow page blocks the turn for up to the 15 s
+fetch timeout; the return path skips dialogue-memory recording for that turn;
+non-HTML and JS-rendered pages yield nothing and say so.
