@@ -1674,8 +1674,18 @@ mountainside"); no coreference, so pronoun-subject sentences are simply dropped
 `scripts/probe_clumsiness.py`, 12-question bank: mean **15.5 words** (min 9),
 question rate **0.0**, pronoun violations **0**.
 
-The user's impression is right about length, and the question-ending habit does not
-show on THIS bank — it needs thin/unknown queries added, since those are the ones
-that end with "what do you think?". The pronoun defect is real but was not
-reproduced here (the reply that began "It is used for..." came from a different
-subject path). Recording the gap rather than claiming a fix.
+The first bank measured only KNOWN subjects and reported a question rate of 0.0 —
+it would have hidden the defect the user described. Extended with six THIN
+subjects, the shape is two-sided:
+
+| group | mean words | question rate |
+|---|---|---|
+| known (12) | **15.5** | 0.0 |
+| thin (6) | **53.2** | **0.333** |
+| all (18) | 28.1 | 0.111 |
+
+So the answers are too SHORT where they have knowledge, and too LONG plus
+question-tailed where they fall back to the web. Both complaints are real; they
+just live on opposite sides of the knowledge boundary. Pronoun violations remain 0
+on this bank — the "It is used for..." reply came from a path this bank does not
+reach, so that defect is still unreproduced.
