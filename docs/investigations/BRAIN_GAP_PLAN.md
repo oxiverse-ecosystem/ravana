@@ -1852,3 +1852,35 @@ reasoned reply. It now applies only to definition/scraped strategies
 (`definition*`, `web_direct*`, `page_ingest`, `code_learning`, `seeded_relation`,
 `composed`) and never to reasoning paths. This is the second content the cap tried
 to remove — the first was a declaration of uncertainty.
+
+### P27 — coreference: resolve when unambiguous, abstain otherwise
+
+The largest remaining hole in page learning: "Ravana was a scholar. He mastered the
+Vedas." taught nothing, because pronoun subjects were dropped wholesale.
+
+`page_ingest._resolve_pronoun` resolves a pronoun subject ONLY when the immediately
+preceding sentence offers exactly one nominal candidate that agrees in number.
+Evidence for abstain-first: heuristic nearest-antecedent coreference reaches
+~0.58–0.61 CoNLL F1 (Garcia & Gamallo 2014, *Procesamiento del Lenguaje Natural*
+53:25–32), i.e. about one link in three is wrong, whereas abstaining rules exceed
+90% precision (Baldwin 1997, CogNIAC). A wrong attribution is stored forever; a
+missing fact only costs recall.
+
+| bar (fixed before running) | result |
+|---|---|
+| C1 unambiguous sentences attributed correctly | **3/3** |
+| C2 ambiguous case (two candidates) yields no attribution | **0 attributions** |
+| C3 no bare-pronoun subject on a real page | **0** |
+| C4 page facts carried by a resolved entity | **78 facts, `obsidian` present** |
+| unit tests | **13 passed** (coref + conflict + follows) |
+
+**Bug found by the failing bar:** C1 was 2/3 because spaCy parses "Obsidian forms
+from lava" with *Obsidian* as an `amod` and *forms* as a NOUN root — the sentence
+has no `nsubj` at all, so the next "It" had no candidate and correctly abstained.
+`_sentence_subjects` now falls back to the root noun's modifiers when a parse has no
+subject; the fact then attaches to a real entity instead of being lost.
+
+**Known limit, unchanged:** candidates come from the previous sentence's subjects
+only. "Rama struck Ravana. He fled." resolves to Ravana (the subject) even though a
+human reads "he" as Rama — the object is not in the candidate set. This is why the
+rule abstains on two-subject sentences rather than ranking them.

@@ -191,6 +191,70 @@ def _usable(subj: str, target: str, head_pos: str) -> bool:
     return True
 
 
+def _is_pronoun(tok) -> bool:
+    return tok.pos_ == "PRON" and tok.lower_ in (
+        "he", "she", "it", "they", "him", "her", "them", "his", "hers")
+
+
+def _sentence_subjects(sent) -> List[str]:
+    """Nominal subjects of a sentence, in order (no pronouns).
+
+    Falls back to the head of a subject-less parse. Measured: "Obsidian forms from
+    lava" is parsed with Obsidian as `amod` and forms as a NOUN root — no nsubj at
+    all — so the next sentence's "It" had no candidate and abstained. When the
+    sentence has no nsubj, the root noun's modifiers are the topic.
+    """
+    out = []
+    for t in sent:
+        if t.dep_ in ("nsubj", "nsubjpass") and t.pos_ in ("NOUN", "PROPN"):
+            if t.lower_ in _BAD_SUBJECTS:
+                continue
+            txt = _np_text(t)
+            if txt and len(txt) >= 3:
+                out.append(txt)
+    if out:
+        return out
+    for t in sent:
+        if t.dep_ == "ROOT" and t.pos_ in ("NOUN", "PROPN"):
+            mods = [c for c in t.children if c.dep_ in ("amod", "compound")
+                    and c.pos_ in ("NOUN", "PROPN", "ADJ")]
+            if mods:
+                txt = " ".join(c.text for c in sorted(mods, key=lambda c: c.i))
+                if len(txt) >= 3:
+                    out.append(txt)
+            elif t.pos_ == "PROPN" and len(t.text) >= 3:
+                out.append(t.text)
+            break
+    return out
+
+
+def _resolve_pronoun(tok, prev_subjects: List[str]):
+    """Resolve a pronoun subject ONLY when the previous sentence leaves one option.
+
+    Evidence (reports/PAGE_INGEST_RESEARCH.md): nearest-antecedent heuristics reach
+    ~0.58-0.61 CoNLL F1, i.e. roughly one link in three is wrong, while
+    abstaining rules reach >90% precision by refusing ambiguous cases. A wrong
+    attribution is stored forever and is worse than a missing fact, so this
+    ABSTAINS whenever the previous sentence offers anything other than exactly one
+    candidate.
+
+    Returns the resolved subject, or None to drop the fact.
+    """
+    uniq = []
+    for s in prev_subjects:
+        if s.lower() not in [u.lower() for u in uniq]:
+            uniq.append(s)
+    if len(uniq) != 1:
+        return None
+    cand = uniq[0]
+    # Number agreement: a singular pronoun cannot refer to a plural candidate.
+    plural_pronoun = tok.lower_ in ("they", "them")
+    cand_plural = cand.rstrip().endswith("s") and not cand.rstrip().endswith("ss")
+    if plural_pronoun != cand_plural:
+        return None
+    return cand
+
+
 def extract_triples(text: str, max_sentences: int = MAX_SENTENCES) -> List[Dict[str, str]]:
     """(subject, relation, object) from text, relation = verb lemma (+prep)."""
     nlp = _nlp()
@@ -201,13 +265,24 @@ def extract_triples(text: str, max_sentences: int = MAX_SENTENCES) -> List[Dict[
         doc = nlp(text[:20000])
     except Exception:
         return []
+    prev_subjects: List[str] = []
     for si, sent in enumerate(doc.sents):
         if si >= max_sentences:
             break
         for tok in sent:
             if tok.dep_ not in ("nsubj", "nsubjpass"):
                 continue
-            subj = _np_text(tok)
+            if _is_pronoun(tok):
+                # Resolve across sentences ONLY when the previous sentence leaves a
+                # single candidate; otherwise abstain (drop the fact). Measured
+                # basis: heuristic coreference is right ~2 times in 3, and a wrong
+                # attribution is permanent.
+                resolved = _resolve_pronoun(tok, prev_subjects)
+                if not resolved:
+                    continue
+                subj = resolved
+            else:
+                subj = _np_text(tok)
             if not subj or len(subj) < 3:
                 continue
             if subj.lower() in _BAD_SUBJECTS or subj.lower().split()[-1] in _BAD_SUBJECTS:
@@ -246,6 +321,9 @@ def extract_triples(text: str, max_sentences: int = MAX_SENTENCES) -> List[Dict[
                                 out.append({"subject": subj.lower(),
                                             "relation": "%s_%s" % (verb, prep),
                                             "target": obj})
+        # After the sentence is fully processed, its nominal subjects become the
+        # candidate antecedents for the NEXT sentence's pronouns.
+        prev_subjects = _sentence_subjects(sent)
     return out
 
 
