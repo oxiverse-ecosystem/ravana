@@ -8110,6 +8110,43 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         'numbers', 'list', 'value', 'values', 'data', 'file', 'user',
     }
 
+    def _maybe_synthesize_from_examples(self, user_input: str):
+        """Write a function FROM EXAMPLES the user states, or refuse honestly.
+
+        Only examples are parsed — no keyword-to-program table. If the user names a
+        task ("sums the evens") without giving an example, that is not enough input
+        for program-by-example and the turn falls through to the normal path rather
+        than guessing at a mapping.
+        """
+        import re as _re
+        pat = _re.compile(r"f\s*\(\s*\[([^\]]*)\]\s*\)\s*==?\s*(-?\d+)")
+        pairs = pat.findall(user_input)
+        if len(pairs) < 1:
+            return None
+        try:
+            from ravana.language.pbe import (compile_program, describe, synthesize,
+                                             to_source)
+        except Exception:
+            return None
+        examples = []
+        for xs, out in pairs:
+            try:
+                values = [int(v) for v in xs.replace(" ", "").split(",") if v.strip()]
+            except ValueError:
+                return "those examples need whole numbers — i can't read one of them."
+            examples.append((values, int(out)))
+        program = synthesize(examples)
+        if program is None:
+            return ("i can't write that one — either it needs something outside the "
+                    "small set of operations i search (filter to evens or positives, "
+                    "square each, then sum/count/max), or the examples don't pin down "
+                    "one program. give me one more example and i'll try again.")
+        src = to_source(program)
+        self._last_strategy = "pbe_synthesis"
+        return ("that fits %d example%s. here's the program:\n%s\nit %s."
+                % (len(examples), "" if len(examples) == 1 else "s", src,
+                   describe(program)))
+
     _URL_RE = None
 
     def _maybe_ingest_url(self, user_input: str):
@@ -8950,6 +8987,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # propositions. Order matters: a non-copula teach ("X causes Y") only
             # becomes a definition via _ingest_user_sentence, so harvesting first
             # would miss it for one turn.
+            # Examples stated in chat are a spec: try to write the function.
+            _synth = self._maybe_synthesize_from_examples(user_input)
+            if _synth is not None:
+                return _synth
             # A URL the user hands over is a learn request: read the page before
             # anything else looks at the turn.
             _page = self._maybe_ingest_url(user_input)
