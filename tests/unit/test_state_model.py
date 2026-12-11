@@ -64,3 +64,28 @@ def test_round_trip():
     assert back.pre == t.pre and back.post == t.post
     assert back.adds == t.adds and back.line == t.line
     assert json.loads(json.dumps(row)) == row
+
+
+def test_transition_store_is_separate_and_round_trips(tmp_path):
+    from ravana.language.state_model import TransitionStore
+    path = str(tmp_path / "data" / "transitions.jsonl")
+    st = TransitionStore(path)
+    chain = [Transition(action="total = 0", pre={}, post={"total": "0"}, line=1),
+             Transition(action="total = total + x", pre={"total": "0"},
+                        post={"total": "1"}, line=3)]
+    assert st.add_chain(chain, "total", "trace:sum_loop") == 2
+
+    again = TransitionStore(path)
+    assert again.count() == 2
+    assert again.chains()[-1].post["total"] == "1"
+
+
+def test_transition_store_ignores_non_transition_rows(tmp_path):
+    from ravana.language.state_model import TransitionStore
+    path = tmp_path / "data" / "transitions.jsonl"
+    path.parent.mkdir(parents=True)
+    path.write_text('{"kind":"proposition","subject":"water"}\n'
+                    '{"kind":"transition","action":"x = 1","pre":{},"post":{"x":"1"}}\n',
+                    encoding="utf-8")
+    st = TransitionStore(str(path))
+    assert st.count() == 1

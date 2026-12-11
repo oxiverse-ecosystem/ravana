@@ -1982,3 +1982,28 @@ will recite until the store holds a relation for them.
 Also found while auditing: proposition COUNT is inflated by duplicates (memory shows
 5 rows for 3 distinct facts), so any future "≥2 propositions" bar must count
 distinct (relation, target) pairs, not rows.
+
+### P30b — traces become transitions: 10/10, and why the store is separate
+
+`scripts/probe_transition_trace.py` runs the ten trace snippets, converts each
+trace into a transition chain and checks the chain against an independently
+computed truth.
+
+| bar (fixed before running) | result |
+|---|---|
+| X1 final state correct | **10/10** |
+| X2 inconsistent transitions emitted | **0** |
+| X3 goal reachable by prefix | **3/3** |
+
+Example chains: `total = 0 → total = total + x → … → total = 10`;
+`nested` produces 8 transitions ending at 6; `divide` produces
+"n = 10: q becomes 5.0".
+
+**`TransitionStore` is a SEPARATE file (`data/transitions.jsonl`), on purpose.**
+A transition row carries subject/relation/target like a proposition, so writing it
+into `props_learned.jsonl` would make the composer read `(subject=action,
+relation="transition")` as a fact about the world — the exact class of silent
+corruption this project keeps finding. Two kinds of knowledge, two files, and the
+store ignores non-transition rows if the file is ever shared by accident.
+
+8 tests pass (state model + store).
