@@ -8166,10 +8166,21 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 example = " for instance, %s %s %s." % (
                     s0["subject"], s0["relation"].replace("_", " "), s0["target"])
         self._last_strategy = "page_ingest"
+        disagree = ""
+        store = getattr(self, "_learned_props", None)
+        if store is not None and hasattr(store, "conflicts"):
+            try:
+                n_conf = len(store.conflicts())
+                if n_conf:
+                    disagree = (" %d place%s where two sources claim different "
+                                "things are kept as disagreements, not merged."
+                                % (n_conf, "" if n_conf == 1 else "s"))
+            except Exception:
+                disagree = ""
         return ("read that page — %d new facts from %d words (%s per thousand), "
-                "using %d relation types.%s"
+                "using %d relation types.%s%s"
                 % (r["facts"], r["words"], r["per_1000_words"],
-                   r["relation_types"], example))
+                   r["relation_types"], example, disagree))
 
     def _ingest_user_sentence(self, text: str) -> int:
         """Learn propositions from a declarative chat statement.

@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 STORE = "props_learned.jsonl"
 
@@ -199,8 +199,15 @@ class LearnedProps:
                         e = json.loads(line)
                     except Exception:
                         continue
-                    self._keys.add((e.get("subject"), e.get("relation"),
-                                    (e.get("target") or "").lower()))
+                    key = (e.get("subject"), e.get("relation"),
+                           (e.get("target") or "").lower())
+                    # Tombstones must be applied at load, or a retracted fact
+                    # returns on the next restart — the retraction would look
+                    # like it worked and quietly undo itself.
+                    if e.get("retracted"):
+                        self._keys.discard(key)
+                        continue
+                    self._keys.add(key)
         except OSError:
             pass
 
@@ -252,6 +259,65 @@ class LearnedProps:
         except OSError:
             return 0
         return len(rows)
+
+    # ---- conflict + retraction -------------------------------------------
+    def targets_for(self, subject: str, relation: str) -> List[str]:
+        """Distinct live targets for (subject, relation)."""
+        out = []
+        for s, r, t in self._keys:
+            if s == subject and r == relation and t not in out:
+                out.append(t)
+        return out
+
+    def conflicts(self) -> Dict[str, List[str]]:
+        """(subject|relation) -> targets, for every pair with more than one.
+
+        Two sources claiming different targets for the same relation is the normal
+        state of a growing fact base, not an error to hide. Recording it is what
+        lets an answer say "sources disagree" instead of asserting one confidently.
+        """
+        by: Dict[str, List[str]] = {}
+        for s, r, t in self._keys:
+            if not s or not r or not t:
+                continue
+            by.setdefault("%s|%s" % (s, r), [])
+            if t not in by["%s|%s" % (s, r)]:
+                by["%s|%s" % (s, r)].append(t)
+        return {k: v for k, v in by.items() if len(v) > 1}
+
+    def retract(self, subject: str, relation: Optional[str] = None,
+                target: Optional[str] = None, reason: str = "") -> int:
+        """Append a tombstone. Facts are never deleted, only withdrawn.
+
+        Provenance is the point of the store: a fact that is wrong must be
+        traceable to what supplied it. A tombstone keeps that history and stops the
+        fact being used, which a delete cannot do.
+        """
+        s = (subject or "").strip().lower()
+        if not s:
+            return 0
+        victims = [(ss, rr, tt) for ss, rr, tt in list(self._keys)
+                   if ss == s
+                   and (relation is None or rr == relation)
+                   and (target is None or tt == (target or "").lower())]
+        if not victims:
+            return 0
+        rows = []
+        for ss, rr, tt in victims:
+            self._keys.discard((ss, rr, tt))
+            rows.append({"subject": ss, "relation": rr, "target": tt,
+                         "retracted": True, "reason": reason[:120]})
+        try:
+            with open(self.path, "a", encoding="utf-8") as fh:
+                for r in rows:
+                    fh.write(json.dumps(r) + "\n")
+        except OSError:
+            return 0
+        return len(rows)
+
+    @staticmethod
+    def is_retracted(entry: dict) -> bool:
+        return bool(entry.get("retracted"))
 
     def count(self) -> int:
         return len(self._keys)
