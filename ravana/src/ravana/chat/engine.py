@@ -8732,6 +8732,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                                   "not sure", "no idea", "not something i know",
                                   "i'm not totally sure", "can't say", "cannot say")):
             return response
+        # Only trim SCRAPED or definition-shaped answers. A reasoned reply
+        # (two frames, a hypothetical, a causal chain) is composed, not copied —
+        # the cap exists to stop a whole Wikipedia sentence being passed through,
+        # and applying it to reasoning cost a required frame in
+        # test_a2_tree_falls_in_forest (the perceptual half was cut).
+        strat = str(getattr(self, "_last_strategy", "") or "")
+        if strat and not any(k in strat for k in (
+                "definition", "web_direct", "page_ingest", "code_learning",
+                "seeded_relation", "composed")):
+            return response
         words = response.split()
         if len(words) <= max_words:
             return response
@@ -8743,6 +8753,80 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 break
             out = cand
         return out or response
+
+    _LEAD_PRONOUN = re.compile(r"^\s*(it|they|this|that|these|those)\b\s*", re.I)
+
+    def _fix_dangling_pronoun(self, response: str, user_input: str) -> str:
+        """Name the subject when a reply OPENS with a pronoun.
+
+        This is the defect the user reported: "It is used for sealing glass jars."
+        with nothing named first. Measured again here: "It is found in the deep
+        ocean." Grounding says a pronoun's referent must be the subject of the
+        immediately preceding utterance (Grosz, Joshi & Weinstein 1995, locality),
+        and in a REPLY's first sentence that antecedent can only be the user's
+        question — so substituting the queried subject is the licensed repair,
+        not a stylistic choice.
+        """
+        if not response:
+            return response
+        m = self._LEAD_PRONOUN.match(response)
+        if not m:
+            return response
+        subject = getattr(self, "_last_subject", None)
+        if not subject:
+            try:
+                subject, _ = self._extract_topic(user_input, [])
+            except Exception:
+                subject = None
+        if not subject:
+            return response
+        subject = subject.strip()
+        # Only repair when the reply never names the subject at all; if it appears
+        # later, the pronoun has an antecedent and rewriting would be intrusive.
+        if subject.lower() in response.lower():
+            return response
+        rest = response[m.end():]
+        if not rest:
+            return response
+        fixed = subject[:1].upper() + subject[1:] + " " + rest
+        return fixed
+
+    def _annotate_disagreements(self, response: str, user_input: str) -> str:
+        """Say so when the store holds two different answers to the same question.
+
+        Conflicts existed in the store but never reached the user: the ingest reply
+        mentioned them and normal answers did not, so the system asserted one
+        target confidently while holding evidence for another. The clause is built
+        from the stored targets — no text about the subject is authored here.
+        """
+        store = getattr(self, "_learned_props", None)
+        if store is None or not hasattr(store, "conflicts") or not response:
+            return response
+        try:
+            subject = getattr(self, "_last_subject", None)
+            if not subject:
+                subject, _ = self._extract_topic(user_input, [])
+            if not subject:
+                return response
+            subject = subject.strip().lower()
+            confs = {k: v for k, v in store.conflicts().items()
+                     if k.split("|", 1)[0] == subject}
+            if not confs:
+                return response
+            key, targets = sorted(confs.items())[0]
+            relation = key.split("|", 1)[1].replace("_", " ")
+            low = response.lower()
+            # Do not restate what the reply already says (an answer that lists both
+            # targets is already honest), and do not annotate a non-answer.
+            if all(t.lower() in low for t in targets[:2]):
+                return response
+            clause = (" sources disagree — one says %s, another says %s."
+                      % (targets[0], targets[1]))
+            if "disagree" in low:
+                return response
+            return response.rstrip() + clause
+        except Exception:
+            return response
 
     def _prefer_composed(self, response: str, user_input: str) -> str:
         """Swap a recited definition for a composed one, when one exists."""
@@ -8875,6 +8959,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             _prefer = getattr(self, "_prefer_composed", None)
             if _prefer is not None:
                 response = _prefer(response, user_input)
+            _pro = getattr(self, "_fix_dangling_pronoun", None)
+            if _pro is not None:
+                response = _pro(response, user_input)
+            _ann = getattr(self, "_annotate_disagreements", None)
+            if _ann is not None:
+                response = _ann(response, user_input)
             _cap = getattr(self, "_cap_length", None)
             if _cap is not None:
                 response = _cap(response)

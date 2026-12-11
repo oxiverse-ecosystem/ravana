@@ -1802,3 +1802,53 @@ keeps its reason and subject.
 **Not yet surfaced in normal answers** — only the ingest reply mentions
 disagreements. Making a "what is X" answer say "sources disagree" needs the
 composer to consult conflicts, which is the next step and is not done here.
+
+### P26 — the pronoun bug is finally reproduced AND fixed; disagreements reach the user
+
+**Reproduced at last.** The user reported a reply beginning "It is used for
+sealing glass jars." No bank reproduced it until the disagreement probe did:
+`"It is found in the deep ocean."` — a reply whose first sentence opens with a
+pronoun and never names the subject.
+
+`engine._fix_dangling_pronoun`: if a reply OPENS with it/they/this/that AND never
+names the queried subject, substitute the subject. Grounding: a pronoun's referent
+must be the subject of the immediately preceding utterance (Grosz, Joshi &
+Weinstein 1995, locality). In a reply's first sentence the only available
+antecedent is the user's question, so naming it is the licensed repair.
+
+**Disagreements now reach the answer.** `_annotate_disagreements` appends the
+conflict when the store holds two targets for the same relation, using the stored
+targets verbatim.
+
+| bar | result |
+|---|---|
+| D1 answer names both targets and says they disagree | **pass** |
+| D2 six clean subjects get no fabricated disagreement | **0/6** |
+| D3 after retraction the clause stops | **pass** |
+| conflict unit tests | **5 passed** |
+| chat regression | see log |
+
+Before → after:
+```
+before: "It is found in the deep ocean. [source: web search (fallback)]"
+after:  "Thrandervokdurn is found in the deep ocean. [source: …] sources
+         disagree — one says shallow lakes, another says the deep ocean."
+```
+
+**Two bugs found by the failing bar, not by reading code:**
+1. D3 failed because `retract()` compared targets literally, and stored targets
+   keep their article ("the deep ocean") while the caller passes "deep ocean" —
+   the retraction matched nothing and the disagreement kept being reported.
+   Comparison is now article-insensitive.
+2. The first clause read "sources disagree about what it located in" — the relation
+   was being used as a verb phrase. The clause is now relation-agnostic
+   ("one says X, another says Y"), which removes the need for per-relation phrasing.
+
+**CI/local regression caught a second harm from the cap.** Two tests failed
+(`test_a2_tree_falls_in_forest_*`): the perceptual half of the answer ("does it
+make a sound") was trimmed away, leaving only the physical frame. The cap exists to
+stop a scraped sentence being passed through whole; it has no business shortening a
+reasoned reply. It now applies only to definition/scraped strategies
+(`definition*`, `web_direct*`, `page_ingest`, `code_learning`, `seeded_relation`,
+`composed`) and never to reasoning paths. This is the second content the cap tried
+to remove — the first was a declaration of uncertainty.
