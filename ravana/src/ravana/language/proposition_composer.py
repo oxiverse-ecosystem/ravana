@@ -86,9 +86,15 @@ class PropositionComposer:
 
     def _paths(self):
         base = os.path.join(self.root, "data")
-        return (os.path.join(base, "props.jsonl"),
-                os.path.join(base, "edges_dep.jsonl"),
-                os.path.join(base, "props_learned.jsonl"))
+        paths = [os.path.join(base, "props.jsonl"),
+                 os.path.join(base, "edges_dep.jsonl")]
+        # Dependency-extracted propositions raise subject coverage from 60% to 93%
+        # but measured precision on random samples was 0.55-0.75, BELOW the 0.80 bar.
+        # Noise in answers is worse than recitation, so this stays OFF unless asked.
+        if os.environ.get("RAVANA_PROPS_DEP", "0") == "1":
+            paths.append(os.path.join(base, "props_dep.jsonl"))
+        paths.append(os.path.join(base, "props_learned.jsonl"))
+        return tuple(paths)
 
     def refresh(self) -> int:
         """Re-read the runtime-learned store so this turn's knowledge is composable.
@@ -98,7 +104,8 @@ class PropositionComposer:
         exists to fix. Cheap: only the learned file is re-read, and rows already
         present are skipped by key.
         """
-        meta, edges, learned = self._paths()
+        paths = self._paths()
+        learned = paths[-1]
         if not os.path.exists(learned):
             return 0
         added = 0
@@ -129,8 +136,7 @@ class PropositionComposer:
         return added
 
     def _load(self) -> None:
-        props, edges, learned = self._paths()
-        for path in (props, edges, learned):
+        for path in self._paths():
             if not os.path.exists(path):
                 continue
             try:

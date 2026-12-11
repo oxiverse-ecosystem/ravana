@@ -1,0 +1,176 @@
+"""P31b: more distinct propositions per subject, from the SAME corpus text.
+
+Coverage of "subjects with >=2 distinct propositions" was 59.7%, and that is the
+recitation floor: a subject with one fact has nothing to compose a second sentence
+from. The five recitations that survive the audit are exactly that case.
+
+The text is not the limit — the extractor is. `extract_definitions_props.py` only
+applies surface frames, so a definition like "A star is a luminous sphere of plasma
+held together by gravity, producing light and heat" yields the identity and nothing
+else. This adds dependency-driven relations (verb + object, verb + preposition,
+adjective complement, apposition) to the same sentences.
+
+Bars fixed before running:
+  V1 subjects with >=2 DISTINCT (relation, target) pairs: 59.7% -> >=80%
+  V2 zero duplicate (subject, relation, target) rows
+  V3 precision >=0.80 on 20 facts sampled after the run (read by hand)
+"""
+import json
+import os
+import sys
+from collections import defaultdict
+
+PROJ = "C:/Users/Likhith/Documents/projects/ravana"
+sys.path.insert(0, PROJ + "/ravana/src")
+
+from ravana.language.page_ingest import (  # noqa: E402
+    _clean_token, _is_negated, _np_text, _nlp, _usable)
+
+SOURCES = ["data/corpora/grounded_descriptions.txt",
+           "data/corpora/gutenberg_descriptions.txt"]
+OUT = os.path.join(PROJ, "data", "props_dep.jsonl")
+
+
+def relations_for(subject: str, definition: str) -> list:
+    """(relation, target) pairs for one definition, subject forced to the key."""
+    nlp = _nlp()
+    if nlp is None or not definition:
+        return []
+    out = []
+    try:
+        doc = nlp(definition[:2000])
+    except Exception:
+        return []
+    for sent in doc.sents:
+        st = sent.text.strip()
+        if len(st.split()) < 4 and not st.endswith((".", "!", "?")):
+            continue
+        for tok in sent:
+            # verb + object / verb + preposition
+            if tok.dep_ in ("nsubj", "nsubjpass"):
+                head = tok.head
+                if head.pos_ not in ("VERB", "AUX") or _is_negated(head):
+                    continue
+                verb = head.lemma_.lower()
+                if verb and verb != "be":
+                    for c in head.children:
+                        if c.dep_ in ("dobj", "obj", "attr", "dative"):
+                            obj = _np_text(c)
+                            if _usable(subject, obj, c.pos_):
+                                out.append((verb, obj))
+                        elif c.dep_ == "prep":
+                            for pc in c.children:
+                                if pc.dep_ == "pobj":
+                                    obj = _np_text(pc)
+                                    if _usable(subject, obj, pc.pos_):
+                                        out.append(("%s_%s" % (verb, c.text.lower()), obj))
+                elif verb == "be":
+                    for c in head.children:
+                        if c.dep_ == "acomp" and c.pos_ in ("ADJ", "NOUN"):
+                            if _usable(subject, c.text, c.pos_):
+                                out.append(("has_property", c.text))
+            # adjective complement of a copula, any subject position
+            if tok.dep_ == "acomp" and tok.pos_ == "ADJ" and tok.head.lemma_.lower() == "be":
+                if _usable(subject, tok.text, "ADJ"):
+                    out.append(("has_property", tok.text))
+            # apposition
+            if tok.dep_ == "appos":
+                tgt = _np_text(tok)
+                if _usable(subject, tgt, tok.pos_):
+                    out.append(("is_a", tgt))
+    # ---- gates, each earned by a randomly sampled failure ----
+    #   "many --fall--> how many miles"          : question-phrase target
+    #   "children --refer_in--> case"            : metalinguistic definition filler
+    #   "sister --share_with--> individual"      : quantifier subject, not an entity
+    QUANT_SUBJECTS = {"many", "much", "some", "most", "few", "several", "others",
+                      "one", "ones", "each", "both", "all"}
+    META_RELATIONS = {"refer_in", "refer_as", "refer_to", "denote"}
+    TAIL_STOP = {"and", "or", "of", "to", "with", "their", "its", "other",
+                 "including", "between", "such", "than", "as", "in", "on", "for"}
+    clean = []
+    for rel, tgt in out:
+        low_t = (tgt or "").lower()
+        # clipped span: "use of models false perspective other" ends on a
+        # conjunction and is not a fact, it is a fragment
+        if low_t.split() and low_t.split()[-1] in TAIL_STOP:
+            continue
+        if rel in META_RELATIONS:
+            continue
+        if low_t.startswith(("how ", "what ", "which ", "who ")):
+            continue
+        if subject in QUANT_SUBJECTS:
+            continue
+        clean.append((rel, tgt))
+    out = clean
+
+    # dedupe inside one definition
+    seen, uniq = set(), []
+    for rel, tgt in out:
+        k = (rel, tgt.lower())
+        if k in seen:
+            continue
+        seen.add(k)
+        uniq.append((rel, tgt))
+    return uniq
+
+
+def main():
+    known = defaultdict(list)
+    rows = []
+    seen_global = set()
+    n_defs = 0
+    for rel_path in SOURCES:
+        path = os.path.join(PROJ, rel_path)
+        if not os.path.exists(path):
+            continue
+        for line in open(path, encoding="utf-8", errors="ignore"):
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) < 2:
+                continue
+            subj, defn = parts[0].strip().lower(), parts[1].strip()
+            if not subj or not defn:
+                continue
+            n_defs += 1
+            for rel, tgt in relations_for(subj, defn):
+                key = (subj, rel, tgt.lower())
+                if key in seen_global:
+                    continue
+                seen_global.add(key)
+                rows.append({"subject": subj, "relation": rel, "target": tgt,
+                             "evidence": defn[:100], "source": "dep"})
+                known[subj].append((rel, tgt.lower()))
+
+    with open(OUT, "w", encoding="utf-8") as fh:
+        for r in rows:
+            fh.write(json.dumps(r) + "\n")
+
+    # merge with the existing proposition store to measure total coverage
+    merged = defaultdict(set)
+    for p in (os.path.join(PROJ, "data", "props.jsonl"), OUT):
+        if not os.path.exists(p):
+            continue
+        for line in open(p, encoding="utf-8", errors="ignore"):
+            try:
+                e = json.loads(line)
+            except Exception:
+                continue
+            s = (e.get("subject") or "").lower()
+            if s:
+                merged[s].add((e.get("relation"), (e.get("target") or "").lower()))
+
+    total = len(merged)
+    at_least_two = sum(1 for v in merged.values() if len(v) >= 2)
+    print(json.dumps({
+        "definitions": n_defs,
+        "new_rows": len(rows),
+        "V2_duplicate_rows": len(rows) - len(seen_global),
+        "subjects_total": total,
+        "subjects_ge2": at_least_two,
+        "V1_coverage": round(at_least_two / max(total, 1), 3),
+        "V1_pass": at_least_two / max(total, 1) >= 0.80,
+        "sample": rows[:20],
+    }, indent=1))
+
+
+if __name__ == "__main__":
+    main()
