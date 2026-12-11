@@ -91,6 +91,84 @@ def extract(subject: str, definition: str) -> List[Tuple[str, str]]:
     return out
 
 
+_REL_KEYWORDS: Tuple[Tuple[str, str], ...] = (
+    (" causes ", "causes"), (" cause ", "causes"),
+    (" produces ", "causes"), (" produce ", "causes"),
+    (" leads to ", "causes"), (" results in ", "causes"),
+    (" is used for ", "used_for"), (" are used for ", "used_for"),
+    (" is used to ", "used_for"), (" are used to ", "used_for"),
+    (" uses ", "used_for"), (" use ", "used_for"),
+    (" is made of ", "made_of"), (" are made of ", "made_of"),
+    (" is made from ", "made_of"), (" are made from ", "made_of"),
+    (" contains ", "has_part"), (" contain ", "has_part"),
+    (" includes ", "has_part"), (" include ", "has_part"),
+    (" is found in ", "located_in"), (" are found in ", "located_in"),
+    (" is part of ", "part_of"), (" are part of ", "part_of"),
+)
+
+_SUBJECT_STOP = {"a", "an", "the", "this", "that", "these", "those", "it", "they",
+                 "i", "we", "you", "he", "she"}
+_QUESTION_START = ("what", "who", "why", "how", "when", "where", "which", "does",
+                   "do", "did", "is", "are", "was", "were", "can", "could", "should")
+
+
+def extract_sentence(text: str) -> List[Tuple[str, str, str]]:
+    """(subject, relation, target) from an arbitrary declarative sentence.
+
+    This is the general ingest path the standing rule requires: a learner that
+    only accepts "X is a Y" cannot learn most of what a page or a chat message
+    says. Subject is the noun phrase immediately before the relation keyword.
+
+    Deliberately conservative: questions are rejected outright (a question states
+    no fact), and a subject must be a plausible noun phrase, not a pronoun.
+    """
+    t = " ".join(text.strip().split())
+    if not t or t.endswith("?"):
+        return []
+    # Strip a discourse prefix ("i think ...", "honestly ...") — it is the
+    # speaker's stance, not part of the fact, and it otherwise becomes the
+    # subject ("i think quindles" was stored as the subject of a made_of edge).
+    low0 = t.lower()
+    for p in ("i think ", "i guess ", "honestly ", "actually ", "apparently ",
+              "i read that ", "i heard that ", "it seems that "):
+        if low0.startswith(p):
+            t = t[len(p):]
+            low0 = t.lower()
+            break
+    low = " " + t.lower() + " "
+    # split() drops the leading space, so [0] is the first word; reading [1] here
+    # rejected every sentence whose second word was a copula ("obsidian is used
+    # for ..." -> "is" seen as the opener -> rejected as a question).
+    first = low.split()[0] if low.split() else ""
+    if first in _QUESTION_START:
+        return []
+    out: List[Tuple[str, str, str]] = []
+    seen = set()
+    for kw, rel in _REL_KEYWORDS:
+        i = low.find(kw)
+        if i <= 1:
+            continue
+        subj_raw = low[1:i].strip()
+        target_raw = low[i + len(kw):].strip().rstrip(" .!;,")
+        # subject: last few words (the NP adjacent to the verb), minus articles
+        words = [w for w in subj_raw.split() if w not in _SUBJECT_STOP]
+        if not words:
+            continue
+        subj = " ".join(words[-2:]) if len(words) > 1 else words[0]
+        subj = subj.strip(",;:")
+        if len(subj) < 3 or subj in ("there", "here"):
+            continue
+        target = _clean(target_raw)
+        if not target:
+            continue
+        key = (subj, rel, target.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((subj, rel, target))
+    return out
+
+
 class LearnedProps:
     """Append-only store of runtime propositions, deduped by (subject, rel, target)."""
 
@@ -139,6 +217,31 @@ class LearnedProps:
             self._keys.add(key)
             rows.append({"subject": s, "relation": rel, "target": target,
                          "evidence": definition[:100], "source": "runtime"})
+        if not rows:
+            return 0
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as fh:
+                for r in rows:
+                    fh.write(json.dumps(r) + "\n")
+        except OSError:
+            return 0
+        return len(rows)
+
+    def add_sentence(self, text: str, source: str = "chat") -> int:
+        """Ingest an arbitrary declarative sentence (chat turn or fetched page).
+
+        Provenance is stored per row so a bad fact can be traced to the turn or
+        URL that supplied it and withdrawn, instead of living on untraceable.
+        """
+        rows = []
+        for subj, rel, target in extract_sentence(text):
+            key = (subj, rel, target.lower())
+            if key in self._keys:
+                continue
+            self._keys.add(key)
+            rows.append({"subject": subj, "relation": rel, "target": target,
+                         "evidence": text[:120], "source": source})
         if not rows:
             return 0
         try:

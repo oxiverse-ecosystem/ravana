@@ -1581,3 +1581,49 @@ a CONTIGUOUS property; the probe now measures the longest contiguous run.
 **Remaining gap:** a causal teach ("a brimbletap causes rust…") is still not
 learned at all — `learn_novel_term_from_turn` only accepts copula frames, so the
 subject stays unknown and the turn declines. That is why L3 is 2/3.
+
+### P21 — general ingest: it now learns from statements, not only definitions
+
+Standing rule (user, Dec 2026): RAVANA must learn anything from chat and the
+internet. First measurement under that rule: **a causal teach taught nothing** —
+`learn_novel_term_from_turn` accepts only copula frames, so "a brimbletap causes
+rust" left the subject unknown and the next turn declined.
+
+`language/learned_props.py:extract_sentence` + `engine._ingest_user_sentence`
+close that: any declarative sentence is parsed for subject/relation/target across
+causes, used_for, made_of, has_part, located_in, part_of; questions are rejected
+outright (a question states no fact); every row carries provenance (`chat`, `web`,
+`runtime`) so a wrong fact is traceable and withdrawable.
+
+| bar | result |
+|---|---|
+| G1 a proposition stored for each non-copula teach | **3/3** |
+| G2 next "what is X" answer mentions the taught target | **3/3** |
+| G3 a question adds no rows | **0** |
+| G4 provenance on ingested rows | **6 rows** |
+
+```
+"a zorblatvoktarn causes rust when it touches iron"
+-> "a zorblatvoktarn causes rust when it touches iron."   (learned, then answered)
+```
+
+**Two bugs in the extractor, both found by running it:**
+1. The question filter read the SECOND word as the opener (`low.split()[1]`), so
+   "obsidian is used for …" was rejected because "is" was seen as the first word.
+2. A discourse prefix became the subject: "i think quindles are made of glass
+   fibre" stored subject `think quindles`. Prefixes are now stripped.
+
+**Two probe-plumbing artefacts worth recording**, because both looked like
+mechanism failures:
+- Reused invented names picked up `is_a` rows persisted by earlier runs, so the
+  answer described the OLD subject (1/3). Fresh names per run are required — the
+  learned store is append-only and survives between probes.
+- A hex token in the name made the topic extractor split it ("zorblat34cba" ->
+  "Cba") and every answer became a disambiguation question. Alphabetic suffixes.
+
+**Known artefact, not fixed:** the composed answer for one subject began "It is
+used for sealing glass jars." — a pronoun continuation with no antecedent in the
+reply. The composer's continuation rule assumes an identity sentence precedes it.
+
+**Still out of reach of this slice:** page-level ingest (whole fetched article),
+and any relation outside the frame list. Coverage of the frames is the limit.
