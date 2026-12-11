@@ -41,6 +41,46 @@ BANK = [(q, "known") for q in KNOWN] + [(q, "thin") for q in THIN]
 PRONOUN_START = re.compile(r"^\s*(it|they|this|that|these|those)\b", re.I)
 SENT_SPLIT = re.compile(r"(?<=[.!?])\s+")
 
+# Fragment detection uses the dependency parser, because the defect is a missing
+# SUBJECT and no regex sees that reliably. "Gravity is a force. It is used for
+# Earth." looks grammatical at the surface and is empty in the slot.
+_NLP = None
+
+
+def _nlp():
+    global _NLP
+    if _NLP is None:
+        try:
+            import spacy
+            _NLP = spacy.load("en_core_web_sm", disable=["ner"])
+        except Exception:
+            _NLP = False
+    return _NLP or None
+
+
+def fragment_sentences(text):
+    """Sentences carrying no subject and no imperative reading."""
+    nlp = _nlp()
+    if not nlp:
+        return []
+    bad = []
+    # Strip citation/source lines before parsing: "[source: web search -- 1 result]"
+    # has no subject and was counted as a fragment, which is a false positive — it
+    # is a provenance tag, not prose the user has to read as a sentence.
+    text = re.sub(r"\[source:[^\]]*\]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        return []
+    doc = nlp(text)
+    for sent in doc.sents:
+        has_subj = any(t.dep_ in ("nsubj", "nsubjpass", "csubj") for t in sent)
+        first = sent[0] if len(sent) else None
+        imperative = bool(first is not None and first.pos_ == "VERB"
+                          and first.tag_ in ("VB", "VBZ"))
+        if not has_subj and not imperative:
+            bad.append(sent.text.strip())
+    return bad
+
 from ravana.chat.engine import CognitiveChatEngine  # noqa: E402
 
 with contextlib.redirect_stdout(io.StringIO()):
@@ -64,9 +104,11 @@ for q, group in BANK:
                 break
     if sents and PRONOUN_START.match(sents[0]):
         violation = True
+    frags = fragment_sentences(a)
     rows.append({
         "q": q,
         "group": group,
+        "fragments": frags,
         "words": len(a.split()),
         "ends_question": a.rstrip().endswith("?"),
         "pronoun_violation": violation,
@@ -91,6 +133,9 @@ out = {
     "min_words": min(r["words"] for r in rows),
     "question_rate": round(sum(r["ends_question"] for r in rows) / n, 3),
     "pronoun_violations": sum(r["pronoun_violation"] for r in rows),
+    "fragment_answers": sum(1 for r in rows if r["fragments"]),
+    "fragment_rate": round(sum(1 for r in rows if r["fragments"]) / n, 3),
+    "fragment_examples": [f for r in rows for f in r["fragments"]][:6],
     "rows": rows,
 }
 print("RESULT", json.dumps(out, indent=1))

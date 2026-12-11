@@ -1735,3 +1735,17 @@ target from centering theory is 0% — a pronoun is licensed only if its referen
 the subject or theme of the immediately preceding sentence (Grosz, Joshi &
 Weinstein 1995, Rule 1 + locality), and a subjectless fragment fails that test
 before any pronoun appears.
+
+### P23b — fragments instrumented: 0/18 real, 6% reported
+
+Added dependency-based fragment detection to `probe_clumsiness.py` (a sentence
+with no `nsubj`/`nsubjpass`/`csubj` and no imperative reading). First run reported
+1/18 — and that one was `"[source: web search -- 1 result]"`, a provenance tag, not
+prose. Filtered; real rate is **0/18** on this bank.
+
+**Honest reading:** the fragment defect the research measured (3/10 definitional
+replies, e.g. "Gravity is a force. It is used for Earth.") does NOT reproduce on
+this 18-question bank. Either it is path-specific (composer with a degenerate
+relation target) or the research probe's prompts hit it and mine do not. Until a
+prompt is found that reproduces it, the fix would be guesswork — and the instrument
+is now in place to catch it the moment one is.
