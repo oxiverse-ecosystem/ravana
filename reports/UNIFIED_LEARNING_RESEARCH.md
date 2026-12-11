@@ -105,12 +105,13 @@ needs anti-unification, which is a learning operator, not a data structure.
 
 ## 5. Consequences for RAVANA, stated as falsifiable claims
 
-| claim | test | what would refute it |
-|---|---|---|
-| The same ingest machinery should handle both domains | feed the same `extract_sentence` path a code-documentation corpus and a prose corpus; proposition yield and later composition should be comparable | code text yields no propositions, or composes worse than prose at equal volume |
-| Trace-grounded propositions should beat text-grounded ones for code behaviour | compose answers to "what does this do" from traces vs from docstrings; traces should name the final state | docstrings match or beat traces |
-| Learning transfers across notations if the state model is shared | teach a plan in Python, ask about the same plan in pseudocode | transfer fails entirely |
-| Token-level prediction saturates where trace-level prediction does not | CE vs execution accuracy as learning proceeds | both saturate together |
+| claim | test | what would refute it | result |
+|---|---|---|---|
+| The same ingest machinery should handle both domains | feed the same `extract_sentence` path a code-documentation corpus and a prose corpus; proposition yield and later composition should be comparable | code text yields no propositions, or composes worse than prose at equal volume | **ran it**: 7 propositions from 10 docstring sentences vs 10 from 10 prose sentences (ratio 0.70, bar ≥0.50); 0 bad subjects; 4 relation types incl. causes/has_part/used_for. `scripts/probe_ingest_parity.py`. **Weak support only** — 10+10 hand-written sentences, no composition test, and the docstrings were chosen to be frame-friendly |
+| Trace-grounded propositions should beat text-grounded ones for code behaviour | compose answers to "what does this do" from traces vs from docstrings; traces should name the final state | docstrings match or beat traces | not run |
+| Learning transfers across notations if the state model is shared | teach a plan in Python, ask about the same plan in pseudocode | transfer fails entirely | not run |
+| Token-level prediction saturates where trace-level prediction does not | CE vs execution accuracy as learning proceeds | both saturate together | not run |
 
-None of these has been run. They are written down so the next measurement tests
-the theory rather than confirming it.
+None of these had been run when the table was written. One now has, and it is
+reported above with its weakness rather than as a confirmation. The remaining
+three are the work order.
