@@ -2084,3 +2084,41 @@ it keep only evens, then square each, then add them up.
 program is one of 18. It is not "write anything" — it is a bounded synthesiser that
 says so. The refusal text names the DSL and asks for another example, which is the
 behaviour the whole design rests on.
+
+### P31c/31d — why dependency propositions stay OFF: three hypotheses tested, all fail
+
+**H1 — gate by relation.** Precision was measured per relation on random samples
+(`scripts/audit_props_relations.py`, 12 largest relations):
+
+| relation | rows | precision (hand-scored, 6 each) |
+|---|---|---|
+| is_a | 835 | **0.33** ("seinfeld is_a ex", "justice is_a most plausible candidate…") |
+| has_property | 388 | **0.42** ("time has_property deep", "impeachment has_property subject") |
+| border_to | 197 | 0.83 |
+| have | 185 | 0.50 |
+| include | 110 | 0.83 |
+| use | 38 | 0.42 |
+| use_in | 31 | 0.67 |
+
+Precision tracks relation, but the CLEAN relations are the small ones. Gating on
+precision ≥0.80 keeps ~300 of 4,489 rows and throws away `is_a` and `has_property`,
+which are exactly what raised coverage to 93%. Coverage and precision cannot both be
+had this way.
+
+**H2 — redundancy/agreement.** TextRunner's precision comes from corroboration. This
+corpus has **zero redundancy**: every subject has exactly one definition, so
+`distinct(supporting evidence) >= 2` matches 0 of 4,489 rows. The filter is
+unavailable, not wrong.
+
+**H3 — fetch a second source.** `scripts/probe_multisource_precision.py` pulls en +
+simple Wikipedia summaries for the same subject and keeps pairs both extract. Result:
+**0 agreed pairs across 9 subjects** — the two summaries say "inorganic compound" and
+"liquid", so exact-string agreement never fires. Also 3 of 9 titles returned nothing
+(democracy, rain, moon) via the REST summary endpoint.
+
+**Conclusion (Decision):** dependency extraction cannot clear a 0.80 precision bar on
+single-source definition text, and neither relation-gating nor exact-string agreement
+rescues it. It stays gated OFF. The next falsifiable step is a **learned precision
+classifier** over extracted pairs (features: relation, head POS, target shape, subject
+in-vocabulary, target seen elsewhere) trained on hand labels — not more hand gates,
+which is the hardcoding the project forbids.
