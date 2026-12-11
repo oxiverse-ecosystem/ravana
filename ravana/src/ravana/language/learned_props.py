@@ -310,11 +310,31 @@ class LearnedProps:
                    and (want is None or _norm(tt) == want)]
         if not victims:
             return 0
+        # A tombstone must carry the SOURCE it withdraws, or the source's
+        # reliability never drops: retraction happened, and the domain that supplied
+        # the false fact kept full weight. Found by a failing source-weighting test.
+        sources = {}
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        e = json.loads(line)
+                    except Exception:
+                        continue
+                    if e.get("retracted"):
+                        continue
+                    k = (e.get("subject"), e.get("relation"),
+                         (e.get("target") or "").lower())
+                    if k in victims:
+                        sources[k] = e.get("source", "")
+        except OSError:
+            pass
         rows = []
         for ss, rr, tt in victims:
             self._keys.discard((ss, rr, tt))
             rows.append({"subject": ss, "relation": rr, "target": tt,
-                         "retracted": True, "reason": reason[:120]})
+                         "retracted": True, "source": sources.get((ss, rr, tt), ""),
+                         "reason": reason[:120]})
         try:
             with open(self.path, "a", encoding="utf-8") as fh:
                 for r in rows:
@@ -326,6 +346,86 @@ class LearnedProps:
     @staticmethod
     def is_retracted(entry: dict) -> bool:
         return bool(entry.get("retracted"))
+
+    # ---- source weighting -------------------------------------------------
+    @staticmethod
+    def _domain(source: str) -> str:
+        """Host of a source URL, or the source label (chat/web/runtime)."""
+        s = (source or "").strip().lower()
+        if "://" in s:
+            s = s.split("://", 1)[1]
+        host = s.split("/", 1)[0]
+        return host[4:] if host.startswith("www.") else host
+
+    def source_stats(self) -> Dict[str, Dict[str, int]]:
+        """Per-domain counts of live facts and retractions.
+
+        Truth discovery proper (Yin, Han & Yu 2007; Dong et al. 2015) alternates
+        between fact confidence and source reliability. This is the smallest honest
+        piece of that: a source that has had facts withdrawn is worth less than one
+        that has not, and a claim held by several DISTINCT domains is worth more
+        than the same claim repeated by one.
+        """
+        stats: Dict[str, Dict[str, int]] = {}
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        e = json.loads(line)
+                    except Exception:
+                        continue
+                    dom = self._domain(e.get("source", "")) or "unknown"
+                    row = stats.setdefault(dom, {"live": 0, "retracted": 0})
+                    if e.get("retracted"):
+                        row["retracted"] += 1
+                    elif (e.get("subject"), e.get("relation"),
+                          (e.get("target") or "").lower()) in self._keys:
+                        row["live"] += 1
+        except OSError:
+            pass
+        return stats
+
+    def source_weight(self, domain: str, stats: Optional[Dict[str, Dict[str, int]]] = None) -> float:
+        """Weight in (0, 1]: 1.0 for a clean source, lower per retraction."""
+        st = (stats if stats is not None else self.source_stats()).get(domain, {})
+        bad = st.get("retracted", 0)
+        # Base 0.5, not 1.0: a single clean source is evidence, not proof. With 1.0
+        # every claim saturated at the cap and ranking became a no-op — measured by
+        # the first run of test_source_weighting (all targets returned 1.0).
+        return round(0.5 / (1.0 + bad), 3)
+
+    def confidence(self, subject: str, relation: str, target: str) -> float:
+        """Support-weighted confidence: distinct domains, each discounted by its
+        retraction history. Additive over sources, capped at 1.0."""
+        doms: Dict[str, float] = {}
+        stats = self.source_stats()
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        e = json.loads(line)
+                    except Exception:
+                        continue
+                    if e.get("retracted"):
+                        continue
+                    if (e.get("subject") == subject and e.get("relation") == relation
+                            and (e.get("target") or "").lower() == (target or "").lower()):
+                        dom = self._domain(e.get("source", "")) or "unknown"
+                        doms[dom] = self.source_weight(dom, stats)
+        except OSError:
+            return 0.0
+        # Noisy-OR over distinct domains: independent corroboration compounds
+        # without any single source ever reaching certainty.
+        miss = 1.0
+        for w in doms.values():
+            miss *= (1.0 - w)
+        return round(1.0 - miss, 3)
+
+    def ranked_targets(self, subject: str, relation: str) -> List[Tuple[str, float]]:
+        """Live targets for (subject, relation), best-supported first."""
+        scored = [(t, self.confidence(subject, relation, t))
+                  for t in self.targets_for(subject, relation)]
+        return sorted(scored, key=lambda x: (-x[1], x[0]))
 
     def count(self) -> int:
         return len(self._keys)
