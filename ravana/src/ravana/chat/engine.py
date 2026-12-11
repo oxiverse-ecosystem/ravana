@@ -8110,6 +8110,44 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         'numbers', 'list', 'value', 'values', 'data', 'file', 'user',
     }
 
+    def _ingest_user_sentence(self, text: str) -> int:
+        """Learn propositions from a declarative chat statement.
+
+        The standing rule (user, Dec 2026): RAVANA must learn anything from chat
+        and the internet, not only copula definitions. A statement like
+        "a brimbletap causes rust" previously taught NOTHING, because the term
+        learner accepts only "X is a Y".
+
+        Stores the source sentence as a definition for a subject that has none,
+        so the local-knowledge gate permits answering it later, and records
+        provenance ("chat") on every row so a bad fact can be traced and withdrawn.
+        """
+        if not text or len(text.strip()) < 8:
+            return 0
+        try:
+            from ravana.language.learned_props import LearnedProps
+            store = getattr(self, "_learned_props", None)
+            if store is None:
+                store = LearnedProps()
+                self._learned_props = store
+            added = store.add_sentence(text, source="chat")
+            if not added:
+                return 0
+            # Make the subject answerable: a subject with propositions but no
+            # definition is declined by the local-knowledge gate.
+            defs = getattr(self, "_definitions", None)
+            if defs is not None:
+                from ravana.language.learned_props import extract_sentence
+                for subj, _rel, _tgt in extract_sentence(text):
+                    if subj not in defs and len(text.strip()) <= 200:
+                        defs[subj] = text.strip()
+            comp = getattr(self, "_prop_composer", None)
+            if comp is not None and hasattr(comp, "refresh"):
+                comp.refresh()
+            return added
+        except Exception:
+            return 0
+
     def _harvest_new_definitions(self) -> int:
         """Turn each newly stored definition into propositions the composer can use.
 
@@ -8685,6 +8723,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # recited. Runs here (top of the wrapper) because process_turn has ~66
         # early returns and a tail hook would miss most turns.
         try:
+            # Learn from the statement itself, then harvest definitions into
+            # propositions. Order matters: a non-copula teach ("X causes Y") only
+            # becomes a definition via _ingest_user_sentence, so harvesting first
+            # would miss it for one turn.
+            self._ingest_user_sentence(user_input)
             self._harvest_new_definitions()
         except Exception:
             pass
