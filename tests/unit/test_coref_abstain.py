@@ -13,7 +13,16 @@ for p in (PROJ, PROJ / "ravana" / "src"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-from ravana.language.page_ingest import extract_triples  # noqa: E402
+import pytest  # noqa: E402
+
+from ravana.language.page_ingest import _nlp, extract_triples  # noqa: E402
+
+# These tests need the dependency parser. CI does not install the spaCy model, and
+# without this guard they FAIL with an empty list — a missing dependency presented
+# as a broken feature. Skip loudly instead.
+if _nlp() is None:
+    pytest.skip("spaCy model not available; page extraction is disabled here",
+                allow_module_level=True)
 
 
 def subjects(text):
