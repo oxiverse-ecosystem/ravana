@@ -30,6 +30,29 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 TYPE_ORDER = ["made_of", "used_for", "causes", "located_in", "has_part", "part_of"]
+
+# The dependency corpus speaks a DIFFERENT relation vocabulary from the hand-curated one:
+# it yields is_a / has_property / have / include / consist_of / use / use_in / border_to,
+# none of which TYPE_ORDER contains. Measured (P62): compose() produced an answer for
+# 0 of the 60 heaviest subjects even with the full corpus loaded - the facts could never be
+# rendered, so the precision work on them could not reach a user. These are phrasing
+# templates (singular, plural), not answers: the content still comes from the store.
+_GENERIC = {
+    "has_property": ("is", "are"),
+    "be": ("is", "are"),
+    "have": ("has", "have"),
+    "include": ("includes", "include"),
+    "contain": ("contains", "contain"),
+    "consist_of": ("consists of", "consist of"),
+    "use": ("uses", "use"),
+    "use_in": ("is used in", "are used in"),
+    "border_to": ("borders", "border"),
+    "border": ("borders", "border"),
+    "share": ("shares", "share"),
+    "involve": ("involves", "involve"),
+    "produce": ("produces", "produce"),
+    "grow_in": ("grows in", "grow in"),
+}
 PLURAL = {"fish", "sheep", "deer", "series", "species", "means", "people", "data",
           "mice", "geese", "children"}
 
@@ -201,7 +224,9 @@ class PropositionComposer:
                 continue
             by_type.setdefault(rel, []).append((e, t))
 
-        order = ([asked] if asked else []) + [r for r in TYPE_ORDER if r != asked]
+        order = (([asked] if asked else [])
+                 + [r for r in TYPE_ORDER if r != asked]
+                 + [r for r in _GENERIC if r not in TYPE_ORDER])
         for rel in order:
             if rel in emitted or rel not in by_type:
                 continue
@@ -225,6 +250,12 @@ class PropositionComposer:
             elif rel == "has_part":
                 sents.append("%s %s %s." % (subj_part,
                                             "have" if plural else "has", t))
+            elif rel in _GENERIC:
+                verb = _GENERIC[rel][1 if plural else 0]
+                if rel == "has_property":
+                    sents.append("%s %s %s." % (subj_part, verb, t))
+                else:
+                    sents.append("%s %s %s." % (subj_part, verb, t))
             else:
                 continue
             emitted.add(rel)

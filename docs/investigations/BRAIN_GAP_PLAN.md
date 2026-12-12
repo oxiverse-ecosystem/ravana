@@ -3277,3 +3277,40 @@ it is one environment variable, not a code change.
 
 Reproduce: `scripts/fit_pattern_table.py` (fits), `scripts/probe_gates_paired.py`
 (held-out estimate), `scripts/probe_pattern_precision.py` (the spread).
+
+### P62 — the pattern gate is moot: the dep corpus could not be SPOKEN at all
+
+Product-level test of the P61 gate, since precision on a store nobody can read is worthless.
+
+First discovery: `PropositionComposer` renders only `made_of`, `used_for`, `causes`,
+`located_in`, `has_part`, `part_of` — and the dependency corpus produces `is_a`,
+`has_property`, `have`, `include`, `consist_of`, `use_in`, `border_to`. **The vocabularies
+are disjoint.** Measured: 0 of the 60 heaviest subjects composed an answer, with the full
+4,489-row corpus loaded. Every precision measurement in P58–P61 was on facts that could
+never reach a user.
+
+Fix: phrasing templates for the observed relation vocabulary (templates, not answers — the
+content still comes from the store). Three-arm comparison after the fix:
+
+| arm | composed | what it reads like |
+|---|---|---|
+| props off | 0/60 | — |
+| ungated (4,489) | **43/60** | "Plants is a plantae.", "Bird is a bee hummingbird.", "Library is a blu.", "Turkey is an officially republic." |
+| gated (1,294) | **4/60** | "Turkey borders north.", "Arkansas borders Missouri.", "Iran borders west." |
+
+**Decision: the gate stays OFF.** My pre-declared rule was "enable only if gated quality is
+at least ungated at acceptable coverage" — 4/60 against 43/60 fails that outright, and the
+four surviving answers, while cleaner, are truncated spans ("borders north" — north of
+what).
+
+**The real defect is now visible and it is not precision of relations.** Both arms are
+unusable for opposite reasons: ungated is broad and full of junk targets
+(`library is_a blu`, `plants is_a plantae`), gated is clean and nearly empty. The junk is
+concentrated in `is_a` **targets**, and the existing gates only reject targets whose HEAD is
+ungrounded — "blu" and "plantae" pass grounding because they are rare tokens that exist
+somewhere in the corpus.
+
+Next hypothesis, cheap and specific: **is_a targets must be attested as a class**, i.e. the
+target must itself appear as a SUBJECT of some stored relation. `plantae` never is.
+That is a structural (type) constraint measurable on the existing 4,489 rows with no new
+labels, and it targets the failure that actually reaches the user.
