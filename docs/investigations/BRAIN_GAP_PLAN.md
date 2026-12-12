@@ -2741,3 +2741,30 @@ sampled precision, retrieval fires, answers cite provenance. What it does not do
 *well* — the content is right and the selection is wrong. That is a different problem from
 the one this thread spent six slices on, and it should not be fixed by another ranking
 heuristic.
+
+### P47 — salience: three signals measured, none is human salience; the ranking is removed
+
+| signal | what it ranked first for gold |
+|---|---|
+| corpus document frequency (`build_salience`) | `crystal_structure`, `lattice_constant` |
+| key-token overlap with the definition sentence | `atomic_number`, `group`, `symbol` (`group` matched the word "group" in prose) |
+| value-token overlap with the definition | `phase: solid` (trivially present), `atomic_number: 79` |
+
+All three are faithful to their own definition and none produces an answer a person would
+consider well-chosen. This is the third negative in a row on the same axis, so:
+
+**Decision:** the salience ranking is REMOVED rather than shipped. `answer()` orders
+structured facts by confidence only, and the structured reply now says plainly
+"Gold — of which i know …" with two attributes instead of four. That sets an honest
+expectation instead of implying a judgement about importance the system cannot make.
+
+**What is genuinely unresolved:** which attribute of an entity a person wants first. The
+candidate signals that remain untested are (a) a balanced entity sample for document
+frequency, (b) cross-entity discriminativeness (short values that differ between entities
+of the same class), (c) asking the user. None is obviously right, and I am not going to
+keep shipping ranking heuristics that pass a bar I wrote after seeing the output.
+
+Thread status: the infobox path stores 46 high-precision facts for a covered entity and
+retrieval answers from them with provenance. Answer SELECTION is unsolved; answer CONTENT
+is correct. That is where I would stop and hand it to a human product decision, not to a
+further slice.
