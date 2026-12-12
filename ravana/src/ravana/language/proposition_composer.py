@@ -52,6 +52,8 @@ _GENERIC = {
     "involve": ("involves", "involve"),
     "produce": ("produces", "produce"),
     "grow_in": ("grows in", "grow in"),
+    # alias is a NAME relation: the generic verb fallback rendered it as "aliass"
+    "alias": ("is also known as", "are also known as"),
 }
 _SINGULAR_PROPER = {"mars", "venus", "athens", "paris", "brussels", "naples", "dallas",
                     "kansas", "texas", "arkansas", "illinois", "massachusetts", "louis"}
@@ -221,6 +223,20 @@ class PropositionComposer:
                 continue
 
     # ---- composition -------------------------------------------------
+    def _rel_support(self, rel: str) -> int:
+        """How many rows in the store use this relation.
+
+        The generic fallback rendered any relation it met, including one-off verbs from a
+        single sentence ("creates at top pelvis", "studys forces"). Support is a cheap,
+        label-free guard against inventing phrasing for a relation the extractor produced
+        once.
+        """
+        if getattr(self, "_support", None) is None:
+            from collections import Counter as _C
+            self._support = _C(e.get("relation") for rows in self.by_subject.values()
+                               for e in rows)
+        return self._support.get(rel, 0)
+
     def compose(self, subject: str, question: str = "") -> Optional[str]:
         s = (subject or "").strip().lower()
         if not s:
@@ -291,7 +307,11 @@ class PropositionComposer:
 
         order = (([asked] if asked else [])
                  + [r for r in TYPE_ORDER if r != asked]
-                 + [r for r in _GENERIC if r not in TYPE_ORDER])
+                 + [r for r in _GENERIC if r not in TYPE_ORDER]
+                 # everything else the store actually contains, so the generic fallback
+                 # has something to render: the loop only ever visits relations listed
+                 # here, and the open vocabulary never was.
+                 + [r for r in by_type if r not in TYPE_ORDER and r not in _GENERIC])
         for rel in order:
             if rel in emitted or rel not in by_type:
                 continue
@@ -317,10 +337,17 @@ class PropositionComposer:
                                             "have" if plural else "has", t))
             elif rel in _GENERIC:
                 verb = _GENERIC[rel][1 if plural else 0]
-                if rel == "has_property":
-                    sents.append("%s %s %s." % (subj_part, verb, t))
-                else:
-                    sents.append("%s %s %s." % (subj_part, verb, t))
+                sents.append("%s %s %s." % (subj_part, verb, t))
+            elif re.match(r"^[a-z][a-z_]*$", rel) and self._rel_support(rel) >= 5:
+                # FALLBACK for the open relation vocabulary the fetched summaries produce
+                # (rise_on, create_at, run...). Measured (P67): 70 of 113 new subjects
+                # declined composition purely because their relations had no template.
+                # The relation string is the extracted verb, so inflect its first word.
+                parts = rel.split("_")
+                verb = parts[0] + ("" if plural else "s")
+                if len(parts) > 1:
+                    verb += " " + " ".join(parts[1:])
+                sents.append("%s %s %s." % (subj_part, verb, t))
             else:
                 continue
             emitted.add(rel)
