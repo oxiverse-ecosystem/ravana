@@ -3314,3 +3314,45 @@ Next hypothesis, cheap and specific: **is_a targets must be attested as a class*
 target must itself appear as a SUBJECT of some stored relation. `plantae` never is.
 That is a structural (type) constraint measurable on the existing 4,489 rows with no new
 labels, and it targets the failure that actually reaches the user.
+
+### P63 — Phase 1 result: H1 unmeasurable (not refuted), H2 refuted, and my own bar passed vacuously
+
+**H1 (target attestation).** Attested vs unattested `is_a` targets: dev false-positive rate
+**0.667 vs 0.667, lift 1.00** — below the 2x bar, so the plan's kill criterion fires.
+**But the sample cannot decide it:** only **24 of the 408 labels are `is_a`**, split 6/6 on
+the dev half. Six items cannot separate a useless signal from a useful one, exactly as with
+the type gate in P59. Calling H1 "dead" would be the same error I keep making — measuring
+my own sample size and calling it the world. **H1 is UNMEASURED.**
+
+That is itself the finding: **the label set cannot support any `is_a`-specific claim.** It
+was drawn across all relations and is dominated by them.
+
+**H2 (span truncation).** Across all 835 `is_a` rows, only **60 (7.2%)** had a target head
+that is a fragment of a longer word in the evidence — against a 50% bar. **Refuted.** (The
+detector is crude and finds incidental containment like "scattering" ⊃ "scatter", so 7.2% is
+an upper bound on the real rate.)
+
+**And P1b passed vacuously.** With H1 applied: 37/60 subjects composed, 0 "junk identities"
+by my detector — but the answers are still junk:
+
+    "Birds is blooded."                  (fragment of "warm-blooded")
+    "Turkey is an officially republic."  (dropped article/preposition)
+    "London is a city of london."        (circular: target repeats the subject)
+    "Matter is possible."                (adjective, no noun head)
+    "Fairness is an objectivity philosophy."
+
+My detector only checked *attestation*, so it reported zero junk while junk was on screen.
+This is the fourth probe in this arc whose bar was satisfiable without measuring the thing
+it claimed to measure. Retired: "junk_identities == 0" as defined in probe_attestation
+(a detector that cannot see the failure it targets proves nothing).
+
+**What the junk actually is, from the 14 sampled answers:**
+1. truncated compounds (`blooded` <- `warm-blooded`) — rare, 7.2%
+2. dropped function words inside multiword spans (`officially republic`, `forms of behavior
+   actions`)
+3. **circular identities** (`London is a city of london`)
+4. adjectives emitted as classes (`Matter is possible`, `Birds is blooded`)
+
+**Next step, and it is bookkeeping before mechanism:** label ~100 `is_a` rows specifically.
+The 24 available labels are why H1 could not be tested, and every further `is_a` gate idea
+will hit the same wall. Cheap, bounded, and unblocks the whole branch.
