@@ -2714,3 +2714,30 @@ for a subject, with provenance, instead of reciting a definition. What is still 
 the answer is an attribute dump (`lattice constant…`) rather than a salient one, and
 two-thirds of subjects have no infobox at all — exactly the coverage asymmetry the
 research predicted, and the reason the prose path still matters.
+
+### P46 — learned salience ranks correctly and answers badly: document frequency ≠ human salience
+
+Added `infobox.build_salience` (document frequency of each key over a sample of infoboxes,
+cached to `data/inbox_salience.json` → actually `data/infobox_salience.json`) and wired
+salience into `facts_for` ranking.
+
+Result: 91 keys, top of the ranking `crystal_structure 0.75, lattice_constant 0.75,
+appearance 0.50, atomic_number 0.50 …`. The answer therefore still leads with
+**"lattice constant: a = 407.86 pm"** — now *by design* rather than by accident.
+
+**The bar was vacuous and I am recording it as such.** "lead attribute is top-ranked"
+measures conformance to the ranking, which is guaranteed by construction. The real
+property I wanted — "leads with what a person expects first" — was never measured.
+
+**Why it fails:** document frequency over a sample of five element articles learns the
+*elements'* attribute distribution, not a general one. `crystal_structure` is genuinely the
+most common key in that sample, so the ranking is faithful and useless. Human salience is
+not document frequency; the candidate signals that would carry it are (a) a balanced
+entity sample, (b) whether the article's opening definition sentence mentions the
+attribute, or (c) which attributes other entities *share* (a definitional core).
+
+**Honest status of this thread.** The infobox path is real: 46 facts for gold at 1.00
+sampled precision, retrieval fires, answers cite provenance. What it does not do is answer
+*well* — the content is right and the selection is wrong. That is a different problem from
+the one this thread spent six slices on, and it should not be fixed by another ranking
+heuristic.
