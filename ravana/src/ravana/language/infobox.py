@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import html as _html
 import json
+import os
 import re
 import urllib.parse
 import urllib.request
@@ -175,6 +176,72 @@ def fetch_infobox_rendered(subject: str, timeout: int = 25) -> List[Tuple[str, s
         seen.add((rel, value.lower()))
         out.append((rel, value))
     return out
+
+
+_SALIENCE_CACHE: Optional[dict] = None
+_SALIENCE_PATH = "infobox_salience.json"
+
+
+def build_salience(subjects, cache_path: Optional[str] = None) -> dict:
+    """Document frequency of each infobox key across a sample of entities.
+
+    Which attributes are worth leading an answer with is a PROPERTY OF THE CORPUS, not
+    something to hand-list: keys that appear in most infoboxes ("appearance",
+    "melting point") are the ones a person expects first, while "lattice constant" is
+    real but rarely salient. Counting keys over a sample learns that ranking instead of
+    me inventing it.
+    """
+    counts: dict = {}
+    n = 0
+    for subj in subjects:
+        rows = fetch_infobox(subj)
+        if not rows:
+            continue
+        n += 1
+        for rel, _ in rows:
+            counts[rel] = counts.get(rel, 0) + 1
+    if not n:
+        return {}
+    sal = {k: round(v / n, 4) for k, v in counts.items()}
+    if cache_path:
+        try:
+            os.makedirs(os.path.dirname(cache_path) or ".", exist_ok=True)
+            with open(cache_path, "w", encoding="utf-8") as fh:
+                json.dump({"sample_size": n, "salience": sal}, fh, indent=0)
+        except OSError:
+            pass
+    return sal
+
+
+def load_salience(cache_path: Optional[str] = None) -> dict:
+    """Salience map from disk, else built from a small sample (and cached)."""
+    global _SALIENCE_CACHE
+    if _SALIENCE_CACHE is not None:
+        return _SALIENCE_CACHE
+    path = cache_path or _default_cache_path()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            _SALIENCE_CACHE = json.load(fh).get("salience", {})
+            return _SALIENCE_CACHE
+    except Exception:
+        pass
+    sample = ["gold", "iron", "water", "sun", "insulin", "democracy", "volcano",
+              "antibiotic", "copper", "earthquake"]
+    _SALIENCE_CACHE = build_salience(sample, path)
+    return _SALIENCE_CACHE
+
+
+def _default_cache_path() -> str:
+    here = os.path.dirname(os.path.abspath(__file__))
+    for _ in range(8):
+        cand = os.path.join(here, "data", _SALIENCE_PATH)
+        if os.path.isdir(os.path.join(here, "data")):
+            return cand
+        parent = os.path.dirname(here)
+        if parent == here:
+            break
+        here = parent
+    return _SALIENCE_PATH
 
 
 def facts_for(subject: str, source: Optional[str] = None) -> List[dict]:

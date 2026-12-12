@@ -53,6 +53,14 @@ def relation_phrase(relation: str) -> str:
     return rel.replace("_", " ")
 
 
+def _salience() -> dict:
+    try:
+        from ravana.language.infobox import load_salience
+        return load_salience()
+    except Exception:
+        return {}
+
+
 def facts_for(memory, subject: str, min_confidence: float = MIN_CONFIDENCE,
               limit: int = 3, include_episodic: bool = True) -> List[dict]:
     """Facts about `subject`, strongest first, never below the floor.
@@ -96,7 +104,13 @@ def facts_for(memory, subject: str, min_confidence: float = MIN_CONFIDENCE,
                         "provenance": [ep.provenance] if ep.provenance else [],
                         "supports": ep.confirmed, "cycle_admitted": ep.cycle_added,
                         "tier": "episodic"})
+    # Salience first for structured facts: measured (P45) the dump led with "lattice
+    # constant" because every infobox key tied on confidence. Salience is learned as
+    # document frequency over a sample of infoboxes (infobox.build_salience), not a
+    # hand-written list.
+    para = _salience()
     out.sort(key=lambda f: (_INFORMATIVE.get(f["relation"].lower(), 8),
+                            -(para.get(f["relation"], 0.0) if f.get("structured") else 0.0),
                             -f["confidence"], -len(f["target"].split()),
                             -f["supports"]))
     # near-duplicate targets ("a metal" / "a chemical element") both answer the same
