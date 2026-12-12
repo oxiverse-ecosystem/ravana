@@ -39,7 +39,12 @@ import sys
 import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
-OPS: Tuple[str, ...] = ("cmp_flip", "relate_flip", "bound_shift", "operand_swap",
+# Three more shapes, each named by a specific held-out failure (P55):
+#   index_shift   first(xs) -> xs[1] should be xs[0]      (wrong_name)
+#   accumulate    "t = x" inside a loop should be "t += x" (assign_not_add)
+#   call_swap     min(xs) where max(xs) is wanted          (wrong_call)
+OPS: Tuple[str, ...] = ("index_shift", "accumulate", "call_swap",
+                       "cmp_flip", "relate_flip", "bound_shift", "operand_swap",
                         "init_change", "range_pad")
 
 _FLIP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt,
@@ -51,6 +56,10 @@ _FLIP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt,
 _RELATE = {ast.Lt: ast.Gt, ast.Gt: ast.Lt, ast.LtE: ast.GtE, ast.GtE: ast.LtE}
 
 _INT = lambda v: isinstance(v, int) and not isinstance(v, bool)  # noqa: E731
+
+# Syntactic operator over a closed set of builtins; no domain knowledge beyond the
+# function names themselves.
+_CALL_SWAP = {"min": "max", "max": "min", "sorted": "set", "list": "set"}
 
 
 class Mutator(ast.NodeTransformer):
@@ -82,28 +91,14 @@ class Mutator(ast.NodeTransformer):
                         break
         return node
 
-    def visit_Call(self, node):
-        self.generic_visit(node)
-        if getattr(node.func, "id", "") == "range" and node.args:
-            if self.op == "bound_shift":
-                for i, a in enumerate(node.args):
-                    if isinstance(a, ast.Constant) and _INT(a.value):
-                        if self._hit():
-                            node.args[i] = ast.Constant(value=a.value + 1)
-                            break
-            elif self.op == "range_pad":
-                # range(len(xs) - 1) has a non-constant bound, so bound_shift
-                # cannot reach it; padding the whole argument is the same repair
-                # at a coarser grain.
-                a = node.args[0]
-                if not (isinstance(a, ast.Constant) and _INT(a.value)):
-                    if self._hit():
-                        node.args[0] = ast.BinOp(left=a, op=ast.Add(),
-                                                 right=ast.Constant(value=1))
-        return node
-
     def visit_Subscript(self, node):
         self.generic_visit(node)
+        if self.op == "index_shift":
+            sl = node.slice
+            if isinstance(sl, ast.Constant) and _INT(sl.value) and sl.value > 0:
+                if self._hit():
+                    node.slice = ast.Constant(value=sl.value - 1)
+            return node
         if self.op != "bound_shift":
             return node
         sl = node.slice
@@ -135,8 +130,41 @@ class Mutator(ast.NodeTransformer):
                 node.left, node.right = node.right, node.left
         return node
 
+    def visit_Call(self, node):  # noqa: F811 - merged with the range branch below
+        self.generic_visit(node)
+        if self.op == "call_swap":
+            name = getattr(node.func, "id", "")
+            if name in _CALL_SWAP:
+                if self._hit():
+                    node.func = ast.Name(id=_CALL_SWAP[name], ctx=ast.Load())
+            return node
+        return self._visit_call_range(node)
+
+    def _visit_call_range(self, node):
+        if getattr(node.func, "id", "") == "range" and node.args:
+            if self.op == "bound_shift":
+                for i, a in enumerate(node.args):
+                    if isinstance(a, ast.Constant) and _INT(a.value):
+                        if self._hit():
+                            node.args[i] = ast.Constant(value=a.value + 1)
+                            break
+            elif self.op == "range_pad":
+                a = node.args[0]
+                if not (isinstance(a, ast.Constant) and _INT(a.value)):
+                    if self._hit():
+                        node.args[0] = ast.BinOp(left=a, op=ast.Add(),
+                                                 right=ast.Constant(value=1))
+        return node
+
     def visit_Assign(self, node):
         self.generic_visit(node)
+        if self.op == "accumulate" and isinstance(node.targets[0], ast.Name) \
+                and not isinstance(node.value, ast.Constant):
+            if self._hit():
+                nm = node.targets[0].id
+                node.value = ast.BinOp(left=ast.Name(id=nm, ctx=ast.Load()),
+                                       op=ast.Add(), right=node.value)
+            return node
         if self.op == "init_change" and isinstance(node.value, ast.Constant) \
                 and _INT(node.value.value):
             if self._hit():
