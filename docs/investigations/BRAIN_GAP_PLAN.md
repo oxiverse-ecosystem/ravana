@@ -2865,3 +2865,33 @@ would be a mistake, not a cleanup.
 **Next test that would be real:** a held-out bug set the operators were not designed
 against, with the same outcome-induction applied. If an operator then shows zero wins on
 held-out cases, that is evidence for removal; on this corpus it cannot be.
+
+### P51 — held-out bugs: 3/10, and the reason is candidate coverage, not operator quality
+
+Ten bugs written without consulting the five operators (5 in-shape, 5 deliberately out).
+
+| bar | result |
+|---|---|
+| H1 repair rate ≥5/10 | **3/10 — fail** |
+| H2 per-operator held-out wins reported | init_change 1, operand_swap 1, bound_shift 1 |
+| H3 zero vacuous passes | pass |
+| H4 every failure categorised | pass |
+
+Repaired: `avg_sum_start_one` (init_change), `sub_swapped` (operand_swap),
+`loop_short` (bound_shift). Failed: `tail_two`, `at_least_low`, `assign_not_add`,
+`missing_return`, `wrong_name`, `wrong_call`, `concat_str`.
+
+**The finding is in the failure categorisation, not the score.** `at_least_low` is
+`x <= k` where the test wants `x < k` — a textbook `cmp_flip`. It failed with
+**`candidates_tried: 0`**: the comparison lives inside a list comprehension, and
+`candidates()` does not scan comprehension internals at all. Same for `tail_two`, whose
+slice bound is negative.
+
+So `cmp_flip` and `range_pad` showing ZERO held-out wins is **not evidence that they are
+dead** — it is evidence that the site finder never offered them a site. That distinction
+matters: an operator cannot be evaluated on cases where it was never applicable, and
+concluding "remove cmp_flip" from this run would have been wrong.
+
+**Correct next step:** extend candidate-site discovery to (a) `Compare` nodes inside list/
+generator comprehensions, (b) negative and open slice bounds, then re-run the identical
+held-out set. Only after that does a zero-win result mean something about the operator.
