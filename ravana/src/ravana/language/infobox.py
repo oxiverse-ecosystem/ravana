@@ -1,0 +1,184 @@
+"""Infobox extraction: the densest structured source for an entity.
+
+Why this exists
+---------------
+Measured (P39-P44): prose extraction yields 25-138 facts per article but at most 2-3
+about the article's own subject, and those are all `is_a`. Five slices fixed real defects
+and none moved that number.
+
+The literature says the target was wrong, not only the extractor:
+  * NELL, after 7.5 years over 1.2B pages: 0.73 high-confidence beliefs per entity
+    (Mitchell et al. 2018).
+  * Knowledge Vault certifies 2% of free-text candidates (Dong et al. 2014).
+  * DocRED: 11.15 facts per document over 19.5 entities = 0.57 facts per entity per
+    document (Yao et al. 2019).
+  * BUT an infobox holds 12.84 distinct attributes / 25.35 values per entity at
+    0.72-0.91 precision, and only ~33% of articles have one (Sottovia et al. 2019;
+    Lange et al. 2010; Zhang et al. 2013).
+
+So the highest-yield move is not better prose extraction - it is reading the structured
+block when it exists. Parsing `| key = value` lines is deterministic, needs no model, and
+is exactly the "table/infobox first, prose second" order the density research recommends.
+"""
+from __future__ import annotations
+
+import html as _html
+import json
+import re
+import urllib.parse
+import urllib.request
+from typing import List, Optional, Tuple
+
+_API = ("https://en.wikipedia.org/w/api.php?action=parse&prop=wikitext"
+        "&section=0&redirects=1&format=json&page=")
+
+# Keys that are bookkeeping rather than facts about the entity.
+_SKIP_KEYS = {"name", "image", "caption", "alt", "website", "footnotes", "references",
+              "child", "embed", "header", "label", "data", "abovestyle", "headerstyle",
+              "bodystyle", "imagestyle", "captionstyle", "title", "type"}
+
+# Values that carry no fact.
+_SKIP_VALUE = re.compile(r"^(?:|yes|no|none|n/a|unknown|\[.*\]|file:.*|image:.*)$", re.I)
+
+
+def _clean_value(raw: str) -> str:
+    v = raw
+    v = re.sub(r"<ref[^>]*>.*?</ref>", " ", v, flags=re.S | re.I)
+    v = re.sub(r"<ref[^>]*/>", " ", v, flags=re.I)
+    v = re.sub(r"\{\{[^{}]*\}\}", " ", v)          # templates
+    v = re.sub(r"\[\[([^\]|]*\|)?([^\]]*)\]\]", r"\2", v)   # [[a|b]] -> b
+    v = re.sub(r"<[^>]+>", " ", v)
+    v = v.replace("'''", "").replace("''", "")
+    v = re.sub(r"\s+", " ", v).strip(" ,;:")
+    return v[:120]
+
+
+def _relation_of(key: str) -> str:
+    """Infobox key -> relation name. Keeps the key's own semantics rather than guessing."""
+    k = key.strip().lower().replace("-", "_").replace(" ", "_")
+    k = re.sub(r"[^a-z0-9_]", "", k)
+    return k or ""
+
+
+def parse_infobox(wikitext: str) -> List[Tuple[str, str]]:
+    """(relation, value) pairs from the first {{Infobox ...}} block."""
+    m = re.search(r"\{\{\s*Infobox", wikitext, re.I)
+    if not m:
+        return []
+    start = m.start()
+    depth = 0
+    end = len(wikitext)
+    for i in range(start, len(wikitext) - 1):
+        pair = wikitext[i:i + 2]
+        if pair == "{{":
+            depth += 1
+        elif pair == "}}":
+            depth -= 1
+            if depth == 0:
+                end = i + 2
+                break
+    block = wikitext[start:end]
+    out: List[Tuple[str, str]] = []
+    seen = set()
+    for line in block.split("\n"):
+        if not line.strip().startswith("|"):
+            continue
+        body = line.strip()[1:]
+        if "=" not in body:
+            continue
+        key, _, value = body.partition("=")
+        rel = _relation_of(key)
+        val = _clean_value(value)
+        if not rel or rel in _SKIP_KEYS or not val or _SKIP_VALUE.match(val):
+            continue
+        if len(val.split()) > 8:
+            continue          # a sentence, not an attribute
+        if (rel, val.lower()) in seen:
+            continue
+        seen.add((rel, val.lower()))
+        out.append((rel, val))
+    return out
+
+
+def fetch_infobox(subject: str, timeout: int = 20) -> List[Tuple[str, str]]:
+    url = _API + urllib.parse.quote(subject)
+    req = urllib.request.Request(url, headers={"User-Agent": "ravana-learn/1.0"})
+    text = ""
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        text = data.get("parse", {}).get("wikitext", {}).get("*", "")
+    except Exception:
+        # a failed wikitext fetch must NOT abort: the rendered table is the route that
+        # actually works for template-only infoboxes (measured: returning [] here made
+        # every subject look like it had no infobox at all)
+        text = ""
+    rows = parse_infobox(text) if text else []
+    if not rows:
+        rows = fetch_infobox_rendered(subject)
+    return rows
+
+
+_HTML_API = ("https://en.wikipedia.org/w/api.php?action=parse&prop=text"
+             "&section=0&redirects=1&format=json&page=")
+_TAG = re.compile(r"<[^>]+>")
+_ROW = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S | re.I)
+_TH = re.compile(r"<th[^>]*>(.*?)</th>", re.S | re.I)
+_TD = re.compile(r"<td[^>]*>(.*?)</td>", re.S | re.I)
+
+
+def _strip(html: str) -> str:
+    txt = _html.unescape(html)
+    txt = _TAG.sub(" ", txt)
+    txt = (txt.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<")
+              .replace("&gt;", ">").replace("&#160;", " "))
+    txt = re.sub(r"\[\d+\]", " ", txt)
+    return re.sub(r"\s+", " ", txt).strip(" ,;:")
+
+
+def fetch_infobox_rendered(subject: str, timeout: int = 25) -> List[Tuple[str, str]]:
+    """Parse the RENDERED infobox table.
+
+    Measured: `section=0` wikitext holds `{{infobox gold}}`, a template transclusion, so
+    the fields are NOT in the article's own wikitext (zero rows from that route). The
+    rendered table is where the key/value pairs actually are.
+    """
+    url = _HTML_API + urllib.parse.quote(subject)
+    req = urllib.request.Request(url, headers={"User-Agent": "ravana-learn/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        html = data.get("parse", {}).get("text", {}).get("*", "")
+    except Exception:
+        return []
+    m = re.search(r'infobox', html, re.I)
+    if not m:
+        return []
+    start = html.rfind("<table", 0, m.start())
+    end = html.find("</table>", m.end())
+    block = html[start:end] if start >= 0 and end > start else html
+    out: List[Tuple[str, str]] = []
+    seen = set()
+    for row in _ROW.findall(block):
+        ths = _TH.findall(row)
+        tds = _TD.findall(row)
+        if not ths or not tds:
+            continue
+        key, value = _strip(ths[0]), _strip(tds[0])
+        rel = _relation_of(key)
+        if not rel or rel in _SKIP_KEYS or not value or _SKIP_VALUE.match(value):
+            continue
+        if len(value.split()) > 10:
+            continue
+        if (rel, value.lower()) in seen:
+            continue
+        seen.add((rel, value.lower()))
+        out.append((rel, value))
+    return out
+
+
+def facts_for(subject: str, source: Optional[str] = None) -> List[dict]:
+    """Rows ready for the pipeline: subject, relation, target, provenance."""
+    prov = source or ("infobox:%s" % subject)
+    return [{"subject": subject.lower(), "relation": rel, "target": val,
+             "provenance": prov} for rel, val in fetch_infobox(subject)]

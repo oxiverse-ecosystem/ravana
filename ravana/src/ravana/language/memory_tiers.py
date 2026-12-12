@@ -228,7 +228,13 @@ class TwoTierMemory:
                 conf = conf + (0.15 if fit >= self.fit_hi else 0.0)
                 if (ep.confirmed >= 2
                         or (fit >= self.fit_hi and conf >= 0.6)
-                        or (cls >= 0.5 and conf >= 0.6)):
+                        or (cls >= 0.5 and conf >= 0.6)
+                        or (ep.features.get("structured", 0.0) >= 1.0
+                            and conf >= 0.6)):
+                    # a key/value row from a curated block is not an extraction guess:
+                    # it does not need to recur before it is trusted. Measured (P45):
+                    # without this, 46 gold attributes decayed to nothing because each
+                    # one appears exactly once.
                     self.semantic[key] = Fact(
                         ep.subject, ep.relation, ep.target, min(1.0, conf),
                         dict(ep.features),
