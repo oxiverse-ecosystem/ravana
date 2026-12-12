@@ -8179,7 +8179,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         self._last_strategy = "two_tier_retrieval"
         return got["answer"]
 
-    def _learn_text_two_tier(self, url: str, text: str):
+    def _learn_text_two_tier(self, url: str, text: str, consolidate: bool = True,
+                             assume_subject: Optional[str] = None):
         """Page -> clause propositions -> episodic -> one cycle -> semantic.
 
         Two numbers the reply must not blur: how many propositions were ROUTED (read)
@@ -8192,8 +8193,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             pipe = LearningPipeline()
             self._two_tier = pipe
         before = set(pipe.memory.semantic.keys())
-        r = pipe.ingest_text(text, provenance=url, source_trust=0.85)
-        stats = pipe.consolidate(1)
+        r = pipe.ingest_text(text, provenance=url, source_trust=0.85,
+                             assume_subject=assume_subject)
+        # consolidating after EVERY chunk drained the episodic buffer before anything
+        # could answer from it (measured: episodic=0 at question time on a full article)
+        if consolidate:
+            pipes_stats = pipe.consolidate(1)
         new_facts = [f for k, f in pipe.memory.semantic.items() if k not in before]
         store = getattr(self, "_learned_props", None)
         if store is None:

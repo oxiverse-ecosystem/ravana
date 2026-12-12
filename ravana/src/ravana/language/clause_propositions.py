@@ -174,8 +174,19 @@ def _subject_of(verb, sent):
     return None
 
 
-def propositions(text: str) -> List[Triple]:
-    """One proposition per clause; arguments are maximal NPs of that clause."""
+_ANAPHOR_SINGULAR = {"it", "its", "this", "that", "he", "she", "him", "her"}
+
+
+def propositions(text: str, assume_subject: Optional[str] = None) -> List[Triple]:
+    """One proposition per clause; arguments are maximal NPs of that clause.
+
+    `assume_subject` resolves a PRONOUN subject to the entity the text is about -
+    measured (P43): an article yields 25-124 durable facts but at most two about its own
+    topic, because the topic is the grammatical subject in only a few clauses and the
+    rest are "It is..." / "This makes...". Abstention is deliberate: plural anaphors
+    ("they", "these") are ambiguous about which antecedent set they denote, so they are
+    still refused rather than guessed - the same trade as coreference abstention.
+    """
     nlp = _get_nlp()
     if nlp is None or not text or len(text) > 4000:
         return []
@@ -185,6 +196,16 @@ def propositions(text: str) -> List[Triple]:
         return []
     out: List[Triple] = []
     seen = set()
+
+    def _resolve(tok):
+        """Subject text for a clause, applying the article-subject assumption."""
+        if tok is None:
+            return None
+        if tok.pos_ == "PRON":
+            if assume_subject and tok.text.lower() in _ANAPHOR_SINGULAR:
+                return assume_subject
+            return None
+        return _maximal_np(tok)
 
     def emit(s, r, o, offset=0):
         key = (s, r, o)
@@ -197,7 +218,7 @@ def propositions(text: str) -> List[Triple]:
         verbs = [t for t in sent if t.pos_ in ("VERB", "AUX")]
         for verb in verbs:
             subj_tok = _subject_of(verb, sent)
-            subj = _maximal_np(subj_tok) if subj_tok is not None else None
+            subj = _resolve(subj_tok)
             if not subj:
                 continue
             is_copula = verb.lemma_.lower() == "be"

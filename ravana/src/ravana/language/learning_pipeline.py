@@ -109,9 +109,10 @@ class LearningPipeline:
 
     # ---------- the one entry point ----------
     def ingest_text(self, text: str, provenance: str = "",
-                    source_trust: float = 0.8) -> Dict[str, object]:
+                    source_trust: float = 0.8,
+                    assume_subject: Optional[str] = None) -> Dict[str, object]:
         """Extract and ROUTE propositions. Nothing becomes semantic here."""
-        props = propositions(text)
+        props = propositions(text, assume_subject=assume_subject)
         decisions: Dict[str, int] = {}
         routed = []
         skipped_intransitive = 0

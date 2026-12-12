@@ -14,6 +14,9 @@ Bars declared BEFORE running:
   F2 retrieval fires on >=3 subjects (baseline 0)
   F3 accuracy_B >= accuracy_A with >=1 strict gain and no subject worse (paired, same text)
   F4 text volume per subject is reported, so a failure cannot be blamed on fetching
+
+P44 additions: chunks are ingested with assume_subject=<article subject> (pronoun clauses
+attribute to it, plural anaphors still abstain) and consolidation happens ONCE per page.
 """
 import contextlib
 import io as _io
@@ -117,8 +120,9 @@ def main():
     b_ans, b_strategy, diversity = {}, {}, {}
     for name, text in texts.items():
         for i, ch in enumerate(chunks(text)):
-            b._learn_text_two_tier("full/%s#%d" % (name, i), ch)
-        b._two_tier.consolidate(2)
+            b._learn_text_two_tier("full/%s#%d" % (name, i), ch,
+                                   consolidate=False, assume_subject=name)
+        b._two_tier.consolidate(2)   # once per page, so the buffer survives
         # measure what RETRIEVAL can see (both tiers), not just the semantic table;
         # measuring semantic-only reported 0 diversity while the buffer held the facts
         from ravana.language.semantic_retrieval import facts_for
