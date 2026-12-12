@@ -1,10 +1,15 @@
-"""Multi-source ingest: does corroboration produce durable facts AND better answers?
+"""Multi-source ingest: does class-membership corroboration improve answers?
 
-Bars (fixed before running):
-  S1 >=3 of 6 subjects record a CORROBORATED fact (cross_source fired)
-  S2 retrieval fires on >=2 subjects (i.e. they now have >=2 substantive durable facts)
-  S3 accuracy_B > accuracy_A on at least 1 subject with 0 subjects worse (paired)
-  S4 arm A is never worse than it was with single-source ingest
+Preregistered bars (fixed before running):
+  C1 >=3 of 6 subjects record a corroborated fact; each match must log the
+     equivalence rule and the fact pair that caused it (baseline: 1/6).
+  C2 retrieval fires on >=2 subjects (baseline: 0).
+  C3 on the paired items, B is no worse than A on every subject and has >=1
+     strict gain.
+  C4 aggregate B accuracy is >=5/6, the previously measured B baseline.
+  The old S1-S4 bars are superseded; no threshold or rubric is changed by this
+  slice. Report failures as failures. Keyword scores remain provisional because
+  the volcano rubric can credit terms inside a disagreement clause.
 """
 import contextlib
 import io as _io
@@ -44,6 +49,13 @@ def main():
     from ravana.language.learned_props import LearnedProps
     from ravana.language.multi_source import gather
     from ravana.language.page_ingest import extract_triples
+    from ravana.language.clause_propositions import status
+
+    extraction_status = status()
+    print("clause extractor:", extraction_status)
+    if not extraction_status["available"]:
+        print("measurement blocked: clause extractor unavailable")
+        return
 
     gathered = {name: gather(name) for name, _ in SUBJECTS}
     gathered = {k: v for k, v in gathered.items() if v}
@@ -104,15 +116,17 @@ def main():
     n = len(rows)
     print(json.dumps({
         "subjects": n,
-        "S1_corroborated_subjects": corroborated,
-        "S1_pass": corroborated >= 3,
-        "S2_retrieval_fired": sum(1 for r in rows
+        "C1_corroborated_subjects": corroborated,
+        "C1_pass": corroborated >= 3 and n == 6,
+        "C2_retrieval_fired": sum(1 for r in rows
                                   if r["strategy"] == "two_tier_retrieval"),
-        "S2_pass": sum(1 for r in rows if r["strategy"] == "two_tier_retrieval") >= 2,
+        "C2_pass": sum(1 for r in rows if r["strategy"] == "two_tier_retrieval") >= 2,
         "accuracy_A": "%d/%d" % (a_ok, n), "accuracy_B": "%d/%d" % (b_ok, n),
-        "S3_gained": gained, "S3_lost": lost,
-        "S3_pass": gained >= 1 and lost == 0,
+        "C3_gained": gained, "C3_lost": lost,
+        "C3_pass": n == 6 and gained >= 1 and lost == 0,
+        "C4_pass": n == 6 and b_ok >= 5,
         "durable_total": len(b._two_tier.memory.semantic),
+        "equivalence_matches": b._two_tier.equivalence_log,
     }, indent=1))
     for r in rows:
         print("%-15s A=%-5s B=%-5s strat=%-20s durable=%d"

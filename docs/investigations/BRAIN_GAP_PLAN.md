@@ -2452,3 +2452,57 @@ answer without the clause.
 corroboration needs semantic target comparison (head synonymy / type equivalence), not
 string-head equality. That is the next concrete fix: compare heads by class membership
 (store-mediated), not by surface token.
+
+### P39 — store-mediated class equivalence: matcher conformance passes, answer bars fail
+
+Built `language/class_equivalence.py`: regular plural/lemma collapse, store-derived alias
+edges, bounded symmetric `is_a` paths, shared hypernyms, and shared stored members all
+return an auditable reason. `LearningPipeline.features_for` keeps its exact-head fast path
+and records the matched fact pair, source, tier and rule. For an incoming `is_a` candidate,
+the graph check uses a read-only view containing that pending edge; it does not write the
+candidate early. `memory_tiers.W`, `MIN_CONFIDENCE` and the promotion rule were not changed.
+
+Before the run, `scripts/probe_multi_source.py` preregistered C1–C4: C1 at least 3/6
+corroborated subjects with per-fact rule attribution; C2 retrieval on at least 2 subjects;
+C3 B no worse than A on every paired subject with at least one strict gain; C4 B at least
+5/6. The extractor status was available. Sources were fetched for only 5/6 subjects
+(gold 3, volcano 3, insulin 1, antibiotic 2, democracy 2; photosynthesis 0), so the
+incomplete coverage is retained as a result rather than treated as a clean six-subject run.
+
+| preregistered bar | observed result | verdict |
+|---|---|---|
+| C1 ≥3/6 corroborated subjects | **1/6**, unchanged from the 1/6 baseline; one subject had no source | **FAIL** |
+| C2 retrieval on ≥2 subjects | **0** | **FAIL** |
+| C3 B ≥ A on every pair and ≥1 gain | raw rubric A **5/5**, B **4/5**, gained **0**, lost **1** | **FAIL** |
+| C4 B ≥5/6 | B **4/5** on available subjects; sixth subject unavailable | **FAIL** |
+
+Manual assertion review of the volcano answer confirms the known rubric defect: A's only
+match for the crust/lava/magma group was inside “sources disagree — one says mountain,
+another says vent or fissure in the crust.” That is not an assertion. Human-reviewed A
+and B are therefore both **4/5**, with **0 gained and 0 lost**; C3 still fails because
+there is no strict gain, and only five subjects were scored. No scoring threshold or
+keyword rule was changed after seeing the output.
+
+The audit log did show a real intended `is_a_shared_node:gold` match between “a chemical
+element” and a target ending in “metal”. It also exposed a false positive: “Au and atomic
+number 79” versus “Au” matched through `is_a_shared_node:symbol`, because last-token
+normalization treats `79` as a class head. This is evidence against the current shared-
+member rule being safe for arbitrary extracted targets, not a result to tune away.
+
+The fixed, hand-labelled matcher conformance sample contains **58 pairs** (34 positive,
+24 negative): TP 34, FP 0, FN 0, TN 24. Precision is **34/34 = 1.00**, Wilson 95% CI
+**[0.8985, 1.0000]**; recall is **34/34 = 1.00**, Wilson 95% CI **[0.8985, 1.0000]**.
+This is a fixed conformance sample with constructed in-memory graph contexts, not a
+population-random estimate of deployed precision/recall.
+
+Focused tests: **13 passed** (equivalence and learning-pipeline tests). The requested full
+unit run did not finish within 600 seconds; fail-fast reported **145 passed, 1 failed**,
+and the failing `test_grounding_clause_segregation` also fails in isolation. It exercises
+unmodified query-grounding behavior, not this pipeline slice.
+
+**Conclusion: this slice failed its preregistered product bars.** The next falsifiable
+hypothesis is that using the parser-derived noun head of a complete target NP, rather than
+its final surface token, will reject the `Au`/`79` shared-member false match while
+retaining the gold class match. It must be tested on a preregistered set of naturally
+extracted head pairs and a fresh paired multi-source run; no threshold or confidence
+weight is proposed for adjustment.
