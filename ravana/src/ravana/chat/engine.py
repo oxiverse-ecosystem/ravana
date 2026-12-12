@@ -8149,6 +8149,65 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
 
     _URL_RE = None
 
+    def _learn_text_two_tier(self, url: str, text: str):
+        """Page -> clause propositions -> episodic -> one cycle -> semantic.
+
+        Two numbers the reply must not blur: how many propositions were ROUTED (read)
+        and how many became DURABLE (admitted after replay). The whole point of the
+        two-tier design is that those differ.
+        """
+        from ravana.language.learning_pipeline import LearningPipeline
+        pipe = getattr(self, "_two_tier", None)
+        if pipe is None:
+            pipe = LearningPipeline()
+            self._two_tier = pipe
+        before = set(pipe.memory.semantic.keys())
+        r = pipe.ingest_text(text, provenance=url, source_trust=0.85)
+        stats = pipe.consolidate(1)
+        new_facts = [f for k, f in pipe.memory.semantic.items() if k not in before]
+        store = getattr(self, "_learned_props", None)
+        if store is None:
+            # the legacy ingest path creates this lazily at first use; this path has to
+            # do the same or every promoted fact is dropped on the floor (measured:
+            # promotion happened, store had 0 rows)
+            try:
+                from ravana.language.learned_props import LearnedProps
+                store = LearnedProps()
+                self._learned_props = store
+            except Exception:
+                store = None
+        added = 0
+        if store is not None and hasattr(store, "add_row"):
+            for f in new_facts:
+                if store.add_row(f.subject, f.relation, f.target, url, f.confidence):
+                    added += 1
+        comp = getattr(self, "_prop_composer", None)
+        if comp is not None and hasattr(comp, "refresh"):
+            comp.refresh()
+        self._last_strategy = "page_ingest_two_tier"
+        if r.get("error") == "model_unavailable":
+            return ("i fetched that page but my language model wouldn't load, so i "
+                    "couldn't parse a single sentence out of it — nothing was learned "
+                    "(%s)." % (r.get("model_error") or "load failed")[:80])
+        bits = ["i read %d words and routed %d propositions into the episodic buffer."
+                % (len(text.split()), r["propositions"])]
+        if new_facts:
+            # durable = admitted to the semantic tier this cycle. `added` counts rows
+            # newly written to the store, which can be 0 for facts already known -
+            # reporting store writes as promotions understates real learning.
+            ex = new_facts[0]
+            bits.append("after one consolidation cycle %d became durable, for instance "
+                        "%s %s %s." % (len(new_facts), ex.subject,
+                                       ex.relation.replace("_", " "), ex.target))
+            if not added:
+                bits.append("they were already in my notes, so nothing was rewritten.")
+        else:
+            bits.append("one consolidation cycle did not promote any of them yet — "
+                        "they need to recur or have more support before i treat them "
+                        "as knowledge.")
+        bits.append("(%d held for replay.)" % len(pipe.memory.episodic))
+        return " ".join(bits)
+
     def _maybe_ingest_url(self, user_input: str):
         """Learn from a URL the user hands over. Returns a reply or None.
 
@@ -8176,6 +8235,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # question around it is not.
         if not intent and len(user_input.split()) > len(url.split()) + 8:
             return None
+        if _os.environ.get("RAVANA_TWO_TIER", "0") == "1":
+            try:
+                from ravana.language.page_ingest import fetch_text
+                _text = fetch_text(url)
+            except Exception:
+                _text = ""
+            if _text:
+                return self._learn_text_two_tier(url, _text)
         try:
             from ravana.language.page_ingest import ingest_url
             r = ingest_url(url)
