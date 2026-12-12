@@ -33,7 +33,13 @@ OUT = os.path.join(PROJ, "data", "props_dep.jsonl")
 
 
 def relations_for(subject: str, definition: str) -> list:
-    """(relation, target) pairs for one definition, subject forced to the key."""
+    """(relation, target, pattern) triples for one definition, subject forced to the key.
+
+    The PATTERN is the syntactic configuration that produced the pair (subject dep,
+    object dep, object POS, preposition). It was previously discarded, which made
+    per-pattern precision - Snowball's pos/(pos+neg) threshold, the one classical
+    technique not yet applied here - unmeasurable without new labels.
+    """
     nlp = _nlp()
     if nlp is None or not definition:
         return []
@@ -58,27 +64,29 @@ def relations_for(subject: str, definition: str) -> list:
                         if c.dep_ in ("dobj", "obj", "attr", "dative"):
                             obj = _np_text(c)
                             if _usable(subject, obj, c.pos_):
-                                out.append((verb, obj))
+                                out.append((verb, obj,
+                                            "%s|%s|%s" % (tok.dep_, c.dep_, c.pos_)))
                         elif c.dep_ == "prep":
                             for pc in c.children:
                                 if pc.dep_ == "pobj":
                                     obj = _np_text(pc)
                                     if _usable(subject, obj, pc.pos_):
-                                        out.append(("%s_%s" % (verb, c.text.lower()), obj))
+                                        out.append(("%s_%s" % (verb, c.text.lower()), obj,
+                                            "%s|prep_%s|%s" % (tok.dep_, c.text.lower(), pc.pos_)))
                 elif verb == "be":
                     for c in head.children:
                         if c.dep_ == "acomp" and c.pos_ in ("ADJ", "NOUN"):
                             if _usable(subject, c.text, c.pos_):
-                                out.append(("has_property", c.text))
+                                out.append(("has_property", c.text, "%s|acomp|%s" % (tok.dep_, c.pos_)))
             # adjective complement of a copula, any subject position
             if tok.dep_ == "acomp" and tok.pos_ == "ADJ" and tok.head.lemma_.lower() == "be":
                 if _usable(subject, tok.text, "ADJ"):
-                    out.append(("has_property", tok.text))
+                    out.append(("has_property", tok.text, "%s|acomp|%s" % (tok.dep_, tok.pos_)))
             # apposition
             if tok.dep_ == "appos":
                 tgt = _np_text(tok)
                 if _usable(subject, tgt, tok.pos_):
-                    out.append(("is_a", tgt))
+                    out.append(("is_a", tgt, "%s|appos|%s" % (tok.dep_, tok.pos_)))
     # ---- gates, each earned by a randomly sampled failure ----
     #   "many --fall--> how many miles"          : question-phrase target
     #   "children --refer_in--> case"            : metalinguistic definition filler
@@ -89,7 +97,7 @@ def relations_for(subject: str, definition: str) -> list:
     TAIL_STOP = {"and", "or", "of", "to", "with", "their", "its", "other",
                  "including", "between", "such", "than", "as", "in", "on", "for"}
     clean = []
-    for rel, tgt in out:
+    for rel, tgt, pat in out:
         low_t = (tgt or "").lower()
         # clipped span: "use of models false perspective other" ends on a
         # conjunction and is not a fact, it is a fragment
@@ -101,17 +109,17 @@ def relations_for(subject: str, definition: str) -> list:
             continue
         if subject in QUANT_SUBJECTS:
             continue
-        clean.append((rel, tgt))
+        clean.append((rel, tgt, pat))
     out = clean
 
     # dedupe inside one definition
     seen, uniq = set(), []
-    for rel, tgt in out:
+    for rel, tgt, pat in out:
         k = (rel, tgt.lower())
         if k in seen:
             continue
         seen.add(k)
-        uniq.append((rel, tgt))
+        uniq.append((rel, tgt, pat))
     return uniq
 
 
@@ -154,14 +162,32 @@ def main():
             if not subj or not defn:
                 continue
             n_defs += 1
-            for rel, tgt in relations_for(subj, defn):
+            for rel, tgt, pattern in relations_for(subj, defn):
                 key = (subj, rel, tgt.lower())
                 if key in seen_global:
                     continue
                 seen_global.add(key)
                 rows.append({"subject": subj, "relation": rel, "target": tgt,
-                             "evidence": _evidence_for(defn, tgt), "source": "dep"})
+                             "evidence": _evidence_for(defn, tgt), "pattern": pattern,
+                             "source": "dep"})
                 known[subj].append((rel, tgt.lower()))
+
+    # Pattern gate (P61): opt-in, default OFF.
+    # Measured on 408 hand labels with a dev/test split: held-out precision 0.857 with
+    # recall 0.336 -- both declared bars met. But only 6 of 27 patterns survive tau=0.8 and
+    # the largest (nsubj|dobj|NOUN, 172 labels, precision 0.692) is dropped, cutting the
+    # corpus by roughly 60%. That trade is a product decision, not a measurement, so the
+    # mechanism ships behind a flag rather than silently removing most of the store.
+    if os.environ.get("RAVANA_PATTERN_GATE", "0") == "1":
+        try:
+            from ravana.language.pattern_gate import load_table, keep as _keep
+            _tbl = load_table(os.path.join(PROJ, "data", "pattern_precision.json"))
+        except Exception:
+            _tbl = None
+        if _tbl:
+            before = len(rows)
+            rows = [r for r in rows if _keep(r.get("pattern", ""), _tbl)[0]]
+            print("pattern gate: %d -> %d rows" % (before, len(rows)))
 
     with open(OUT, "w", encoding="utf-8") as fh:
         for r in rows:

@@ -3238,3 +3238,42 @@ itself information: the hypothesis was never well-formed enough to test.
 pos/(pos+neg) threshold moving 52% to 93% at tau=0.8 — is a *pattern* result, and what has
 been tried here is per-relation. The extraction keeps the producing verb, so pattern-level
 precision is measurable on the existing data without new labels.
+
+### P61 — per-PATTERN precision: the first mechanism that meets the bar (0.857 held-out)
+
+Three mechanisms had failed on the gates bar (feature families, type constraints, clause
+attribution). All three shared a wrong unit: **per-relation**. `is_a` itself spans 0.33 to
+0.83 depending on how it was extracted.
+
+So the extraction now records the syntactic configuration that produced each triple
+(subject dep | object dep | object POS | preposition). That took one change: `relations_for`
+had the pattern in hand and threw it away, and `extract_props_dep` stored only
+subject/relation/target/evidence.
+
+| bar (declared first) | result |
+|---|---|
+| B1 ≥90% of labelled rows join to a row carrying a pattern | **100%** |
+| B2 ≥3× spread between best and worst pattern (n≥5) | **4.78×** |
+| B3 τ=0.8 fitted on DEV, tested on held-out: precision ≥0.80, recall ≥0.30 | **0.857 / 0.336 — pass** |
+| B4 existing gate thresholds untouched | pass |
+
+The spread is the finding:
+
+    nsubj|acomp|ADJ        n=22  precision 0.227    <- adjective stored as a property
+    appos|appos|NOUN       n=14  precision 0.286
+    nsubjpass|prep_in|NOUN n=19  precision 0.474
+    nsubj|dobj|NOUN        n=172 precision 0.692
+    nsubj|dobj|PROPN       n=25  precision 0.920
+    nsubj|prep_to|NOUN     n=23  precision 0.957
+
+**The trade is real and I am not hiding it.** τ=0.8 keeps only **6 of 27** patterns and drops
+the largest one (`nsubj|dobj|NOUN`, 172 labels, 0.692), which cuts the corpus by roughly
+60%. Precision rises 0.715 -> 0.857 at recall 0.336 — the bars are met, but losing most of
+the store is a product decision, not a measurement.
+
+So the mechanism ships **behind `RAVANA_PATTERN_GATE`, default OFF**, with the table fitted
+and saved (`data/pattern_precision.json`), and this record stating both numbers. Deploying
+it is one environment variable, not a code change.
+
+Reproduce: `scripts/fit_pattern_table.py` (fits), `scripts/probe_gates_paired.py`
+(held-out estimate), `scripts/probe_pattern_precision.py` (the spread).

@@ -1,0 +1,168 @@
+{
+ "min_support": 3,
+ "patterns": {
+  "acomp|acomp|ADJ": {
+   "keep": false,
+   "n": 2,
+   "pos": 0,
+   "precision": 0.0
+  },
+  "appos|appos|NOUN": {
+   "keep": false,
+   "n": 14,
+   "pos": 4,
+   "precision": 0.2857
+  },
+  "appos|appos|PROPN": {
+   "keep": false,
+   "n": 10,
+   "pos": 5,
+   "precision": 0.5
+  },
+  "nsubjpass|dobj|NOUN": {
+   "keep": false,
+   "n": 1,
+   "pos": 0,
+   "precision": 0.0
+  },
+  "nsubjpass|prep_as|NOUN": {
+   "keep": true,
+   "n": 30,
+   "pos": 26,
+   "precision": 0.8667
+  },
+  "nsubjpass|prep_as|PROPN": {
+   "keep": false,
+   "n": 1,
+   "pos": 0,
+   "precision": 0.0
+  },
+  "nsubjpass|prep_for|NOUN": {
+   "keep": false,
+   "n": 9,
+   "pos": 5,
+   "precision": 0.5556
+  },
+  "nsubjpass|prep_from|NOUN": {
+   "keep": false,
+   "n": 5,
+   "pos": 3,
+   "precision": 0.6
+  },
+  "nsubjpass|prep_from|PROPN": {
+   "keep": false,
+   "n": 1,
+   "pos": 1,
+   "precision": 1.0
+  },
+  "nsubjpass|prep_into|NOUN": {
+   "keep": true,
+   "n": 9,
+   "pos": 8,
+   "precision": 0.8889
+  },
+  "nsubjpass|prep_in|NOUN": {
+   "keep": false,
+   "n": 19,
+   "pos": 9,
+   "precision": 0.4737
+  },
+  "nsubjpass|prep_in|PROPN": {
+   "keep": false,
+   "n": 1,
+   "pos": 0,
+   "precision": 0.0
+  },
+  "nsubjpass|prep_to|NOUN": {
+   "keep": false,
+   "n": 20,
+   "pos": 15,
+   "precision": 0.75
+  },
+  "nsubjpass|prep_to|PROPN": {
+   "keep": false,
+   "n": 1,
+   "pos": 1,
+   "precision": 1.0
+  },
+  "nsubj|acomp|ADJ": {
+   "keep": false,
+   "n": 22,
+   "pos": 5,
+   "precision": 0.2273
+  },
+  "nsubj|dative|NOUN": {
+   "keep": false,
+   "n": 5,
+   "pos": 1,
+   "precision": 0.2
+  },
+  "nsubj|dobj|NOUN": {
+   "keep": false,
+   "n": 172,
+   "pos": 119,
+   "precision": 0.6919
+  },
+  "nsubj|dobj|NUM": {
+   "keep": false,
+   "n": 1,
+   "pos": 0,
+   "precision": 0.0
+  },
+  "nsubj|dobj|PROPN": {
+   "keep": true,
+   "n": 25,
+   "pos": 23,
+   "precision": 0.92
+  },
+  "nsubj|prep_as|NOUN": {
+   "keep": false,
+   "n": 3,
+   "pos": 0,
+   "precision": 0.0
+  },
+  "nsubj|prep_for|NOUN": {
+   "keep": false,
+   "n": 1,
+   "pos": 1,
+   "precision": 1.0
+  },
+  "nsubj|prep_from|ADJ": {
+   "keep": false,
+   "n": 1,
+   "pos": 1,
+   "precision": 1.0
+  },
+  "nsubj|prep_from|NOUN": {
+   "keep": true,
+   "n": 3,
+   "pos": 3,
+   "precision": 1.0
+  },
+  "nsubj|prep_into|NOUN": {
+   "keep": false,
+   "n": 1,
+   "pos": 1,
+   "precision": 1.0
+  },
+  "nsubj|prep_in|NOUN": {
+   "keep": false,
+   "n": 4,
+   "pos": 1,
+   "precision": 0.25
+  },
+  "nsubj|prep_of|NOUN": {
+   "keep": true,
+   "n": 24,
+   "pos": 21,
+   "precision": 0.875
+  },
+  "nsubj|prep_to|NOUN": {
+   "keep": true,
+   "n": 23,
+   "pos": 22,
+   "precision": 0.9565
+  }
+ },
+ "tau": 0.8
+}
