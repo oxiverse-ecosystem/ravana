@@ -2592,3 +2592,51 @@ episodic). That preserves the invariant that nothing is durable before a consoli
 cycle, while letting a relation type bootstrap from the buffer. Bars to declare first:
 ≥4/6 subjects with 2+ distinct substantive relations, retrieval ≥3, accuracy ≥ parity with
 ≥1 gain, and no loss of promoted-fact precision (re-check 10 sampled facts).
+
+### P43 — the promotion deadlock is FIXED; the bottleneck is now subject centrality
+
+Two changes, both measured on the full-article instrument:
+
+1. **Provisional schema fit** — consolidation now computes `fit` over semantic + episodic,
+   so a relation type can bootstrap instead of deadlocking at `fit = 0`.
+   **Durable facts: 30 → 124 (4x).**
+2. **Retrieval reads both tiers** — episodic facts are answerable and marked
+   `tier: "episodic"`. Durability protects permanence; answering does not need permanence.
+
+| bar | result |
+|---|---|
+| F1 ≥4 subjects with ≥2 distinct substantive relations | **0/6 — still fail** |
+| F2 retrieval fires ≥3 | **0 — still fail** |
+| F3 accuracy ≥ parity with ≥1 gain | 5/6 vs 5/6 — fail |
+| durable facts | **124** |
+
+**Why diversity is still zero — measured per subject:**
+
+| subject | retrieval-visible facts for THAT subject | relations | stored (semantic) |
+|---|---|---|---|
+| gold | 2 | `['is_a']` | 25 |
+| volcano | 0 | — | 47 |
+| insulin | 2 | `['is_a']` | 66 |
+| antibiotic | 0 | — | 76 |
+| democracy | 1 | `['is_a']` | 98 |
+| photosynthesis | 1 | `['is_a']` | 124 |
+
+Twenty-five to a hundred and twenty-four durable facts per article, and **at most two of
+them are about the subject being asked about**. The article's facts are about *other*
+entities — "beta cells", "pancreatic islets", "the metal", "alloys" — because the title
+subject appears as the grammatical subject in only a few clauses.
+
+Also measured: `episodic = 0` at question time. `_learn_text_two_tier` consolidates after
+every chunk, so the buffer is emptied before anything can answer from it.
+
+**Two defects in my own instrumentation, again:** the probe measured diversity from
+`memory.semantic` after the design changed to read both tiers, and an earlier version
+counted facts by subject prefix (`gold`) rather than by retrieval's own selector.
+
+**Next falsifiable step (two parts, both cheap):**
+  (a) attribute facts to the article's main subject via coreference/subject inheritance
+      WITH abstention (the existing `_resolve_pronoun` already abstains when ambiguous);
+  (b) consolidate ONCE per page instead of once per chunk, so the buffer survives to
+      answer time.
+Bars to declare first: ≥4/6 subjects with ≥2 retrieval-visible substantive relations,
+retrieval ≥3, accuracy ≥ parity with ≥1 gain, and precision ≥0.80 on 10 sampled answers.
