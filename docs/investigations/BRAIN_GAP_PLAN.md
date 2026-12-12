@@ -2269,3 +2269,29 @@ right relation phrase, wrong argument span).
 **Decision:** gates stay a library plus instrument, not wired live. 10 tests. The next
 structural fix is clause-level candidate generation (ClausIE) plus the two-tier
 episodic/semantic store from CLS theory, not another threshold.
+
+### P33 — clause-level candidates: the garbage class is gone structurally
+
+`language/clause_propositions.py` (ClausIE-style, Del Corro & Gemulla 2013): one
+proposition per clause, and every argument must be a **maximal complete NP of that
+clause**. A bare measure, a corporate suffix or a span cut mid-phrase is not a maximal
+NP, so the proposition is never built — no threshold, no classifier.
+
+| bar | result |
+|---|---|
+| A1 the three measured bad pairs never emitted | **pass** (0 emitted) |
+| A2 yield ≥1 proposition per definition | **1.1** — pass |
+| A3 precision on sampled propositions | **10/11 = 0.91** — pass |
+| tests | **8 passed** |
+
+Four defects found and fixed while measuring, all mine:
+- `disable=["lemmatizer"]` made **every lemma empty**, so relations came out as `''`
+  and `'__'`. The extractor still "worked" — it produced triples with no relation.
+- measurement NPs passed the POS test because `mi` IS a noun ("652,000 sq mi").
+- the verb phrase already carried the preposition, and the pobj branch appended it
+  again (`find_in_in`), so relation names were polluted.
+- NPs swallowed relative clauses ("a soft tissue found in most animals"), fixed by
+  cutting the span at the first verb.
+
+The old extractor at 0.67 precision emitted `sq mi`, `Inc.`, `from its own food`. This
+one cannot, because they fail maximality before any scoring happens.
