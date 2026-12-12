@@ -116,7 +116,7 @@ class TwoTierMemory:
     # ---------- the one entry point ----------
     def observe(self, subject: str, relation: str, target: str,
                 features: Optional[Dict[str, float]] = None,
-                provenance: str = "") -> str:
+                provenance: str = "", support: float = 1.0) -> str:
         """Route one extracted proposition. Returns the decision, for the audit log."""
         features = dict(features or {})
         key = (subject.lower(), relation.lower(), target.lower())
@@ -139,10 +139,15 @@ class TwoTierMemory:
         ep = self.episodic.get(key)
         if ep is None:
             self.episodic[key] = Episode(subject, relation, target, features,
-                                         provenance, cycle_added=self.cycle)
+                                         provenance, cycle_added=self.cycle,
+                                         confirmed=support)
         else:
-            ep.strength += 1.0
-            ep.confirmed += 1
+            # `support` carries CORROBORATION from another source. Without it, a fact
+            # stated twice in different words ("a chemical element" / "a metal") never
+            # counted as agreement, because the exact keys differ - measured: 0 of 6
+            # subjects ever corroborated.
+            ep.strength += support
+            ep.confirmed += support
             if provenance and provenance not in (ep.provenance or ""):
                 ep.provenance = (ep.provenance + "|" + provenance)[:200]
         self.log[decision] = self.log.get(decision, 0) + 1
