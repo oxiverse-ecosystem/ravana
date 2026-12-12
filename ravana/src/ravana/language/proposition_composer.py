@@ -55,6 +55,62 @@ _GENERIC = {
     # alias is a NAME relation: the generic verb fallback rendered it as "aliass"
     "alias": ("is also known as", "are also known as"),
 }
+_VERB_IRREGULAR = {"be": "is", "have": "has", "do": "does", "go": "goes",
+                   "fly": "flies", "say": "says", "rely": "relies"}
+
+
+def _inflect(lemma: str, plural: bool = False) -> str:
+    """Third-person form of an extracted verb lemma.
+
+    Measured (P67): the generic fallback rendered "It studys forces" - the store keeps
+    lemmas, so the renderer has to inflect. Plural subjects take the bare lemma ("They
+    study forces").
+    """
+    w = (lemma or "").lower()
+    if not w:
+        return w
+    if plural:
+        return w
+    if w in _VERB_IRREGULAR:
+        return _VERB_IRREGULAR[w]
+    if w.endswith("y") and len(w) > 2 and w[-2] not in "aeiou":
+        return w[:-1] + "ies"
+    if w.endswith(("s", "x", "z", "ch", "sh", "o")):
+        return w + "es"
+    return w + "s"
+
+
+_TRAIL = {"as", "of", "to", "in", "on", "for", "with", "and", "or", "the", "a", "an",
+          "its", "their", "other", "such", "than", "from", "by", "at"}
+
+
+def _trim_span(target: str, max_tokens: int = 6) -> str:
+    """Trim a parsed span to something renderable.
+
+    Failures the fallback produced: "artifacts objects as buildings machines objects",
+    "numbers quantifiable phenomena as mass time" - dependency spans that bundled several
+    noun phrases.
+
+    Token-level, deliberately: an earlier version split with a regex containing , which
+    arrived in the file as literal backspace characters (0x08) and silently never matched -
+    the same defect that broke a retrieval regex in this project before.
+    """
+    BOUNDARY = {"as", "that", "which", "where", "when", "like", "such"}
+    toks = (target or "").split()
+    out = []
+    for t in toks:
+        if t.lower() in BOUNDARY:
+            break
+        out.append(t)
+    while out and out[-1].lower() in _TRAIL:
+        out.pop()
+    if len(out) > max_tokens:
+        out = out[:max_tokens]
+        while out and out[-1].lower() in _TRAIL:
+            out.pop()
+    return " ".join(out)
+
+
 _SINGULAR_PROPER = {"mars", "venus", "athens", "paris", "brussels", "naples", "dallas",
                     "kansas", "texas", "arkansas", "illinois", "massachusetts", "louis"}
 
@@ -337,17 +393,21 @@ class PropositionComposer:
                                             "have" if plural else "has", t))
             elif rel in _GENERIC:
                 verb = _GENERIC[rel][1 if plural else 0]
-                sents.append("%s %s %s." % (subj_part, verb, t))
+                trimmed = _trim_span(t)
+                if trimmed:
+                    sents.append("%s %s %s." % (subj_part, verb, trimmed))
             elif re.match(r"^[a-z][a-z_]*$", rel) and self._rel_support(rel) >= 5:
                 # FALLBACK for the open relation vocabulary the fetched summaries produce
                 # (rise_on, create_at, run...). Measured (P67): 70 of 113 new subjects
                 # declined composition purely because their relations had no template.
                 # The relation string is the extracted verb, so inflect its first word.
                 parts = rel.split("_")
-                verb = parts[0] + ("" if plural else "s")
+                verb = _inflect(parts[0], plural)
                 if len(parts) > 1:
                     verb += " " + " ".join(parts[1:])
-                sents.append("%s %s %s." % (subj_part, verb, t))
+                trimmed = _trim_span(t)
+                if trimmed:
+                    sents.append("%s %s %s." % (subj_part, verb, trimmed))
             else:
                 continue
             emitted.add(rel)

@@ -3528,3 +3528,37 @@ but does not fix inflection.
 Residual for the next step: lemmatised relations need inflection (`study` → `studies`), and
 multi-word spans from parsed summaries need trimming. Both are renderer work, measurable
 with the same hand-judged sample.
+
+### P68 — inflection and span trimming: grammatical, but the 60% quality bar still fails
+
+Two renderer defects recorded in P67, both fixed:
+
+| defect | fix | before/after |
+|---|---|---|
+| `It studys forces` | third-person inflection of the extracted lemma, with irregulars | `It studies forces.` |
+| `includes artifacts objects as buildings machines objects` | cut a span at a comparison boundary and cap length | `It includes artifacts objects.` |
+
+**A repeat of an earlier bug cost a cycle:** `_trim_span` was first written with a regex
+containing `\b`, which arrived in the file as literal **backspace (0x08)** characters — the
+same defect that broke the two-tier retrieval regex in this project. It matched nothing and
+looked like the trim simply "not applying". Rewritten token-level, with the reason in the
+docstring.
+
+| measurement | value |
+|---|---|
+| composed, 60 heaviest | 59/60 (unchanged) |
+| composed, new subjects | 77/113 (68%, unchanged) |
+| **hand-judged acceptability (12 sampled)** | **~50%, bar 60% — NOT met** |
+
+The residue is not the renderer any more:
+
+    Centuries are ongoing.              <- extraction: a clause, not a class
+    It understands as force.            <- extraction: wrong verb argument
+    Structure is a neighbors in space.  <- extraction: plural agreement inside the target
+    Motion is an object motion.         <- circular target
+
+These are produced upstream by parsing 3–5 sentence Wikipedia summaries, where spans bundle
+several noun phrases and the copula takes whatever follows it. Improvising more renderer
+heuristics here would be the vocabulary-inflation pattern this arc keeps. The honest next
+step is a **target-quality gate on fetched data**, measured with the same hand-judged
+sample — i.e. the P58-style error analysis, but pointed at the new source.
