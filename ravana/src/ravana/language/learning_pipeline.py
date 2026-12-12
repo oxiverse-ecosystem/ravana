@@ -14,9 +14,11 @@ Order of operations, and why:
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 from typing import Dict, List, Optional, Set
 
 from ravana.language.clause_propositions import propositions, status
+from ravana.language.class_equivalence import heads_equivalent
 from ravana.language.memory_tiers import TwoTierMemory
 
 
@@ -33,10 +35,12 @@ class LearningPipeline:
         self.memory = TwoTierMemory(fit_hi=fit_hi, novelty_hi=novelty_hi)
         self.known_classes: Set[str] = set(known_classes or ())
         self.stats: Dict[str, int] = {}
+        self.equivalence_log: List[Dict[str, str]] = []
 
     # ---------- feature construction ----------
     def features_for(self, subject: str, relation: str, target: str,
-                     source_trust: float = 0.8) -> Dict[str, float]:
+                     source_trust: float = 0.8,
+                     provenance: str = "") -> Dict[str, float]:
         toks = (target or "").lower().split()
         head = toks[-1] if toks and toks != ["-"] else ""
         grounded = bool(head) and (head in self.known_classes or len(head) > 2)
@@ -44,22 +48,57 @@ class LearningPipeline:
         # (subject, relation). This is the corroboration signal every classical system
         # used - and it was hardcoded to 0.0 here, so agreement could never register.
         head_now = _head(target)
+        comparison_memory = self.memory
+        if relation.lower() == "is_a" and target and target != "-":
+            # Include the pending class-membership edge in a read-only graph view.
+            # This lets two observed targets of the same subject meet at that subject
+            # without writing the candidate to memory before routing it.
+            episodes = dict(self.memory.episodic)
+            episodes[object()] = SimpleNamespace(subject=subject, relation=relation,
+                                                 target=target)
+            comparison_memory = SimpleNamespace(semantic=self.memory.semantic,
+                                                episodic=episodes)
         competes = 0.0
         cross = 0.0
         for f in self.memory.semantic.values():
             if f.subject.lower() != subject.lower() or f.relation.lower() != relation.lower():
                 continue
-            if _head(f.target) == head_now:
+            old_head = _head(f.target)
+            if old_head == head_now:
+                equivalent, reason = True, "exact_head"
+            else:
+                equivalent, reason = heads_equivalent(old_head, head_now,
+                                                       comparison_memory)
+            if equivalent:
                 cross = 1.0
+                self.equivalence_log.append({
+                    "subject": subject, "relation": relation,
+                    "existing_target": f.target, "current_target": target,
+                    "existing_head": old_head, "current_head": head_now,
+                    "existing_tier": "semantic", "existing_source": ";".join(f.provenance),
+                    "current_source": provenance, "rule": reason,
+                })
             elif f.target.lower() != (target or "").lower():
                 competes = 1.0
         if not cross:
             for key, ep in self.memory.episodic.items():
-                if (ep.subject.lower() == subject.lower()
-                        and ep.relation.lower() == relation.lower()
-                        and _head(ep.target) == head_now):
+                if ep.subject.lower() != subject.lower() or ep.relation.lower() != relation.lower():
+                    continue
+                old_head = _head(ep.target)
+                if old_head == head_now:
+                    equivalent, reason = True, "exact_head"
+                else:
+                    equivalent, reason = heads_equivalent(old_head, head_now,
+                                                           comparison_memory)
+                if equivalent:
                     cross = 1.0
-                    break
+                    self.equivalence_log.append({
+                        "subject": subject, "relation": relation,
+                        "existing_target": ep.target, "current_target": target,
+                        "existing_head": old_head, "current_head": head_now,
+                        "existing_tier": "episodic", "existing_source": ep.provenance,
+                        "current_source": provenance, "rule": reason,
+                    })
         return {
             "parse_complete": 1.0 if target else 0.0,
             "grounded": 1.0 if grounded else 0.0,
@@ -85,7 +124,7 @@ class LearningPipeline:
                 skipped_intransitive += 1
                 continue
             self.known_classes.add(s.lower())
-            feats = self.features_for(s, r, o, source_trust)
+            feats = self.features_for(s, r, o, source_trust, provenance)
             # a corroborated proposition arrives already worth two observations
             _support = 2.0 if feats.get("cross_source", 0.0) > 0 else 1.0
             d = self.memory.observe(s, r, o, feats, provenance, support=_support)
