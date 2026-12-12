@@ -58,20 +58,61 @@ def analyse(src: str) -> Optional[Dict[str, str]]:
     step = "unknown"
     pred = "none"
 
-    assigns = [n for n in ast.walk(loop) if isinstance(n, (ast.Assign, ast.AugAssign))]
+    # A loop that assigns nothing is a SEARCH or SIDE-EFFECT loop, not a fold. Calling it
+    # "unknown" conflated "no idiom here" with "could not read the idiom", and the 108
+    # functions first counted as an analyser blind spot were mostly this: `for pat in
+    # forbidden: if re.search(pat, low): raise`.
+    # `out.append(x)` is an EXPRESSION, not an assignment: looking only for Assign /
+    # AugAssign classified every append-only loop as a side effect, which is how the
+    # "step: side_effect" bucket got 66 members that were really list folds.
+    def _is_mutating_call(n) -> bool:
+        return (isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
+                and isinstance(n.value.func, ast.Attribute)
+                and n.value.func.attr in ("append", "add", "update", "extend"))
+
+    loop_assigns = [n for n in ast.walk(loop)
+                    if isinstance(n, (ast.Assign, ast.AugAssign))
+                    or _is_mutating_call(n)]
+    if not loop_assigns:
+        return {"init": "none", "step": "side_effect", "pred": "none", "agg": "none"}
+
+    assigns = loop_assigns
     for a in assigns:
         if isinstance(a, ast.AugAssign):
             if isinstance(a.op, ast.Add):
                 step = "add"
         elif isinstance(a, ast.Assign) and isinstance(a.value, ast.BinOp):
             if isinstance(a.value.op, ast.Add):
-                step = "add"
+                rhs = a.value.right
+                step = "append" if isinstance(rhs, ast.List) else "add"
             elif isinstance(a.value.op, ast.Mult):
                 step = "mul"
+        elif _is_mutating_call(a):
+            step = "append"
         elif isinstance(a, ast.Assign) and isinstance(a.value, ast.Call):
             fname = getattr(a.value.func, "attr", "") or getattr(a.value.func, "id", "")
             if fname == "append":
                 step = "append"
+            elif fname in ("add", "update", "extend"):
+                step = "append"
+            else:
+                # `s = sent.strip()` - an assignment whose value is a call. It is a
+                # candidate accumulation until the transient check proves otherwise;
+                # leaving step unset here is what kept 42 functions in "unknown".
+                step = "assign"
+        elif isinstance(a, ast.Assign) and isinstance(a.value, ast.List):
+            step = "append"
+        elif isinstance(a, ast.Assign) and isinstance(a.value, ast.Attribute):
+            step = "assign"
+        elif isinstance(a, ast.Assign) and a.targets and isinstance(a.targets[0], ast.Subscript):
+            step = "append"   # dict/set accumulation: d[k] = v
+        elif isinstance(a, ast.Assign):
+            # any remaining plain assignment: a candidate accumulation until the
+            # transient check below decides whether the value ever escapes the loop.
+            # Without this default, `s = sent.strip()` set NO step and stayed "unknown".
+            step = "assign"
+        elif isinstance(a, ast.AugAssign) and isinstance(a.op, ast.Mult):
+            step = "mul"
         elif isinstance(a, ast.Assign):
             step = "assign"
 
@@ -82,6 +123,18 @@ def analyse(src: str) -> Optional[Dict[str, str]]:
                 pred = p
                 if step == "assign":
                     step = "max" if _is_max_pattern(n) else "assign"
+
+    # A plain assignment inside a loop that never escapes the loop is a per-iteration
+    # REBINDING ("s = sent.strip()"), not an accumulation into a result. Folding it into
+    # the vocabulary would invent programs the code does not contain.
+    if step == "assign":
+        ret_names = set()
+        for n in ast.walk(fn.body[-1]) if fn.body else []:
+            ret_names |= {x.id for x in ast.walk(n) if isinstance(x, ast.Name)}
+        plain_targets = [a.targets[0].id for a in assigns
+                         if isinstance(a, ast.Assign) and isinstance(a.targets[0], ast.Name)]
+        if plain_targets and not (set(plain_targets) & ret_names):
+            step = "transient"
 
     ret = fn.body[-1] if fn.body else None
     agg = "list"
