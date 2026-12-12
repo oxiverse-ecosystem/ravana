@@ -20,6 +20,13 @@ from ravana.language.clause_propositions import propositions, status
 from ravana.language.memory_tiers import TwoTierMemory
 
 
+def _head(target: str) -> str:
+    toks = [t for t in (target or "").lower().split()
+            if t not in {"the", "a", "an", "of", "and", "or", "to", "in", "with",
+                         "its", "their"}]
+    return toks[-1] if toks else ""
+
+
 class LearningPipeline:
     def __init__(self, known_classes: Optional[Set[str]] = None,
                  fit_hi: float = 0.5, novelty_hi: float = 0.5) -> None:
@@ -33,16 +40,31 @@ class LearningPipeline:
         toks = (target or "").lower().split()
         head = toks[-1] if toks and toks != ["-"] else ""
         grounded = bool(head) and (head in self.known_classes or len(head) > 2)
+        # cross_source: another source named the same target head for this
+        # (subject, relation). This is the corroboration signal every classical system
+        # used - and it was hardcoded to 0.0 here, so agreement could never register.
+        head_now = _head(target)
         competes = 0.0
+        cross = 0.0
         for f in self.memory.semantic.values():
-            if f.subject == subject.lower() and f.relation == relation.lower():
+            if f.subject.lower() != subject.lower() or f.relation.lower() != relation.lower():
+                continue
+            if _head(f.target) == head_now:
+                cross = 1.0
+            elif f.target.lower() != (target or "").lower():
                 competes = 1.0
-                break
+        if not cross:
+            for key, ep in self.memory.episodic.items():
+                if (ep.subject.lower() == subject.lower()
+                        and ep.relation.lower() == relation.lower()
+                        and _head(ep.target) == head_now):
+                    cross = 1.0
+                    break
         return {
             "parse_complete": 1.0 if target else 0.0,
             "grounded": 1.0 if grounded else 0.0,
             "source_trust": source_trust,
-            "cross_source": 0.0,
+            "cross_source": cross,
             "competes": competes,
         }
 
@@ -64,7 +86,9 @@ class LearningPipeline:
                 continue
             self.known_classes.add(s.lower())
             feats = self.features_for(s, r, o, source_trust)
-            d = self.memory.observe(s, r, o, feats, provenance)
+            # a corroborated proposition arrives already worth two observations
+            _support = 2.0 if feats.get("cross_source", 0.0) > 0 else 1.0
+            d = self.memory.observe(s, r, o, feats, provenance, support=_support)
             decisions[d] = decisions.get(d, 0) + 1
             if not d.startswith("dropped"):
                 routed.append((s, r, o))

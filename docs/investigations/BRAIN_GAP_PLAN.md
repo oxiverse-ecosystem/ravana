@@ -2418,3 +2418,37 @@ provenance check matched the word "source" appearing anywhere in the page text.
 **Next lever:** ingest MULTIPLE sources per subject (the redundancy prior from URNS /
 Snowball / TextRunner), so subjects accumulate ≥2 substantive durable facts and
 retrieval has something to say.
+
+### P38 — multi-source ingest: fetch works, corroboration almost never fires
+
+`language/multi_source.py` + corroboration as a real feature (`cross_source` was
+hardcoded to 0.0 before, so agreement could never register) and support counting in
+`memory_tiers.observe`.
+
+Source coverage achieved: gold 3, volcano 3, antibiotic 2, democracy 2, photosynthesis 2,
+insulin 1.
+
+| bar | result |
+|---|---|
+| S1 ≥3 of 6 subjects corroborated | **1/6 — fail** |
+| S2 retrieval fires on ≥2 subjects | **0 — fail** |
+| S3 accuracy_B > accuracy_A, 0 losses | **0 gained, 1 lost — fail** |
+| durable facts | 6 total across 6 subjects |
+
+**Why corroboration fails, measured:** agreement is detected on (subject, relation,
+target head), and different sources phrase the same fact differently — en says "a
+chemical element", simple says "a metal". Heads differ, so `cross_source` stays 0 and the
+fact is never counted as twice-supported. Adding `support=2` on corroboration raised
+durable facts 5 → 6 and corroborated subjects 0 → 1, which is the size of the effect,
+not a fix.
+
+**The single "loss" is a rubric artefact:** arm A's volcano answer includes the
+disagreement clause — "sources disagree — one says mountain, another says vent or fissure
+in the crust" — and the rubric matched "crust" inside the *disagreement*, crediting arm A
+for naming a term it is explicitly reporting as contested. Arm B gives the same base
+answer without the clause.
+
+**Conclusion:** multi-source reading alone does not produce corroboration, because
+corroboration needs semantic target comparison (head synonymy / type equivalence), not
+string-head equality. That is the next concrete fix: compare heads by class membership
+(store-mediated), not by surface token.
