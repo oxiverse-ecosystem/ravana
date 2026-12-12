@@ -8149,6 +8149,36 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
 
     _URL_RE = None
 
+    def _two_tier_answer(self, user_input: str):
+        """Answer from the SEMANTIC TIER only, or None.
+
+        This is the reader the two-tier design was missing: promoted facts carry a
+        confidence, an admission cycle and provenance, and none of that reached an
+        answer before. Measured cause: both ingest arms wrote the same store, so
+        answers were identical by construction.
+        """
+        import os as _os
+        import re as _re
+        if _os.environ.get("RAVANA_TWO_TIER", "0") != "1":
+            return None
+        mem = getattr(getattr(self, "_two_tier", None), "memory", None)
+        if mem is None or not getattr(mem, "semantic", None):
+            return None
+        m = _re.search(r"what\s+(?:is|are)\s+(?:a|an|the\s+)?([a-z][\w' -]{1,40})",
+                       user_input.lower())
+        if not m:
+            return None
+        subject = m.group(1).strip().rstrip("?.!")
+        try:
+            from ravana.language.semantic_retrieval import answer as _sem_answer
+            got = _sem_answer(mem, subject)
+        except Exception:
+            return None
+        if not got:
+            return None
+        self._last_strategy = "two_tier_retrieval"
+        return got["answer"]
+
     def _learn_text_two_tier(self, url: str, text: str):
         """Page -> clause propositions -> episodic -> one cycle -> semantic.
 
@@ -9054,6 +9084,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # propositions. Order matters: a non-copula teach ("X causes Y") only
             # becomes a definition via _ingest_user_sentence, so harvesting first
             # would miss it for one turn.
+            # Durable knowledge from the semantic tier answers first when it exists.
+            _tier = self._two_tier_answer(user_input)
+            if _tier is not None:
+                return _tier
             # Examples stated in chat are a spec: try to write the function.
             _synth = self._maybe_synthesize_from_examples(user_input)
             if _synth is not None:
