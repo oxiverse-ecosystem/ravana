@@ -2388,3 +2388,33 @@ certify a difference.
 memory, and it does not reach answers because the answer path never consults
 confidence, provenance, or the audit trail. That is the next slice: make retrieval
 consume the semantic tier.
+
+### P37 — retrieval from the semantic tier: wired, gated, and it declines
+
+`language/semantic_retrieval.py` + `engine._two_tier_answer`. Promoted facts carry a
+confidence, an admission cycle and provenance; this is the reader that was missing.
+
+Four regressions measured on a 4-page paired probe, each fixed by making retrieval
+*decline* rather than speak:
+
+| version | B accuracy | failure |
+|---|---|---|
+| confidence-only ranking | **1/4** | "Gold is a chemical element. It is solid." (uninformative pick) |
+| + informativeness ranking | 2/4 | "It **be** under standard conditions" (malformed relation phrase) |
+| + uninformative filter | 2/4 | `has_property: solid` still counted as substance |
+| + substantive-only | **3/4, 0 losses** | retrieval now declines on every subject |
+
+Arm A (shipped) stays at 3/4. **No gain yet, no harm.**
+
+**Why it declines:** no subject has ≥2 *substantive* durable facts. One page read twice
+promotes 3-6 facts, but they are mostly `is_a` + `has_property`, and a single adjective
+is not enough to replace a definition with. This is the redundancy finding from the
+research returning at the answer level: durable knowledge needs more than one source.
+
+Two of my own measurement bugs were also caught here: the probe captured
+`_last_strategy` after the question loop (so the column was constant), and R2's
+provenance check matched the word "source" appearing anywhere in the page text.
+
+**Next lever:** ingest MULTIPLE sources per subject (the redundancy prior from URNS /
+Snowball / TextRunner), so subjects accumulate ≥2 substantive durable facts and
+retrieval has something to say.
