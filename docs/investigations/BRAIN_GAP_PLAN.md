@@ -3356,3 +3356,60 @@ it claimed to measure. Retired: "junk_identities == 0" as defined in probe_attes
 **Next step, and it is bookkeeping before mechanism:** label ~100 `is_a` rows specifically.
 The 24 available labels are why H1 could not be tested, and every further `is_a` gate idea
 will hit the same wall. Cheap, bounded, and unblocks the whole branch.
+
+### P64 — found it: `is_a` came ONLY from apposition; the copula path was disabled
+
+**H1, finally tested with power.** 100 hand-labelled `is_a` rows, stratified 50/50 on target
+attestation (the 408-label set had only 24 `is_a`, which is why P63 could not decide):
+
+| | precision | n |
+|---|---|---|
+| attested targets | 0.06 | 50 |
+| unattested targets | 0.04 | 50 |
+| dev junk lift unattested vs attested | **1.07** | — |
+
+**H1 refuted at power** — not killed by a 6-vs-6 coin flip this time.
+
+**But the number that mattered was the headline: `is_a` precision 0.05.** Reading the false
+rows showed a single mechanism: every one was an *official name*.
+
+    jakarta  is_a  officially Special Capital Region of Jakarta
+    thailand is_a  officially Kingdom of Thailand
+    turkey   is_a  officially Republic
+
+Then the decisive check — a histogram of `pattern` over the 835 `is_a` rows:
+
+    appos|appos|NOUN, appos|appos|PROPN, appos|appos|ADJ   ->  835 of 835
+
+**100% of `is_a` came from apposition.** The copula path was disabled by one condition in
+`relations_for`:
+
+    verb = head.lemma_.lower()
+    if verb and verb != "be":     # <- "A student is a person enrolled in school"
+
+The definitional sentence — the entire reason this corpus exists — produced nothing, while
+apposition (naming) filled the identity slot with aliases. That single condition explains
+the junk answers, the 0.05 precision, and why three gates and two hypotheses could not
+help: the facts were the wrong facts.
+
+**Two changes:**
+1. apposition emits `alias`, not `is_a` — naming is not classification.
+2. the copula emits `is_a` from `attr`/`acomp` nominals, with pattern `be|attr|NOUN`.
+
+| | before | after |
+|---|---|---|
+| corpus rows | 4,489 | 6,319 |
+| `is_a` rows | 835 (all apposition) | **1,830 (copula) + 835 alias** |
+| `is_a` precision (hand labels) | **0.05** (n=100) | **0.875** (n=40, fresh sample) |
+| composed answers, 60 heaviest | 43/60 junk | **40/60, readable** |
+
+Before: `Plants is a plantae.` / `Iran is an azerbaijan.` / `Library is a blu.`
+After: `Turkey is a country.` / `Virtue is a disposition.` / `Novel is a fiction narrative.`
+
+**Also tried and reverted:** a subject-match constraint (require the clause's `nsubj` to be
+the key subject). Rows fell 4,489 -> 2,692 and precision on the same 100 labels stayed
+**exactly 0.05**, so it was reverted rather than shipped on a plausible story.
+
+**Remaining defects, visible in the new output:** plural/article agreement
+(`Plants is an eukaryotic organisms`), and a few wrong targets surviving
+(`Mars is a carbon dioxide`). Those are renderer and gate work, not extraction.
