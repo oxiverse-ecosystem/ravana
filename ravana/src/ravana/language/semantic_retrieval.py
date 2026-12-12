@@ -79,7 +79,8 @@ def facts_for(memory, subject: str, min_confidence: float = MIN_CONFIDENCE,
                     "target": fact.target, "confidence": fact.confidence,
                     "provenance": list(fact.provenance),
                     "supports": fact.supports,
-                    "cycle_admitted": fact.cycle_admitted, "tier": "semantic"})
+                    "cycle_admitted": fact.cycle_admitted, "tier": "semantic",
+                    "structured": bool(fact.features.get("structured"))})
     if include_episodic:
         from ravana.language.memory_tiers import score as _score
         for key, ep in getattr(memory, "episodic", {}).items():
@@ -128,7 +129,15 @@ _SUBSTANTIVE = {"is_a", "made_of", "origin", "use_for", "consume", "borders",
 
 
 def substantive(facts: Sequence[dict]) -> List[dict]:
-    return [f for f in facts if f["relation"].lower() in _SUBSTANTIVE]
+    """A structured key/value row is substantive by construction.
+
+    Measured (P45): an infobox yields 12.8 attributes per entity at 0.72-0.91 precision,
+    far more than prose gives about its own subject - but those relation names
+    ("appearance", "atomic_number") are not clause predicates, so filtering strictly by
+    _SUBSTANTIVE discarded the densest source the system has.
+    """
+    return [f for f in facts
+            if f["relation"].lower() in _SUBSTANTIVE or f.get("structured")]
 
 
 def compose(subject: str, facts: Sequence[dict],
@@ -154,6 +163,13 @@ def compose(subject: str, facts: Sequence[dict],
         if rel.endswith((" a", " an")) and t.lower().startswith(("a ", "an ")):
             t = t.split(" ", 1)[1]
         return "%s %s %s." % (sp, rel, t)
+
+    if lead.get("structured"):
+        # attribute list reads correctly where a clause would not ("Gold appearance
+        # metallic yellow" is not English)
+        bits = ["%s: %s" % (f["relation"].replace("_", " "), f["target"])
+                for f in facts[:4]]
+        return "%s — %s." % (subj, "; ".join(bits))
 
     sents = [_join(subj, relation_phrase(lead["relation"]), lead["target"])]
     for f in facts:

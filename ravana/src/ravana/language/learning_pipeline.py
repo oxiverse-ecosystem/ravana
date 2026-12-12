@@ -144,6 +144,39 @@ class LearningPipeline:
                 "decisions": decisions, "semantic_before_consolidation":
                 len(self.memory.semantic)}
 
+    def ingest_facts(self, facts, provenance: str = "",
+                     source_trust: float = 0.95) -> Dict[str, object]:
+        """Route already-structured facts (infobox rows) without re-parsing them.
+
+        Structured sources are the densest thing available for an entity (research P45:
+        12.8 attributes/entity at 0.72-0.91 precision, vs 0.57 facts/entity/document for
+        prose), and they arrive as (relation, value) pairs - running the clause extractor
+        over them would be pointless and lossy.
+        """
+        decisions: Dict[str, int] = {}
+        routed = 0
+        for f in facts:
+            s, r, o = f["subject"], f["relation"], f["target"]
+            if not r or not o or o == "-":
+                continue
+            self.known_classes.add(s.lower())
+            # a structured row is not a guess: parse_complete and grounded are 1.0 by
+            # construction, and a second structured source counts as corroboration
+            feats = self.features_for(s, r, o, source_trust)
+            feats["parse_complete"] = 1.0
+            feats["structured"] = 1.0      # from a key/value block, not parsed prose
+            if feats.get("grounded", 0.0) == 0.0:
+                feats["grounded"] = 1.0
+            _support = 2.0 if (feats.get("cross_source", 0.0) > 0
+                               or feats.get("structured")) else 1.0
+            d = self.memory.observe(s, r, o, feats, provenance or f.get("provenance", ""),
+                                    support=_support)
+            decisions[d] = decisions.get(d, 0) + 1
+            if not d.startswith("dropped"):
+                routed += 1
+        return {"facts": len(facts), "routed": routed, "decisions": decisions,
+                "semantic_before_consolidation": len(self.memory.semantic)}
+
     def consolidate(self, cycles: int = 1) -> Dict[str, int]:
         return self.memory.consolidate(cycles)
 

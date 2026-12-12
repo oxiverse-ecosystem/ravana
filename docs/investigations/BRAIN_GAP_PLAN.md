@@ -2671,3 +2671,46 @@ cannot fix that.
 either (a) object-side attribution ("coins are made from it" → gold --use_for--> coins,
 using the same abstention), or (b) reading several texts *about the same entity* rather
 than one article. (a) is cheaper and directly targets the observed gap.
+
+### P45 — structured sources: retrieval fires for the first time; coverage is the limit
+
+Research batch (3 parallel passes) settled the question this thread had been chasing:
+**the >=2-distinct-relations-per-entity target is unreachable from prose, and it was never
+a tuning problem.**
+
+| system | trustworthy relations per entity |
+|---|---|
+| NELL, 7.5 yrs, 1.2B pages (Mitchell et al. 2018) | **0.73** |
+| Knowledge Vault, free text (Dong et al. 2014) | 2% of candidates certified |
+| DeepDive, +5 orders of magnitude text | +0.15 recall, precision flat |
+| TAC-KBP best supervised (Zhang et al. 2017) | 0.33 recall @ 0.42 precision |
+| DocRED (Yao et al. 2019) | 0.57 facts per entity **per document** |
+| **infobox** (Sottovia et al. 2019; Lange et al. 2010) | **12.84 attributes/entity at 0.72-0.91 precision; ~33% of articles have one** |
+
+So the fix is the source, not the extractor. Built `language/infobox.py` +
+`LearningPipeline.ingest_facts`: parse the rendered infobox table into (relation, value)
+rows; structured rows carry `structured=1.0`, which makes them substantive for retrieval
+and lets them promote on the first cycle (a curated key/value row does not need to recur).
+
+| bar | result |
+|---|---|
+| I1 infobox precision ≥0.90 on 12 sampled attributes | **12/12 = 1.00 — pass** |
+| I2 ≥3 of 6 subjects with ≥2 substantive facts | **2/6 — fail** (only gold 46 and insulin 2 have infoboxes) |
+| I3 retrieval fires on ≥2 subjects | **2/6 — PASS (first time ever)** |
+| I4 subjects without an infobox reported | pass |
+
+Sample: `gold — lattice constant: a = 407.86 pm; electron configuration: [Xe] 4f14 5d10 6s1;
+discovery: In the Middle East (before 6000 BCE)`. 46/46 routed, 46 visible.
+
+**Three defects found while building it, all mine:**
+- `section=0` wikitext holds `{{infobox gold}}` — a template transclusion, so the fields are
+  not there. Zero rows until the rendered table was parsed.
+- a failed wikitext fetch returned `[]` and *skipped* the fallback, making every subject
+  look infobox-less.
+- HTML entities leaked into values (`&#x20;`, `&#91;`).
+
+**What is now true that was not before:** retrieval produces an answer from stored facts
+for a subject, with provenance, instead of reciting a definition. What is still wrong:
+the answer is an attribute dump (`lattice constant…`) rather than a salient one, and
+two-thirds of subjects have no infobox at all — exactly the coverage asymmetry the
+research predicted, and the reason the prose path still matters.
