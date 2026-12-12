@@ -16,6 +16,7 @@ Bars fixed before running:
   V3 precision >=0.80 on 20 facts sampled after the run (read by hand)
 """
 import json
+import re
 import os
 import sys
 from collections import defaultdict
@@ -114,9 +115,31 @@ def relations_for(subject: str, definition: str) -> list:
     return uniq
 
 
+_TOK_EV = re.compile(r"[a-z][a-z'-]+")
+
+
+def _evidence_for(defn: str, target: str) -> str:
+    """The sentence of `defn` that actually contains the target.
+
+    The first version stored `defn[:100]`. Measured (P60): only 18.6% of stored rows had
+    the target head anywhere in their evidence, because the head usually falls past the
+    100th character. A triple whose evidence does not contain its own target cannot be
+    audited, and it silently broke clause-attribution analysis.
+    """
+    toks = _TOK_EV.findall((target or "").lower())
+    head = toks[-1] if toks else ""
+    if head:
+        for sent in re.split(r"(?<=[.!?])\s+", defn or ""):
+            if head in _TOK_EV.findall(sent.lower()):
+                return sent.strip()
+    return (defn or "").strip()
+
+
 def main():
     known = defaultdict(list)
     rows = []
+
+
     seen_global = set()
     n_defs = 0
     for rel_path in SOURCES:
@@ -137,7 +160,7 @@ def main():
                     continue
                 seen_global.add(key)
                 rows.append({"subject": subj, "relation": rel, "target": tgt,
-                             "evidence": defn[:100], "source": "dep"})
+                             "evidence": _evidence_for(defn, tgt), "source": "dep"})
                 known[subj].append((rel, tgt.lower()))
 
     with open(OUT, "w", encoding="utf-8") as fh:

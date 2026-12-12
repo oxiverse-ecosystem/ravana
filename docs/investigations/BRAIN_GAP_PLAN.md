@@ -3194,3 +3194,47 @@ the wrong *argument*: the noun phrase is attached to a different clause than the
 That is testable without any gate: for each false keep, re-read its source sentence and
 check whether subject and target co-occur in one clause. If most do not, the fault is
 extraction and no gate can fix it; if most do, the fault is the relation label mapping.
+
+### P60 — evidence was truncated, not misattributed; and the clause hypothesis is refuted
+
+The clause-attribution test needed the stored `evidence` sentence. First run: only **18.6%**
+of kept pairs had the target head anywhere in their evidence, while 85.8% had the subject.
+That looked like misattribution, so I checked the extractor directly: `extract_triples`
+returns clean triples (3/3 heads present when checked against the source text) and does not
+return evidence at all. The fault was one line in the corpus builder:
+
+    "evidence": defn[:100]
+
+The evidence was the definition **truncated at 100 characters**, so any target past that
+offset was simply absent from it. Fixed to store the sentence that actually contains the
+target head.
+
+| | before | after |
+|---|---|---|
+| rows with target head in evidence | 0.186 | **0.988** |
+| rows | 4,489 | 4,489 (unchanged) |
+
+With valid evidence the attribution probe reached **99.1% coverage** (A1 pass) — and
+refuted its own hypothesis:
+
+| | cross-sentence |
+|---|---|
+| false keeps | 0.400 |
+| **true keeps** | **0.548** |
+
+The control fails: true pairs are MORE likely to have their subject and target in different
+sentences than false ones. That makes sense once the data is visible — "A sister is a woman
+or a girl who shares parents…" legitimately states the relation across sentence boundaries,
+because a paragraph is about its subject. **"Target bound to the wrong clause" is not the
+error.** The errors are genuinely semantic: the arguments are in the right sentence and the
+relation between them is wrong (`carbon has_property able`, `leads has_property malleable`).
+
+Also worth recording: the first version of this probe split on conjunctions and failed its
+own control the other way (true keeps 0.676 "cross-clause"), because a relative clause
+splits a legitimate definition. Two broken measurements in a row on the same hypothesis is
+itself information: the hypothesis was never well-formed enough to test.
+
+**Next hypothesis (not done): per-PATTERN precision.** Snowball's result — a per-pattern
+pos/(pos+neg) threshold moving 52% to 93% at tau=0.8 — is a *pattern* result, and what has
+been tried here is per-relation. The extraction keeps the producing verb, so pattern-level
+precision is measurable on the existing data without new labels.
