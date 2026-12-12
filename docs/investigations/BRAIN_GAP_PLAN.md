@@ -2236,3 +2236,36 @@ extraction quality, and the honest sources of high-precision facts today are
 states in chat, which arrive pre-formed. Dependency extraction from free text needs a
 trained dependency-path classifier, not more heuristics: that is a modelling project,
 not a gating tweak, and it is where the next real gain lives.
+
+### P32 — literature says the filter was the wrong axis; gates measured at 0.75
+
+Three parallel research passes (classical RE, neural RE at small supervision, and the
+neuroscience of semantic memory). Full write-up: `reports/RELATION_EXTRACTION_RESEARCH.md`.
+
+**Correction to the record:** "the filters fail to beat the base rate" was
+**under-powered**. At n=100 and p=0.65 the 95% CI is [0.557, 0.743] — the "0.55-0.75
+spread" reported earlier was one number seen through a small sample. What is
+established is that no filter beat the base rate *by a margin this instrument could
+see*.
+
+Built `language/candidate_gates.py` — two label-free gates derived from the literature
+and from fuzzy-trace theory: `gist_gate` (object's head must name a grounded class; span
+complete and bounded) and `coherence_gate` (relation must be a productive frame).
+
+Measured on **408 hand-labelled pairs**, paired McNemar design:
+
+| point | precision | 95% CI | recall |
+|---|---|---|---|
+| no gates | 0.674 | [0.627, 0.718] | 1.00 |
+| support >=3 | 0.715 | [0.664, 0.762] | 0.84 |
+| support >=20 | 0.752 | [0.678, 0.813] | 0.42 |
+| support >=80 | 0.846 | [0.703, 0.928] | **0.12** |
+
+McNemar p < 0.001: the gates genuinely separate true from false candidates. **No
+operating point reaches 0.80 precision at 0.30 recall.** Remaining errors are
+argument-boundary errors — matching ReVerb's own decomposition (65% of its errors were
+right relation phrase, wrong argument span).
+
+**Decision:** gates stay a library plus instrument, not wired live. 10 tests. The next
+structural fix is clause-level candidate generation (ClausIE) plus the two-tier
+episodic/semantic store from CLS theory, not another threshold.
