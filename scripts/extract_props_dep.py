@@ -29,7 +29,7 @@ from ravana.language.page_ingest import (  # noqa: E402
 
 SOURCES = ["data/corpora/grounded_descriptions.txt",
            "data/corpora/gutenberg_descriptions.txt"]
-OUT = os.path.join(PROJ, "data", "props_dep.jsonl")
+OUT = os.environ.get("RAVANA_PROPS_OUT") or os.path.join(PROJ, "data", "props_dep.jsonl")
 
 
 def relations_for(subject: str, definition: str) -> list:
