@@ -2325,3 +2325,31 @@ End-to-end over 220 corpus definitions (`scripts/probe_memory_pipeline.py`):
 Two defects found by M3, both mine: the relative-clause cut ran *after* the tail check, so
 a truncated span could end on a function word ("…discipline that", "…material with a");
 and punctuation/adverb tails ("place ,", "a widely") were accepted. Both closed.
+
+### P35 — the pipeline is wired: reading a page once is not learning, twice is
+
+`RAVANA_TWO_TIER=1` routes the URL hook through
+`clause_propositions → LearningPipeline → TwoTierMemory`. `learned_props.add_row` writes
+admitted facts with the URL as source, without re-parsing our own output.
+
+| bar | result |
+|---|---|
+| T1 nothing semantic before consolidation | **pass (invariant)** |
+| T2 one exposure promotes 0; a recurrence promotes ≥1 and lands in the store with the URL as source | **0 → 4 rows — pass** |
+| T3 the reply states routed vs durable and never claims a promotion it did not make | **pass** |
+| T4 flag off leaves the default path untouched | **pass** |
+| tests | **27 passed** (pipeline + tiers + clause + conflicts) |
+
+Five defects found by running it, all mine:
+- `_learned_props` is created lazily *inside the legacy ingest path*, so the new path
+  silently dropped every promoted fact (promotion happened, store had 0 rows).
+- `add_row` did not create its parent directory, so writes failed silently under a fresh
+  root — the same "reports success, does nothing" signature as earlier slices.
+- the probe counted the whole shared store (1,871 rows) as "added" on a 6-fact page.
+- the probe reused a fixed URL, so a rerun deduped against its own earlier rows.
+- the reply reported *store writes* as promotions, understating real learning when facts
+  were already known.
+
+Design consequence worth stating: **one page read once promotes nothing, by design**
+(CLS: schema fit and recurrence gate durability). The honest reply says so rather than
+claiming it learned.

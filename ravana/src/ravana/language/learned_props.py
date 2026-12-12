@@ -261,6 +261,38 @@ class LearnedProps:
         return len(rows)
 
     # ---- conflict + retraction -------------------------------------------
+    def add_row(self, subject: str, relation: str, target: str,
+                source: str = "web", confidence: Optional[float] = None) -> bool:
+        """Append an already-extracted proposition.
+
+        The two-tier pipeline produces (subject, relation, target) with its own audit
+        trail; re-parsing a synthesised sentence through add_sentence would re-run
+        extraction on our own output and could change the relation. This writes the
+        row as given.
+        """
+        subj = (subject or "").strip().lower()
+        rel = (relation or "").strip().lower()
+        tgt = (target or "").strip()
+        if not subj or not rel or not tgt or tgt == "-":
+            return False
+        key = (subj, rel, tgt.lower())
+        if key in self._keys:
+            return False
+        row = {"subject": subj, "relation": rel, "target": tgt,
+               "evidence": "", "source": source}
+        if confidence is not None:
+            row["confidence"] = round(float(confidence), 3)
+        try:
+            _parent = os.path.dirname(self.path)
+            if _parent:
+                os.makedirs(_parent, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(row) + "\n")
+        except OSError:
+            return False
+        self._keys.add(key)
+        return True
+
     def targets_for(self, subject: str, relation: str) -> List[str]:
         """Distinct live targets for (subject, relation)."""
         out = []
