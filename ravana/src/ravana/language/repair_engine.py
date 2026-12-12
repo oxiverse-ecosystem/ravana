@@ -39,11 +39,16 @@ import sys
 import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
-OPS: Tuple[str, ...] = ("cmp_flip", "bound_shift", "operand_swap",
+OPS: Tuple[str, ...] = ("cmp_flip", "relate_flip", "bound_shift", "operand_swap",
                         "init_change", "range_pad")
 
 _FLIP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt,
          ast.Eq: ast.NotEq, ast.NotEq: ast.Eq}
+
+# cmp_flip only changes STRICTNESS (<= -> <). A held-out bug required DIRECTION
+# (<= -> >=) and no operator could express it, so the vocabulary was short one
+# relation, not one site. This table is the missing relation.
+_RELATE = {ast.Lt: ast.Gt, ast.Gt: ast.Lt, ast.LtE: ast.GtE, ast.GtE: ast.LtE}
 
 _INT = lambda v: isinstance(v, int) and not isinstance(v, bool)  # noqa: E731
 
@@ -66,6 +71,9 @@ class Mutator(ast.NodeTransformer):
         if self.op == "cmp_flip" and len(node.ops) == 1 and type(node.ops[0]) in _FLIP:
             if self._hit():
                 node.ops[0] = _FLIP[type(node.ops[0])]()
+        elif self.op == "relate_flip" and len(node.ops) == 1                 and type(node.ops[0]) in _RELATE:
+            if self._hit():
+                node.ops[0] = _RELATE[type(node.ops[0])]()
         elif self.op == "bound_shift":
             for i, c in enumerate(list(node.comparators)):
                 if isinstance(c, ast.Constant) and _INT(c.value):

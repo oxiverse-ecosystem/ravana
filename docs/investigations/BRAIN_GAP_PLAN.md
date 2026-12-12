@@ -2895,3 +2895,36 @@ concluding "remove cmp_flip" from this run would have been wrong.
 **Correct next step:** extend candidate-site discovery to (a) `Compare` nodes inside list/
 generator comprehensions, (b) negative and open slice bounds, then re-run the identical
 held-out set. Only after that does a zero-win result mean something about the operator.
+
+### P52 — CORRECTION to P51, plus a sixth operator induced from a held-out failure
+
+**Retraction.** P51 claimed `at_least_low` failed with `candidates_tried: 0` because
+`candidates()` does not scan comprehensions. **That was wrong.** Verified directly:
+`candidates()` finds the site, and `cmp_flip` rewrites `x <= k` to `x < k` — a strictness
+change. The test wants `x >= k`, a **direction** change, which no operator could express.
+
+So the P51 conclusion is retracted and replaced: the gap was the **vocabulary**, not the
+site finder. (The part of P51 that stands: `tail_two`'s negative/open slice bound genuinely
+has no candidate.)
+
+**Fix, evidence-driven rather than invented:** a sixth operator `relate_flip`
+(`Lt<->Gt`, `LtE<->GtE`) added because a held-out bug required it and nothing could express
+it. This is the operator the earlier plan noted was missing — Coding 30c specifies six.
+
+Re-running the IDENTICAL held-out set:
+
+| | P51 | after relate_flip |
+|---|---|---|
+| repaired | 3/10 | **4/10** |
+| `at_least_low` | failed | repaired (relate_flip) |
+| operators with held-out wins | 3 | 4 (init_change, relate_flip, operand_swap, bound_shift) |
+
+H1 (≥5/10) still fails. Remaining failures and why, each a different structural gap:
+`tail_two` (delete a slice bound), `assign_not_add` (`t = x` → `t += x`), `missing_return`
+(insert a statement), `wrong_name` (`xs[1]` → `xs[0]`, an index shift `bound_shift` does
+not cover), `wrong_call` (`min` → `max`), `concat_str` (`-` → `+`).
+
+**Honest state:** six operators, 4/10 on held-out bugs, and every remaining failure is a
+*syntax-shape* gap rather than a search failure. `cmp_flip` and `range_pad` still have zero
+held-out wins — but now that sites are demonstrably reachable for `cmp_flip` (it applied to
+`at_least_low` and lost), that IS evidence it is weak, which it was not before.

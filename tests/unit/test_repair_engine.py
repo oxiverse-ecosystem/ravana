@@ -42,9 +42,25 @@ def test_already_passing_is_not_a_repair():
     assert r["fixed"] and r["tried"] == 0 and r["edits"] == []
 
 
-def test_unrepairable_leaves_code_alone():
+def test_direction_flip_is_now_repairable():
+    """This case WAS the documented ceiling of the five-operator vocabulary.
+
+    `a < b` returning `a` computes a minimum; the test wants a maximum. `cmp_flip` only
+    changes strictness (<= -> <), so no operator could express a DIRECTION change and this
+    test asserted unrepairability. `relate_flip` (Lt<->Gt) was then induced from a held-out
+    failure and repairs it. The old assertion was correct for its vocabulary and is now
+    obsolete - kept as the record of that shift.
+    """
     code = "def bigger(a, b):\n    if a < b:\n        return a\n    return b"
     r = repair(code, "assert bigger(3, 9) == 9")
+    assert r["fixed"]
+    assert "a > b" in r["new_code"]
+
+
+def test_unrepairable_leaves_code_alone():
+    # a missing return is a statement INSERTION; no operator in the vocabulary adds one
+    code = "def double(x):\n    y = x * 2"
+    r = repair(code, "assert double(4) == 8")
     assert not r["fixed"]
     assert "new_code" not in r
 
