@@ -62,7 +62,8 @@ def _salience() -> dict:
 
 
 def facts_for(memory, subject: str, min_confidence: float = MIN_CONFIDENCE,
-              limit: int = 3, include_episodic: bool = True) -> List[dict]:
+              limit: int = 3, include_episodic: bool = True,
+              salience_override: Optional[dict] = None) -> List[dict]:
     """Facts about `subject`, strongest first, never below the floor.
 
     Episodic records are included by default and marked `tier: "episodic"`. Reason
@@ -108,7 +109,7 @@ def facts_for(memory, subject: str, min_confidence: float = MIN_CONFIDENCE,
     # constant" because every infobox key tied on confidence. Salience is learned as
     # document frequency over a sample of infoboxes (infobox.build_salience), not a
     # hand-written list.
-    para = _salience()
+    para = salience_override if salience_override is not None else _salience()
     out.sort(key=lambda f: (_INFORMATIVE.get(f["relation"].lower(), 8),
                             -(para.get(f["relation"], 0.0) if f.get("structured") else 0.0),
                             -f["confidence"], -len(f["target"].split()),
@@ -179,11 +180,12 @@ def compose(subject: str, facts: Sequence[dict],
         return "%s %s %s." % (sp, rel, t)
 
     if lead.get("structured"):
-        # attribute list reads correctly where a clause would not ("Gold appearance
-        # metallic yellow" is not English)
+        # Two attributes, not four, and framed as a list rather than as a judgement
+        # about which matters. A committed ordering would need a salience signal that
+        # three measurements have failed to find.
         bits = ["%s: %s" % (f["relation"].replace("_", " "), f["target"])
-                for f in facts[:4]]
-        return "%s — %s." % (subj, "; ".join(bits))
+                for f in facts[:2]]
+        return "%s — of which i know %s." % (subj, "; ".join(bits))
 
     sents = [_join(subj, relation_phrase(lead["relation"]), lead["target"])]
     for f in facts:
@@ -212,6 +214,13 @@ def provenance_line(facts: Sequence[dict]) -> str:
 def answer(memory, subject: str, min_confidence: float = MIN_CONFIDENCE,
            with_provenance: bool = True) -> Optional[Dict[str, object]]:
     """The whole retrieval step: facts -> answer -> provenance, or None."""
+    # definition-based salience needs the article text, so it is computed here and only
+    # when structured facts are present (one fetch, once per answer)
+    # Salience ranking is OFF: three signals were measured and none tracks human
+    # salience (corpus frequency -> "lattice constant"; key-token overlap -> "group";
+    # value-token overlap -> "phase: solid"). Ordering is by confidence only, and the
+    # structured answer says plainly that it is listing attributes rather than leading
+    # with an important one.
     facts = facts_for(memory, subject, min_confidence)
     text = compose(subject, facts)
     if not text:

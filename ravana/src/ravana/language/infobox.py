@@ -244,6 +244,50 @@ def _default_cache_path() -> str:
     return _SALIENCE_PATH
 
 
+_WORD = re.compile(r"[a-z][a-z'-]+")
+
+
+def definition_text(subject: str) -> str:
+    """The article's opening paragraph - what the text itself says matters."""
+    try:
+        from ravana.language.multi_source import _wiki
+        return _wiki(subject, "en") or ""
+    except Exception:
+        return ""
+
+
+def definition_salience(subject: str, rows=None) -> dict:
+    """Rank an entity's infobox keys by whether the DEFINITION mentions them.
+
+    Measured (P46): document frequency over an element-heavy sample ranked
+    "crystal_structure" and "lattice_constant" first, so the answer led with a lattice
+    constant. But the article's own first sentence says what the entity IS - "Gold is a
+    chemical element; its symbol is Au and atomic number 79" - so keys whose words appear
+    there are the definitional ones and everything else is a detail.
+
+    This is a different signal from corpus frequency and needs no hand-written list: the
+    overlap is computed between the key's own tokens and the definition's tokens.
+    """
+    text = definition_text(subject).lower()
+    if not text:
+        return {}
+    words = set(_WORD.findall(text))
+    rows = rows if rows is not None else fetch_infobox(subject)
+    out = {}
+    for rel, _val in rows:
+        toks = [t for t in re.split(r"[_\s]+", rel.lower()) if len(t) > 2]
+        if not toks:
+            continue
+        hit = sum(1 for t in toks if t in words)
+        # single-token keys ("symbol") are strong evidence; multi-token keys need most
+        # of their tokens, otherwise "atomic number z" matches on "number" alone
+        score = hit / len(toks)
+        if len(toks) > 1 and hit < len(toks) - 1:
+            score *= 0.5
+        out[rel] = round(score, 4)
+    return out
+
+
 def facts_for(subject: str, source: Optional[str] = None) -> List[dict]:
     """Rows ready for the pipeline: subject, relation, target, provenance."""
     prov = source or ("infobox:%s" % subject)
