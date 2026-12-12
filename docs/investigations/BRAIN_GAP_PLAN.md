@@ -3600,3 +3600,28 @@ source**, built the same way the `is_a` defect was found: hand-label a sample of
 source's rows, then test a candidate constraint on a dev split. That is a new investigation,
 not more renderer work, and inventing further phrasing heuristics here would be exactly the
 vocabulary-inflation pattern this arc keeps punishing.
+
+### P70 — retraction: bar C1 was met after all (the fetch finished late)
+
+P66 reported "C1 (≥150 new definitions): NOT met — 130". That was true when written and
+**false ten minutes later**: the fetch run I had abandoned was still going and completed at
+**180 written / 493 tried** (313 misses are pages with no usable summary). Recording the
+correction rather than leaving the stale number standing.
+
+Corpus rebuilt with the completed fetch:
+
+| | P66 (partial fetch) | P70 (completed) |
+|---|---|---|
+| fetched definitions | 130 | **229 (225 distinct subjects)** |
+| corpus rows | 6,877 | **7,466** |
+| subjects | 1,616 | **1,727** |
+| composed, 60 heaviest | 59/60 | 59/60 |
+| composed, new subjects | 77/113 (68%) | **154/225 (68%)** |
+| **C1 bar (≥150)** | not met | **MET — 180** |
+
+The 68% composition rate held as the fetched set roughly doubled, which is the useful part:
+it was not a small-sample artefact.
+
+Quality is unchanged and still below bar: the hand-judged sample was ~50% against 60%, and
+nothing in P69's error categories has been addressed since — they are extraction errors and
+need the target-quality gate named there.
