@@ -3451,3 +3451,40 @@ is that improvement, with is_a precision 0.875 measured on fresh labels. Opt out
 `Possible is a quality`. One grammar case remains (`Desire is a states of mind`) where a
 multiword class noun has a plural head and a singular first noun; fixing it properly needs a
 parser, and it reads acceptably.
+
+### P66 — parallel workstream: breadth, measured, with one bar missed and one refuted
+
+The store had 1,503 subjects from **1,698 definition lines** — that, not any gate, was the
+coverage ceiling.
+
+Better source of new subjects than random nouns: the classes the store **references but
+never defines**. Measured: **654 of 769 `is_a` targets (85%)** never occur as a subject, so
+the store asserts "X is a kind of Y" while knowing nothing about Y. Fetching those raises
+coverage and attestation together.
+
+`scripts/fetch_definitions.py` fetches Wikipedia summaries for those gaps, with backoff
+(throttling masqueraded as "no such page" on the first run, which wrote only 23 rows).
+
+| | before | after |
+|---|---|---|
+| corpus rows | 6,319 | **6,882** |
+| subjects | 1,503 | **1,615** |
+| `is_a` rows | 1,830 | **1,988** |
+| composed, 60 heaviest | 40/60 | **42/60** |
+| composed, new subjects | — | **35/112 (31%)** |
+
+**Bar C1 (≥150 new definitions): NOT met — 130.** Hipocampus: the API throttles to roughly
+one page per 7 s from here, so the write rate is the binding constraint, not the candidate
+supply.
+
+**Hypothesis tested and refuted:** that parsing whole summaries caused the worse answers on
+new subjects (`Structure is a neighbors in space`), so store only the first two sentences.
+Result: composed on new subjects **31% → 15%**, rows 6,882 → 6,657. Reverted, and the
+comment in the fetcher records why. The quality problem is span selection inside longer
+text, not the amount of text the extractor sees.
+
+**Honest state of this workstream:** breadth works and is the right lever (+112 subjects,
+heaviest-coverage 40 → 42), but the new subjects answer at half the rate of the curated
+ones (31% vs 67%), and some answers are worse (`Facilities are place`, `Values are
+proscriptive prescriptive beliefs`). Long-summary extraction needs sentence-level subject
+matching — a different fix from anything tried on the gates, and the next step here.

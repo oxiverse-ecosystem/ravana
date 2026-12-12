@@ -28,7 +28,10 @@ from ravana.language.page_ingest import (  # noqa: E402
     _clean_token, _is_negated, _np_text, _nlp, _usable)
 
 SOURCES = ["data/corpora/grounded_descriptions.txt",
-           "data/corpora/gutenberg_descriptions.txt"]
+           "data/corpora/gutenberg_descriptions.txt",
+           # fetched breadth (scripts/fetch_definitions.py). Present only if populated;
+           # the builder skips missing files, so a fresh checkout still works.
+           "data/corpora/wikipedia_descriptions.txt"]
 OUT = os.environ.get("RAVANA_PROPS_OUT") or os.path.join(PROJ, "data", "props_dep.jsonl")
 
 
