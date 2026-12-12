@@ -12,7 +12,7 @@ for p in (PROJ, PROJ / "ravana" / "src"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-from ravana.language.memory_tiers import TwoTierMemory, score  # noqa: E402
+from ravana.language.memory_tiers import Fact, TwoTierMemory, score  # noqa: E402
 
 GOOD = {"parse_complete": 1.0, "grounded": 1.0, "source_trust": 1.0, "cross_source": 0.0}
 
@@ -96,3 +96,35 @@ def test_audit_rederives_the_decision_from_stored_features():
 def test_confidence_is_monotone_in_features():
     assert score({"grounded": 1.0}) > score({"grounded": 0.0})
     assert score({}) < score({"grounded": 1.0, "parse_complete": 1.0})
+
+
+def test_class_support_counts_class_mates_not_reassertion(monkeypatch):
+    """Schema-level redundancy: a class-mate's fact supports a new one (Tse et al. 2007).
+
+    Measured context (P40): source-level corroboration is structurally unavailable, so
+    support has to come from the class one level up.
+    """
+    m = TwoTierMemory()
+    # class-mates must be DURABLE for their support to count; an episodic neighbour is
+    # evidence, not a schema (documented limitation of the current implementation)
+    for s in ("iron", "copper", "silver", "lead"):
+        m.semantic[(s, "is_a", "a metal")] = Fact(s, "is_a", "a metal", 0.9, {},
+                                                 ["seed"], 1, 1)
+    m.observe("gold", "is_a", "a metal", {"grounded": 1.0}, "src")
+    assert m.class_support("gold", "is_a") >= 0.5
+
+
+def test_class_support_is_zero_without_a_class():
+    m = TwoTierMemory()
+    m.observe("zorblat", "is_a", "a tool", {"grounded": 1.0}, "src")
+    assert m.class_support("zorblat", "is_a") == 0.0
+
+
+def test_class_support_needs_a_shared_parent():
+    m = TwoTierMemory()
+    m.semantic[("iron", "is_a", "a metal")] = Fact("iron", "is_a", "a metal",
+                                                   0.9, {}, ["seed"], 1, 1)
+    m.semantic[("gold", "is_a", "a stone")] = Fact("gold", "is_a", "a stone",
+                                                   0.9, {}, ["src"], 1, 1)
+    # no shared parent, so iron's support must not transfer to gold
+    assert m.class_support("gold", "is_a") == 0.0

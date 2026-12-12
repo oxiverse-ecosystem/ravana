@@ -2506,3 +2506,57 @@ its final surface token, will reject the `Au`/`79` shared-member false match whi
 retaining the gold class match. It must be tested on a preregistered set of naturally
 extracted head pairs and a fresh paired multi-source run; no threshold or confidence
 weight is proposed for adjustment.
+
+### P40 — ORACLE CEILING TEST: corroboration is structurally unavailable on this data
+
+The question was whether class matching (P39) was the bottleneck or the data was. An
+**oracle** head-equivalence function — any two heads count as the same class — separates
+the two. Verified the monkeypatch actually rebinds the call site first (`LP.heads_equivalent
+is not original`, returns True), because a silent no-op is this project's signature bug.
+
+| arm | corroborated | retrieval fired | durable facts |
+|---|---|---|---|
+| real matcher | 2/6 | 0 | 6 |
+| **oracle** | **2/6** | **0** | **6** |
+
+**Delta = 0.** Head matching is not the bottleneck.
+
+**Why, measured directly — relation overlap between sources per subject:**
+
+| subject | sources | relations present in >1 source | union |
+|---|---|---|---|
+| gold | 3 | `['is_a']` | 3 |
+| volcano | 3 | **none** | 5 |
+| photosynthesis | 2 | `['is_a']` | 4 |
+
+Sources do not restate each other with different words; they describe **different facts**.
+With promotion requiring `confirmed >= 2`, most facts can never become durable on
+one-summary-per-source data. Per the decision rule fixed before the run: do not extend the
+matcher.
+
+### P41 — schema-level support: mechanism works, product bars still fail
+
+Reframe built and measured: `TwoTierMemory.class_support` — support from CLASS-MATES
+(if `gold is_a metal` is known and other metals carry the relation, a new fact inherits
+part of that support), which is the schema mechanism of Tse et al. 2007 applied one level
+up. Flag-gated (`RAVANA_CLASS_SUPPORT`, default off).
+
+| bar | result |
+|---|---|
+| D1 durable facts ≥12 (baseline 6) | **9 → 9 — fail** |
+| D2 retrieval fires ≥3 | **0 — fail** |
+| D4 flag-off reproduces baseline | **fail** (9, not 6 — the seeded class-mates are themselves facts) |
+| unit check | `class_support(gold, is_a) = 1.0`, gold's `is_a` facts promote |
+
+**Mechanism confirmed at unit level, no product effect.** The debug shows why: everything
+class support promotes is another **`is_a` variant**, and retrieval dedupes by relation, so
+a subject still has fewer than 2 DISTINCT substantive relations.
+
+**Revised understanding of the bottleneck:** not corroboration, not head matching — it is
+**relation diversity per subject**. Wikipedia summaries give one identity plus one
+property. The next falsifiable step is longer, full-article text (many sentences, hence many
+predicate types) rather than more sources of the same summary length.
+
+Two of my own errors here, recorded: I used `str.replace` without an assert on the
+memory_tiers patch (the very failure mode I had just written down), and D4's baseline was
+wrong because seeding class-mates changes the baseline it compares against.
