@@ -2560,3 +2560,35 @@ predicate types) rather than more sources of the same summary length.
 Two of my own errors here, recorded: I used `str.replace` without an assert on the
 memory_tiers patch (the very failure mode I had just written down), and D4's baseline was
 wrong because seeding class-mates changes the baseline it compares against.
+
+### P42 — full-article ingest: 30 durable facts, and still ZERO relation diversity
+
+Full plaintext articles (Wikipedia action API) chunked and ingested, versus the same text
+through the shipped extractor.
+
+| bar | result |
+|---|---|
+| F1 ≥4 subjects with ≥2 distinct substantive relations | **0/6 — fail** |
+| F2 retrieval fires ≥3 | **0 — fail** |
+| F3 accuracy_B ≥ A with ≥1 gain | 5/6 vs 5/6, **0 gained** — fail |
+| durable facts | **30** (up from 6 — volume is no longer the problem) |
+
+Every subject's durable set is `['is_a']` and nothing else. Water volume was *not* the
+limit: 30 facts were promoted and not one of them carries a second relation type.
+
+**The deadlock, now precisely identified.** Promotion requires `confirmed >= 2` (the same
+key re-asserted) OR `fit >= 0.5` where `fit =` promoted facts of that relation / 8. A
+relation type that has never been promoted has `fit = 0`, so no fact of that type can
+promote — and the schema never populates. Only `is_a` escapes, because identity is the one
+relation that recurs across chunks and definitions.
+
+This is a cold-start bug in the promotion rule, not a text problem: **schema fit is
+computed over semantic memory only, so a novel relation can never bootstrap.** The earlier
+`cross_source` support patch addressed the same class of deadlock for corroboration and
+worked; this is its sibling.
+
+**Next falsifiable step:** compute provisional schema fit over BOTH tiers (semantic +
+episodic). That preserves the invariant that nothing is durable before a consolidation
+cycle, while letting a relation type bootstrap from the buffer. Bars to declare first:
+≥4/6 subjects with 2+ distinct substantive relations, retrieval ≥3, accuracy ≥ parity with
+≥1 gain, and no loss of promoted-fact precision (re-check 10 sampled facts).
