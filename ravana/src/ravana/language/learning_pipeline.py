@@ -53,7 +53,15 @@ class LearningPipeline:
         props = propositions(text)
         decisions: Dict[str, int] = {}
         routed = []
+        skipped_intransitive = 0
         for s, r, o in props:
+            if o == "-":
+                # an intransitive clause ("zorbite produces") states an event, not a
+                # fact about an object. It was reaching the semantic tier and then
+                # being refused by the store, so promotions outran writes and the
+                # numbers disagreed (measured: 5 promoted, 0 stored).
+                skipped_intransitive += 1
+                continue
             self.known_classes.add(s.lower())
             feats = self.features_for(s, r, o, source_trust)
             d = self.memory.observe(s, r, o, feats, provenance)
@@ -68,6 +76,7 @@ class LearningPipeline:
                     "semantic_before_consolidation": len(self.memory.semantic),
                     "error": "model_unavailable", "model_error": model["error"]}
         return {"propositions": len(props), "routed": len(routed),
+                "skipped_intransitive": skipped_intransitive,
                 "decisions": decisions, "semantic_before_consolidation":
                 len(self.memory.semantic)}
 

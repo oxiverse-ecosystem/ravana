@@ -74,3 +74,15 @@ def test_promoted_rows_carry_their_audit_trail():
     assert row["confidence"] > 0
     assert "http://" in row["provenance"]
     assert isinstance(row["features"], dict)
+
+
+@pytest.mark.skipif(not _HAVE_MODEL, reason="spaCy model not available")
+def test_intransitive_propositions_are_never_routed():
+    # "Zorbite produces" states an event with no object. It used to reach the semantic
+    # tier and then be refused by the store, so promotions outran writes and the
+    # numbers disagreed (measured: 5 promoted, 0 stored, 3 runs in 5).
+    pipe = LearningPipeline()
+    r = pipe.ingest_text("Zorbite produces rapidly.", "http://x")
+    assert r["skipped_intransitive"] >= 1
+    assert all(o != "-" for _, _, o in
+               [(k[0], k[1], k[2]) for k in pipe.memory.episodic])
