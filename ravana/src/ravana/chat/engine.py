@@ -8185,6 +8185,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         if comp is not None and hasattr(comp, "refresh"):
             comp.refresh()
         self._last_strategy = "page_ingest_two_tier"
+        if r.get("error") == "model_unavailable":
+            return ("i fetched that page but my language model wouldn't load, so i "
+                    "couldn't parse a single sentence out of it — nothing was learned "
+                    "(%s)." % (r.get("model_error") or "load failed")[:80])
         bits = ["i read %d words and routed %d propositions into the episodic buffer."
                 % (len(text.split()), r["propositions"])]
         if new_facts:

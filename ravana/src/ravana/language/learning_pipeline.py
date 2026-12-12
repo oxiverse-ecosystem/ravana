@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 from typing import Dict, List, Optional, Set
 
-from ravana.language.clause_propositions import propositions
+from ravana.language.clause_propositions import propositions, status
 from ravana.language.memory_tiers import TwoTierMemory
 
 
@@ -61,6 +61,12 @@ class LearningPipeline:
             if not d.startswith("dropped"):
                 routed.append((s, r, o))
         self.stats["ingested"] = self.stats.get("ingested", 0) + len(props)
+        model = status()
+        if not props and not model["available"]:
+            # do NOT report this as "nothing to learn": the extractor never ran
+            return {"propositions": 0, "routed": 0, "decisions": {},
+                    "semantic_before_consolidation": len(self.memory.semantic),
+                    "error": "model_unavailable", "model_error": model["error"]}
         return {"propositions": len(props), "routed": len(routed),
                 "decisions": decisions, "semantic_before_consolidation":
                 len(self.memory.semantic)}

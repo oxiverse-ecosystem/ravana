@@ -43,15 +43,38 @@ _CLAUSE_DEPS = {"relcl", "advcl", "ccomp", "xcomp", "acl", "conj"}
 _nlp = None
 
 
+_nlp_error = ""
+
+
 def _get_nlp():
-    global _nlp
-    if _nlp is None:
+    """Load the model once, with one retry.
+
+    A transient load failure used to be cached forever, and `propositions()` then
+    returned [] - indistinguishable from "this page has no facts". Measured: 1 run in 3
+    reported "routed 0 propositions" for a page full of them. The failure is now
+    recorded in `_nlp_error` and surfaced by `status()`.
+    """
+    global _nlp, _nlp_error
+    if _nlp is not None:
+        return _nlp or None
+    last = ""
+    for _ in range(2):
         try:
             import spacy
             _nlp = spacy.load("en_core_web_sm", disable=["ner"])
-        except Exception:
-            _nlp = False
-    return _nlp or None
+            _nlp_error = ""
+            return _nlp
+        except Exception as exc:          # noqa: BLE001 - report, never swallow
+            last = "%s: %s" % (type(exc).__name__, exc)
+    _nlp = False
+    _nlp_error = last
+    return None
+
+
+def status() -> dict:
+    """Whether extraction can run at all, and why not if it cannot."""
+    nlp = _get_nlp()
+    return {"available": nlp is not None, "error": _nlp_error}
 
 
 _UNIT_HEADS = {"mi", "km", "m", "ft", "kg", "g", "lb", "cm", "mm", "sq", "percent",
