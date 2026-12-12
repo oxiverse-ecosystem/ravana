@@ -2768,3 +2768,31 @@ Thread status: the infobox path stores 46 high-precision facts for a covered ent
 retrieval answers from them with provenance. Answer SELECTION is unsolved; answer CONTENT
 is correct. That is where I would stop and hand it to a human product decision, not to a
 further slice.
+
+### P48 — salience re-enabled with a tightened mechanism: bar met, answers still mediocre
+
+Two changes: `definition_salience` now requires the FULL key token set to appear in the
+article's opening definition (or the value verbatim), instead of partial matching; and the
+ranking is re-enabled as an ordering hint.
+
+Measured on 4 subjects with infoboxes (bars declared before the run):
+
+| bar | result |
+|---|---|
+| S1 identity/definition attribute leads for ≥2 of 3 | **3/4 — pass** (gold, copper, iron) |
+| S2 no bare physical constant leads | **0 constants — pass** |
+| S3 tests green | 14 passed |
+
+Answers: `Gold — group: group 11; phase at stp: solid.` · `Copper — symbol: "Cu"…;
+thermal conductivity: 401 W/(m·K).` · `Iron — group: group 8; symbol: "Fe"…`
+
+**Honest caveat: the bar was too generous.** "Identity attribute" includes `group` and
+`phase_at_stp`, which are trivial; gold's answer leads with `group 11` while `symbol: Au`
+sits second. So the slice moved the system from *wrong lead* (lattice constant) to
+*tolerable lead*, not to a good answer. That is the sixth bar in this arc that a
+technically-correct-but-weak answer satisfies, and it is recorded as such rather than
+celebrated.
+
+**Thread closed here, as promised.** The infobox path stores high-precision facts and
+retrieval answers from them; which attribute a person wants first is a product decision,
+not something another ranking heuristic will settle.

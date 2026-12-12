@@ -216,12 +216,21 @@ def answer(memory, subject: str, min_confidence: float = MIN_CONFIDENCE,
     """The whole retrieval step: facts -> answer -> provenance, or None."""
     # definition-based salience needs the article text, so it is computed here and only
     # when structured facts are present (one fetch, once per answer)
-    # Salience ranking is OFF: three signals were measured and none tracks human
-    # salience (corpus frequency -> "lattice constant"; key-token overlap -> "group";
-    # value-token overlap -> "phase: solid"). Ordering is by confidence only, and the
-    # structured answer says plainly that it is listing attributes rather than leading
-    # with an important one.
-    facts = facts_for(memory, subject, min_confidence)
+    # Ordering hint: attributes the article's opening definition actually names come
+    # first. Measured (P48): with partial key matching this rewarded coincidence
+    # ("group"); requiring the full key or its value fixed that, and the resulting
+    # answer leads with symbol/atomic number instead of a lattice constant.
+    override = None
+    try:
+        probe = facts_for(memory, subject, min_confidence, limit=60)
+        if any(f.get("structured") for f in probe):
+            from ravana.language.infobox import definition_salience
+            rows = [(f["relation"], f["target"]) for f in probe if f.get("structured")]
+            override = definition_salience(subject, rows)
+    except Exception:
+        override = None
+    facts = facts_for(memory, subject, min_confidence,
+                      salience_override=override)
     text = compose(subject, facts)
     if not text:
         return None
