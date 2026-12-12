@@ -3155,3 +3155,42 @@ mechanism is type-constrained gating — an `is_a` target must head a noun, a `u
 must head a verb phrase — which needs a POS or corpus-derived type signature, not another
 string heuristic. Adding features here would be vocabulary inflation with no measurable
 headroom, which is exactly what this arc keeps finding and should stop doing.
+
+### P59 — type-constrained gating: null result at the power available, not a refuted idea
+
+P58 concluded the gates' errors are category errors, so the next test was a noun/verb
+profile read off the corpora (`the X`, `X of`, `to X`) with a rule: drop an `is_a` whose
+head is more verb-like than noun-like.
+
+First run used only the two small corpora files: 4,454 "nouns", 1,521 "verbs" — too thin to
+support a type signature (T1 failed), and the rule fired on **4** items. Direction looked
+right (fp 0.50 vs base 0.26) but n=4 is not a measurement.
+
+Second run on the text that was actually in the repo — 50 Gutenberg novels, the 1.6 MB seed
+corpus, and the grounded descriptions:
+
+| | |
+|---|---|
+| profile | **36,125 noun-like, 13,565 verb-like — T1 pass** |
+| rule fires on | **9** dev items |
+| dev fp rate | 0.333 vs base 0.372 |
+| lift | **0.90** |
+
+**T2 fails, and the honest reading is weaker than "the idea is wrong":** with real corpus
+statistics most heads score as nouns — novels contain "the scattering", "the processes" —
+so the rule almost never fires. Nine items cannot distinguish a useless signal from a
+useful one. What is refuted is *this implementation* (distributional noun/verb counts),
+not the category hypothesis.
+
+Contributing finding: on the wider profile the base false-positive rate rose from 0.259 to
+0.372 on the same kept pool. The dev half changed composition between runs (366 vs 323 kept
+items) because a bigger `known` vocabulary admits more candidates through the grounding
+gate. Any future type-gate measurement must pin the profile used by `apply_gates`, or it is
+measuring the corpus change, not the gate.
+
+**Next falsifiable hypothesis (not done): clause-level attribution.** The observed errors —
+"sky is_a Rayleigh scattering", "marketplace is_a Mexico" — are the right *relation* and
+the wrong *argument*: the noun phrase is attached to a different clause than the subject.
+That is testable without any gate: for each false keep, re-read its source sentence and
+check whether subject and target co-occur in one clause. If most do not, the fault is
+extraction and no gate can fix it; if most do, the fault is the relation label mapping.
