@@ -2830,3 +2830,38 @@ operators, and the WRONG source for repair operators. Repair operators must be i
 *repair outcomes* — which edit actually made a failing test pass — not from execution
 values. That is the next falsifiable step, and it is cheap because the repair corpus
 already records pass/fail per candidate edit.
+
+### P50 — repair operators judged by outcome evidence: no dead weight, and a circularity warning
+
+For each of the 16 seeded bugs, every applicable (operator, site) candidate was applied and
+executed; a win is a candidate that made the failing test pass. That is the outcome record
+an induction needs (P49 established that value traces cannot witness textual edits).
+
+| operator | attempts | wins | success |
+|---|---|---|---|
+| range_pad | 2 | 2 | **1.000** |
+| init_change | 5 | 4 | 0.800 |
+| operand_swap | 7 | 5 | 0.714 |
+| cmp_flip | 7 | 4 | 0.571 |
+| bound_shift | 8 | 3 | 0.375 |
+
+| bar | result |
+|---|---|
+| R1 auditable attempts/wins per operator | pass |
+| R2 ≥1 authored operator with zero wins | **FAIL — none are dead** |
+| R3 keep-set (wins>0) still repairs ≥13/16 | **14/16 — pass** |
+| R4 cases lost by dropping an operator | none |
+
+**The honest reading, and the caveat that matters:** this does NOT show the operator set is
+right; it shows it is *coherent with the corpus it was designed against*. The five operators
+were chosen by me while looking at these same 16 bugs, so low-success operators could have
+been dropped and high-success ones kept by construction. Success rate on a designed-for
+corpus is a consistency check, not discovery.
+
+Two things it does establish: `range_pad` and `bound_shift` both repair `sum_off_by_one`
+(the set is redundant, not minimal), and no operator is inert — so trimming the vocabulary
+would be a mistake, not a cleanup.
+
+**Next test that would be real:** a held-out bug set the operators were not designed
+against, with the same outcome-induction applied. If an operator then shows zero wins on
+held-out cases, that is evidence for removal; on this corpus it cannot be.
