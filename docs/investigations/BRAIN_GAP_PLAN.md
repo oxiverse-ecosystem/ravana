@@ -2295,3 +2295,33 @@ Four defects found and fixed while measuring, all mine:
 
 The old extractor at 0.67 precision emitted `sq mi`, `Inc.`, `from its own food`. This
 one cannot, because they fail maximality before any scoring happens.
+
+### P34 — two-tier memory: nothing is durable on first exposure
+
+`language/memory_tiers.py`. Complementary Learning Systems translated into an admission
+policy: an extracted proposition **never** enters semantic memory in the pass that parsed
+it. First exposure creates a non-authoritative episodic record; promotion needs at least
+one consolidation cycle, and is weighed by schema fit and novelty — two dissociable
+signals (van Kesteren et al. 2012), not one confidence number.
+
+Routing table: high-fit + low-novelty → dropped as redundant (Rescorla-Wagner blocking);
+high-fit + high-novelty → fast-track (one cycle); low-fit + high-novelty → episodic with
+replay priority; low-fit + low-novelty → dropped.
+
+Confidence is an attribution (Johnson et al. 1993): the **feature vector is stored** and
+the score is recomputed from it, so `audit()` can re-derive any admission after the fact.
+Reverse replay (Foster & Wilson 2006) gives `credit()` — a later verification boosts the
+episode that supplied the premise.
+
+End-to-end over 220 corpus definitions (`scripts/probe_memory_pipeline.py`):
+
+| bar | result |
+|---|---|
+| M1 semantic empty before any consolidation | **0 — pass (invariant)** |
+| M2 promotion rate ≥10% | **32.2% (252/785) — pass** |
+| M3 precision of promoted facts ≥0.80 | **13/15 = 0.87 — pass** |
+| tests | **9 passed** |
+
+Two defects found by M3, both mine: the relative-clause cut ran *after* the tail check, so
+a truncated span could end on a function word ("…discipline that", "…material with a");
+and punctuation/adverb tails ("place ,", "a widely") were accepted. Both closed.
