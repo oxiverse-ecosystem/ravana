@@ -2796,3 +2796,37 @@ celebrated.
 **Thread closed here, as promised.** The infobox path stores high-precision facts and
 retrieval answers from them; which attribute a person wants first is a product decision,
 not something another ranking heuristic will settle.
+
+### P49 — operators induced from traces: 4 shapes, and a structural limit
+
+`language/operator_induction.py` classifies every variable change in a verified trace
+(init / inc / mul_const / add_const / append / reassign) and keeps the shapes that recur
+across independent snippets. No hand-written operator list.
+
+| bar (declared before running) | result |
+|---|---|
+| O1 ≥3 candidates with ≥2-snippet support | **4 — pass** |
+| O2 induced set explains ≥0.80 of deltas | **0.894 — pass** |
+| O3 every candidate has an auditable example | **pass** |
+| O4 ≥2 of the 5 hand-written repair operators correspond to an induced shape | **2/5 — pass** |
+
+Induced: `init` (10 snippets), `inc_1` (4), `mul_2` (2), `reassign` (2).
+
+**Two classifier defects found and fixed while measuring:**
+- the tracer writes an unset variable as the STRING `'<unset>'`, so an `is None` test
+  classified every initialisation as a reassignment and counted it twice (init 10 +
+  reassign 13 on the same events);
+- `total 1 -> 3` in a sum loop is `+2` (adding `x`), not `x3` — a ratio test called it
+  multiply. Only powers of two are now called multiply, because they are unambiguous.
+
+**O4 is the finding, and it is a limit rather than a win.** The two hand-written operators
+that induction rediscovers are `init_change` and (loosely) `operand_swap`. The three that
+it cannot are `cmp_flip`, `bound_shift`, `range_pad` — and the reason is structural: those
+operators edit SOURCE TEXT, while traces record VALUE deltas. A comparison flip changes no
+value until a different branch runs, so no transition shape can witness it.
+
+**Conclusion:** value-trace induction is the right source for accumulator/synthesis
+operators, and the WRONG source for repair operators. Repair operators must be induced from
+*repair outcomes* — which edit actually made a failing test pass — not from execution
+values. That is the next falsifiable step, and it is cheap because the repair corpus
+already records pass/fail per candidate edit.
