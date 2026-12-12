@@ -2971,3 +2971,29 @@ inference-from-usage rather than hand-written examples.
 Remaining honest limit: arguments are inferred, so a function meaningful only on realistic
 data (e.g. parsing) will be described from toy inputs; and this runs pasted code, gated by
 `RAVANA_CODE_SANDBOX=1` (off by default).
+
+### P54 — silent read failures now say why
+
+P53's fix made snippet reading work, but both readers still returned `None` on every
+failure without recording a reason, and the turn then answered "learned that — N symbols".
+A `None` that carries no information is how four defects stayed hidden for a whole arc.
+
+`_sandbox_describe` now sets `self._code_read_reason` at each decline point
+(`sandbox_disabled`, `no_intent`, `no_code`, `no_target_variable`, `trace_empty`,
+`error:<Type>`), and when BOTH readers decline the chat path answers honestly instead of
+acknowledging the ingest.
+
+| case | before | after |
+|---|---|---|
+| readable function | "I ran it: …" | unchanged (grounded) |
+| module with no function | "learned that — 1 new code symbol…" | **"i couldn't read that code — no target variable."** |
+| unparsable snippet | "learned that — …" | same honest refusal |
+| code pasted with NO question | "learned that — …" | unchanged (**correct**: nothing was asked) |
+
+Bar check: specific reasons reach the user for the two genuine failure cases, the success
+path is untouched, and the no-question case keeps its acknowledgement — sharing code
+without asking anything is a legitimate "noted" turn.
+
+**Precision gap left open:** an unparsable snippet reports `no_target_variable` rather than
+a parse reason, because `pick_target` runs after the parse attempt without distinguishing
+the two. Worth fixing only if the distinction ever matters to a user.
