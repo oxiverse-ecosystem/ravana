@@ -119,10 +119,16 @@ def main():
         for i, ch in enumerate(chunks(text)):
             b._learn_text_two_tier("full/%s#%d" % (name, i), ch)
         b._two_tier.consolidate(2)
-        facts = [f for f in b._two_tier.memory.semantic.values()
-                 if f.subject.lower().startswith(name[:5])]
-        rels = {f.relation for f in facts if f.relation in SUBSTANTIVE}
+        # measure what RETRIEVAL can see (both tiers), not just the semantic table;
+        # measuring semantic-only reported 0 diversity while the buffer held the facts
+        from ravana.language.semantic_retrieval import facts_for
+        facts = facts_for(b._two_tier.memory, name, min_confidence=0.55, limit=50)
+        rels = {f["relation"] for f in facts if f["relation"] in SUBSTANTIVE}
         diversity[name] = (len(facts), sorted(rels))
+        print("   [%s] retrieval-visible=%d rels=%s episodic=%d semantic=%d"
+              % (name, len(facts), sorted(rels),
+                 len(b._two_tier.memory.episodic),
+                 len(b._two_tier.memory.semantic)))
         b_ans[name] = ask(b, "what is %s" % name)
         b_strategy[name] = getattr(b, "_last_strategy", None)
 

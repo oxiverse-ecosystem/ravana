@@ -54,8 +54,16 @@ def relation_phrase(relation: str) -> str:
 
 
 def facts_for(memory, subject: str, min_confidence: float = MIN_CONFIDENCE,
-              limit: int = 3) -> List[dict]:
-    """Semantic facts about `subject`, strongest first, never below the floor."""
+              limit: int = 3, include_episodic: bool = True) -> List[dict]:
+    """Facts about `subject`, strongest first, never below the floor.
+
+    Episodic records are included by default and marked `tier: "episodic"`. Reason
+    (measured, P43): the durability rule needs `fit >= 0.5`, i.e. roughly four
+    observations of a relation type, and article facts are mostly one-off - so semantic
+    memory stays `is_a`-only on ANY text volume, while the episodic buffer holds the
+    diverse relations. Durability protects permanence; answering a question does not
+    require permanence, so the reader uses the buffer and says which tier it came from.
+    """
     subj = (subject or "").strip().lower()
     if not subj:
         return []
@@ -71,7 +79,22 @@ def facts_for(memory, subject: str, min_confidence: float = MIN_CONFIDENCE,
                     "target": fact.target, "confidence": fact.confidence,
                     "provenance": list(fact.provenance),
                     "supports": fact.supports,
-                    "cycle_admitted": fact.cycle_admitted})
+                    "cycle_admitted": fact.cycle_admitted, "tier": "semantic"})
+    if include_episodic:
+        from ravana.language.memory_tiers import score as _score
+        for key, ep in getattr(memory, "episodic", {}).items():
+            if ep.subject.lower() != subj:
+                continue
+            if ep.relation.lower() in _UNINFORMATIVE:
+                continue
+            conf = _score(ep.features) * min(1.0, ep.strength)
+            if conf < min_confidence:
+                continue
+            out.append({"subject": ep.subject, "relation": ep.relation,
+                        "target": ep.target, "confidence": conf,
+                        "provenance": [ep.provenance] if ep.provenance else [],
+                        "supports": ep.confirmed, "cycle_admitted": ep.cycle_added,
+                        "tier": "episodic"})
     out.sort(key=lambda f: (_INFORMATIVE.get(f["relation"].lower(), 8),
                             -f["confidence"], -len(f["target"].split()),
                             -f["supports"]))

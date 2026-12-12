@@ -93,9 +93,20 @@ class TwoTierMemory:
         self.log: Dict[str, int] = {}
 
     # ---------- schema fit and novelty ----------
-    def schema_fit(self, relation: str) -> float:
-        """How much this relation already has a populated schema."""
+    def schema_fit(self, relation: str, include_episodic: bool = False) -> float:
+        """How much this relation already has a populated schema.
+
+        `include_episodic` exists because of a measured DEADLOCK (P42): promotion needs
+        `fit >= 0.5`, fit counted promoted facts only, so a relation type that had never
+        been promoted could never promote - the schema could not bootstrap, and full
+        articles produced 30 durable facts that were all `is_a`. Counting the episodic
+        buffer as PROVISIONAL schema breaks that circle without letting anything become
+        durable without a consolidation cycle; the buffer is exactly what a cycle acts on.
+        """
         n = sum(1 for f in self.semantic.values() if f.relation == relation)
+        if include_episodic:
+            n = sum(1 for f in list(self.semantic.values()) + list(self.episodic.values())
+                    if f.relation == relation)
         return min(1.0, n / 8.0)
 
     def class_support(self, subject: str, relation: str) -> float:
@@ -208,7 +219,8 @@ class TwoTierMemory:
                     continue
                 ep.replays += 1
                 import os as _os
-                fit = self.schema_fit(ep.relation)
+                # provisional fit: the buffer counts, so a novel relation can bootstrap
+                fit = self.schema_fit(ep.relation, include_episodic=True)
                 cls = 0.0
                 if _os.environ.get("RAVANA_CLASS_SUPPORT", "0") == "1":
                     cls = self.class_support(ep.subject, ep.relation)
