@@ -98,6 +98,42 @@ class TwoTierMemory:
         n = sum(1 for f in self.semantic.values() if f.relation == relation)
         return min(1.0, n / 8.0)
 
+    def class_support(self, subject: str, relation: str) -> float:
+        """Support from CLASS-MATES rather than from re-assertion of this subject.
+
+        Measured (P40): corroboration across sources is structurally unavailable on
+        one-summary-per-source data - relation overlap between sources is 0-1 relations
+        out of 3-5, and an ORACLE head matcher changed nothing. So the redundancy prior
+        has to operate one level up: if `gold is_a metal` is known and other metals carry
+        this relation, a new fact about gold inherits part of that support. That is
+        inductive generalisation, and it is exactly the schema mechanism from Tse et al.
+        2007 - but it can also propagate one member's mistake to its class, so caller
+        must report it separately.
+        """
+        subj = (subject or "").strip().lower()
+        parents = set()
+        for f in list(self.semantic.values()) + list(self.episodic.values()):
+            if f.relation == "is_a" and f.subject.strip().lower() == subj:
+                parents.add(f.target.strip().lower().split()[-1])
+        if not parents:
+            return 0.0
+        n = 0
+        for f in self.semantic.values():
+            if f.relation != relation:
+                continue
+            other = f.subject.strip().lower()
+            if other == subj:
+                continue
+            if other in parents:
+                n += 1          # the class itself carries the relation
+                continue
+            for g in list(self.semantic.values()) + list(self.episodic.values()):
+                if (g.relation == "is_a" and g.subject.strip().lower() == other
+                        and g.target.strip().lower().split()[-1] in parents):
+                    n += 1
+                    break
+        return min(1.0, n / 4.0)
+
     def novelty(self, subject: str, relation: str, target: str) -> float:
         """1 - best surface overlap with what is already believed for this slot."""
         cands = [f.target for f in self.semantic.values()
@@ -171,10 +207,16 @@ class TwoTierMemory:
                 if ep.cycle_added >= self.cycle:
                     continue
                 ep.replays += 1
+                import os as _os
                 fit = self.schema_fit(ep.relation)
+                cls = 0.0
+                if _os.environ.get("RAVANA_CLASS_SUPPORT", "0") == "1":
+                    cls = self.class_support(ep.subject, ep.relation)
                 conf = score(ep.features) * min(1.0, ep.strength)
                 conf = conf + (0.15 if fit >= self.fit_hi else 0.0)
-                if ep.confirmed >= 2 or (fit >= self.fit_hi and conf >= 0.6):
+                if (ep.confirmed >= 2
+                        or (fit >= self.fit_hi and conf >= 0.6)
+                        or (cls >= 0.5 and conf >= 0.6)):
                     self.semantic[key] = Fact(
                         ep.subject, ep.relation, ep.target, min(1.0, conf),
                         dict(ep.features),
