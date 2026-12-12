@@ -3488,3 +3488,43 @@ heaviest-coverage 40 → 42), but the new subjects answer at half the rate of th
 ones (31% vs 67%), and some answers are worse (`Facilities are place`, `Values are
 proscriptive prescriptive beliefs`). Long-summary extraction needs sentence-level subject
 matching — a different fix from anything tried on the gates, and the next step here.
+
+### P67 — the composer visited only listed relations; fixing that doubles coverage
+
+Diagnosing why only 33 of 113 new subjects composed, the reasons were not what I guessed:
+
+| reason | n |
+|---|---|
+| other relations present, **no template** | **70** |
+| composed | 33 |
+| identity only | 9 |
+| all targets rejected by clean_target | 1 |
+
+The bug: `order = [asked] + TYPE_ORDER + _GENERIC` — the sentence loop only ever visits
+relations **listed in that order**, and the open vocabulary the fetched summaries produce
+(`rise_on`, `create_at`, `run`) is never listed. Those facts were in the store and could
+never be said. My first fallback attempt was dead code for exactly this reason.
+
+Fix: extend `order` with every relation actually present in `by_type`, and render unknown
+relations from their own verb string, guarded by support.
+
+| | before | after |
+|---|---|---|
+| composed, 60 heaviest | 42/60 | **59/60** |
+| composed, new subjects | 33/113 (29%) | **77/113 (68%)** |
+
+Bars: coverage ≥50% of new subjects → **68% (pass)**; heaviest ≥25/60 → 59/60 (pass).
+
+**Quality is the cost, and it is below my bar.** Hand-judging 12 sampled answers: **~58%
+acceptable** against a 60% bar. The failures are the fallback's own:
+`It studys forces` (lemma + naive -s), `It creates at top pelvis`, `Structure is a
+neighbors in space`. A support guard (relation must appear ≥5 times in the store) removed
+the one-off productions and cost 19 points of coverage (96 → 77), which is the right trade
+but does not fix inflection.
+
+**Also fixed:** `alias` rendered as `It aliass network` by the generic path; it now reads
+`is also known as`.
+
+Residual for the next step: lemmatised relations need inflection (`study` → `studies`), and
+multi-word spans from parsed summaries need trimming. Both are renderer work, measurable
+with the same hand-judged sample.
