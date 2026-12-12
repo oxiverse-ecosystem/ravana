@@ -2353,3 +2353,38 @@ Five defects found by running it, all mine:
 Design consequence worth stating: **one page read once promotes nothing, by design**
 (CLS: schema fit and recurrence gate durability). The honest reply says so rather than
 claiming it learned.
+
+### P36 — does the flag make ANSWERS better? Measured: no, and the reason is architectural
+
+Multi-page ingest over 6 real Wikipedia pages, both arms reading the SAME text.
+
+| metric | arm A (shipped) | arm B (two-tier) |
+|---|---|---|
+| answers correct (raw rubric) | 3/6 | 3/6 |
+| answers correct (rubric corrected for stemming) | 5/6 | 5/6 |
+| facts stored | 46 | 40 |
+| known-bad shapes stored | yes ("is_a mi", "which has_property active") | **0** |
+| pages where the fact sets differ | — | **6/6** |
+
+**Answers are identical, by construction.** Both arms write `props_learned.jsonl`, and
+the answer path reads that store. The flag changes *what gets stored*, not *what gets
+read*. So the earlier "V2 pass" — accuracy_B ≥ 0.5 absolute — was a **vacuous pass**: a
+bar that a zero difference satisfies is not a test. Retracted, and the bar is replaced
+in the script by a strict paired-improvement requirement.
+
+**Rubric defects found while scoring (two false negatives):** insulin's answer says
+"pancreatic islets" and the rubric required the literal "pancreas"; antibiotic says
+"active against bacteria" with no "kill/inhibit". Both were correct answers scored
+wrong. Keyword matching needs stemming, and the volcano answer — "Volcano is a vent. It
+is found in Earth." — is wrong in BOTH arms (no crust/lava/magma), which is the one real
+answer-level defect on the page and is unrelated to the flag.
+
+**What the flag does buy, measured:** the stored fact sets differ on all 6 pages, the
+two-tier arm stores no known-bad shapes (the shipped arm still stores `is_a mi`), and
+hand-sampled precision is roughly at parity (~0.70 vs ~0.75) at a sample too small to
+certify a difference.
+
+**Conclusion:** the value of the two-tier path is currently in the QUALITY of what enters
+memory, and it does not reach answers because the answer path never consults
+confidence, provenance, or the audit trail. That is the next slice: make retrieval
+consume the semantic tier.
