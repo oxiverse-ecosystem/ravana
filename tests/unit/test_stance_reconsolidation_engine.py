@@ -1,5 +1,6 @@
 """Engine-level coverage for bounded stance inertia (round 2026-09-29T0823Z).
 
+
 The store-level merge is pinned in test_stance_reconsolidation.py (pure
 arithmetic, no boot). This file covers the other half of the claim: that a
 CHAT TURN actually moves the stance, which is the only thing the user
@@ -54,6 +55,12 @@ for _p in (PROJ,
 
 from ravana.chat.engine import CognitiveChatEngine  # noqa: E402
 from ravana.chat.personal_fact_store import UserStanceStore  # noqa: E402
+
+# This module boots CognitiveChatEngine three times (module-scoped fixtures, 24
+# turns each). The repo-wide 180s per-test timeout is too tight for that on a slow
+# CI shard: it has timed out three times as a SETUP error, which reads as a test
+# failure and was twice dismissed as a flake. Give it a budget instead.
+pytestmark = pytest.mark.timeout(600)
 
 TOPIC = "long evening walks"
 POSITIVE = ("i really like long evening walks.", "long evening walks are really good.")
