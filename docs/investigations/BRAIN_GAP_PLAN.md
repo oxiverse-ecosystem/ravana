@@ -3070,3 +3070,40 @@ and it is now quantified: roughly half the authored DSL's reach is authored.
 **Next falsifiable step (not done):** the ceiling is corpus diversity x extractor fidelity.
 `step: unknown` covers 108 of 291 analysable functions (37%) — an analyser blind spot, not
 an absence of idioms. Widening the corpus (other repos, web code) is the other half.
+
+### P57 — P56's "37% analyser blind spot" was wrong; the real blind spot was 3 functions
+
+**Retraction.** P56 closed with "`step: unknown` covers 108 of 291 analysable functions
+(37%) — an analyser blind spot". Sampling those 108 showed most were **not** folds at all:
+`for pat in _FORBIDDEN_PATTERNS: if re.search(...): raise PermissionError`. The bucket
+conflated three different things, and I reported the whole of it as my own failure.
+
+Split out, then fixed:
+
+| step | count (of 291) |
+|---|---|
+| append | 80 |
+| transient | 83 |
+| side_effect | 66 |
+| add | 27 |
+| assign | 26 |
+| max | 4 |
+| mul | 2 |
+| **unknown** | **3** |
+
+- `side_effect` — the loop assigns nothing: a search or a raise, not a fold.
+- `transient` — `s = sent.strip()`: assigned inside the loop but never escapes it.
+- `unknown` — a genuine idiom the analyser cannot read. **108 -> 3.**
+
+Three defects were behind the drop, each found by measurement rather than guessed:
+1. A plain assignment whose value was a Call with an unrecognised name (`s = sent.strip()`)
+   set no step at all.
+2. The `elif` chain consumed that node before the generic assignment branch could default
+   it, so my first fix was dead code — visible only because the counts did not move.
+3. **`out.append(x)` is an *expression*, not an assignment.** Scanning only Assign/AugAssign
+   had classified every append-only loop as a side effect. My own unit test caught this;
+   the corpus probe alone would not have.
+
+Bars: true `unknown` <= 15 -> **3** (pass). PBE coverage unchanged at **4/10**, space
+8 -> 12, still below the authored 18. Shapes that are not folds (`transient`, `side_effect`)
+never reach `compile_program`, so no invented behaviour is possible from them.
