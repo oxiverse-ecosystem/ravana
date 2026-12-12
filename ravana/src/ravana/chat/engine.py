@@ -8471,6 +8471,23 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             _sb = self._sandbox_describe(text, low)
             if _sb:
                 return _sb
+            # Measured (P53): describe() execs the module but never CALLS the function,
+            # so any "def f(n): ..." snippet traced nothing and the turn fell through to
+            # "learned that - 15 new code symbols". That reply is bookkeeping, not an
+            # answer. Call the function and report what it returns.
+            try:
+                from ravana.chat.code_learning import _extract_code as _xc
+                from ravana.language.code_sandbox import describe_calls as _dc
+                _code = _xc(text)
+                if _code and any(k in low for k in ("what does", "explain", "describe",
+                                                   "what will", "what is the output",
+                                                   "what's the output", "trace")):
+                    _said = _dc(_code)
+                    if _said:
+                        self._last_strategy = "code_sandbox_calls"
+                        return _said
+            except Exception:
+                pass
             try:
                 r = learner.learn(text)
                 st = learner.graph.stats()

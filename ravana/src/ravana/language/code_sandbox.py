@@ -34,11 +34,13 @@ boundary against a determined attacker.
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
-from typing import Dict, Optional
+from typing import Dict, List, Optional, Tuple
 
 MAX_OUTPUT = 4000
 
@@ -98,6 +100,151 @@ def run_snippet(source: str, timeout: int = 5,
             os.rmdir(workdir)
         except OSError:
             pass
+
+
+def _tidy(code: str) -> str:
+    """Normalise a pasted snippet before parsing.
+
+    Measured (P53): `code_learning._extract_code` returns the snippet with a trailing
+    continuation backslash, so `compile()` raised SyntaxError and the describer returned
+    None - the turn then fell through to "learned that". Sanitising here keeps the fix
+    local to the consumer rather than changing the chat extractor's format.
+    """
+    c = code or ""
+    c = c.replace(chr(13) + chr(10), chr(10)).replace(chr(13), chr(10))
+    c = c.strip()
+    while c.endswith("\\"):
+        c = c[:-1].rstrip()
+    return c
+
+
+def code_prefix(code: str):
+    """(tree, source) for the longest leading prefix that parses with a def.
+
+    The chat extractor appends the user's question to the snippet, so the raw text never
+    parses. Both infer_calls and describe_calls must use the SAME trimmed source - an
+    earlier version trimmed only inside infer_calls, so the execution harness still
+    compiled the question and failed.
+    """
+    import ast as _ast
+    code = _tidy(code)
+    lines = code.split(chr(10))
+    for cut in range(len(lines), 0, -1):
+        candidate = chr(10).join(lines[:cut])
+        try:
+            t = _ast.parse(candidate)
+        except SyntaxError:
+            continue
+        if any(isinstance(n, _ast.FunctionDef) for n in t.body):
+            return t, candidate
+    return None, code
+
+
+def infer_calls(code: str) -> List[Tuple[str, List[object]]]:
+    """Synthesise call arguments for the last `def` in a snippet.
+
+    Measured (P53): `describe()` execs the module but never CALLS the function, so any
+    snippet of the form "def f(n): ..." traces nothing and the chat path fell through to
+    a learn-acknowledgement ("learned that - 15 new code symbols"). It could run code; it
+    could not invoke it.
+
+    Argument synthesis is by USAGE, not by per-function knowledge: a parameter iterated
+    over gets a list, one used inside range() or compared with an int gets an int, one
+    concatenated with a literal gets a string. That is inference from the parse, which is
+    the honest source for guessing inputs.
+    """
+    import ast as _ast
+
+    tree, code = code_prefix(code)
+    if tree is None:
+        return []
+    fns = [n for n in tree.body if isinstance(n, _ast.FunctionDef)]
+    if not fns:
+        return []
+    fn = fns[-1]
+    params = [a.arg for a in fn.args.args]
+    if not params:
+        return [(fn.name, [])]
+
+    src = _ast.get_source_segment(code, fn) or ""
+    kinds = {}
+    for name in params:
+        if re.search(r"for\s+\w+\s+in\s+%s\b" % re.escape(name), src):
+            kinds[name] = "list"
+        elif re.search(r"range\(\s*%s\b" % re.escape(name), src):
+            kinds[name] = "int"
+        elif re.search(r"%s\s*[<>]=?\s*-?\d" % re.escape(name), src):
+            kinds[name] = "int"
+        elif re.search(r"\[\s*\w+\s+for\s+\w+\s+in\s+%s" % re.escape(name), src):
+            kinds[name] = "list"
+        elif re.search(r"%s\s*\+\s*['\"]" % re.escape(name), src):
+            kinds[name] = "str"
+        else:
+            kinds[name] = "int"
+
+    samples = {
+        "int": [3, 0],
+        "list": [[1, 2, 3], [5, 1]],
+        "str": ["ab"],
+    }
+    calls: List[Tuple[str, List[object]]] = []
+    for i in range(2):
+        args = []
+        for pos, name in enumerate(params):
+            vals = samples[kinds[name]]
+            # offset by parameter position: identical arguments to every slot cannot
+            # show a permutation ("rotate(3, 3, 3)" returns its own input)
+            args.append(vals[(i + pos) % len(vals)])
+        calls.append((fn.name, args))
+    return calls
+
+
+def describe_calls(code: str, timeout: int = 6) -> Optional[str]:
+    """Describe a function by CALLING it and reporting what it returns.
+
+    Execution-grounded: every value in the reply is a real return value from a real call.
+    If the call raises, the exception is reported as the behaviour rather than hidden.
+    """
+    tree, code = code_prefix(code)
+    if tree is None:
+        return None
+    calls = infer_calls(code)
+    if not calls:
+        return None
+    harness = (
+        "import json, sys\n"
+        "_code = compile(%r, '<snippet>', 'exec')\n"
+        "_scope = {'__name__': '__snippet__'}\n"
+        "exec(_code, _scope)\n"
+        "_out = []\n"
+        "for _name, _args in %r:\n"
+        "    try:\n"
+        "        _r = _scope[_name](*_args)\n"
+        "        _out.append([_args, 'ok', repr(_r)[:120]])\n"
+        "    except Exception as _e:\n"
+        "        _out.append([_args, type(_e).__name__, str(_e)[:80]])\n"
+        "print(json.dumps(_out))\n"
+    ) % (code, [[n, a] for n, a in calls])
+    res = run_snippet(harness, timeout=timeout)
+    ok = bool(res.get("ok"))
+    out = str(res.get("stdout") or "")
+    if not ok or not out:
+        return None
+    try:
+        rows = json.loads(out.strip().splitlines()[-1])
+    except Exception:
+        return None
+    parts = []
+    name = calls[0][0]
+    for args, status, value in rows[:2]:
+        call = "%s(%s)" % (name, ", ".join(repr(a) for a in args))
+        if status == "ok":
+            parts.append("%s returns %s" % (call, value))
+        else:
+            parts.append("%s raises %s" % (call, status))
+    if not parts:
+        return None
+    return "I ran it: " + "; ".join(parts) + "."
 
 
 def describe(code: str, target: str, timeout: int = 5) -> Optional[str]:

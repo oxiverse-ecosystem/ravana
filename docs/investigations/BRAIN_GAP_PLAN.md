@@ -2928,3 +2928,46 @@ not cover), `wrong_call` (`min` → `max`), `concat_str` (`-` → `+`).
 *syntax-shape* gap rather than a search failure. `cmp_flip` and `range_pad` still have zero
 held-out wins — but now that sites are demonstrably reachable for `cmp_flip` (it applied to
 `at_least_low` and lost), that IS evidence it is weak, which it was not before.
+
+### P53 — WHY it fails to read code: it reports that it stored the code instead of running it
+
+Root-caused instead of guessed. Handing RAVANA a snippet plus "what does this code do?"
+answered:
+
+    "learned that — 15 new code symbols, 18 new relations this snippet (…follows=18)."
+
+That is an inventory, not an answer. Four separate defects stacked up behind it:
+
+1. `describe()` exec'd the module but **never CALLED the function** — for the normal shape
+   `def f(n): ...` the traced variable stays unset, so it returned None.
+2. `code_learning._extract_code` returns the snippet **with the user's question appended**,
+   so `compile()` failed and the describer silently returned None.
+3. `infer_calls`'s prefix search trimmed the code, but `describe_calls` then compiled the
+   **untrimmed** text — the fix has to be shared by both.
+4. the extractor leaves a trailing **continuation backslash**, another SyntaxError.
+
+With those fixed, the same four snippets now answer:
+
+    "I ran it: build(3) returns [0, 1, 4]; build(0) returns []."
+    "I ran it: keep_big([1, 2, 3], 0) returns [1, 2, 3]; keep_big([5, 1], 3) returns [5]."
+    "I ran it: classify(3) returns 1; classify(0) returns 1."
+    "I ran it: rotate(3, 0, 3) returns (0, 3, 3); rotate(0, 3, 0) returns (3, 0, 0)."
+
+| bar | result |
+|---|---|
+| D1 grounded answer, no learn-ack | **4/4 — pass** |
+| D2 every value is a real return value | pass (the harness executes; nothing is fabricated) |
+| D3 ordinary chat not hijacked | pass ("what does a car do" unaffected) |
+| tests | **7 passed** |
+
+**The brain link that explains the failure.** Ivanova et al. 2020 (eLife 9:e58906) and
+Liu & Bedny 2020 (eLife 9:e59340) show code comprehension engages the domain-general
+multiple-demand system, NOT the language network. Pennington 1987 separates a *text model*
+(the tokens) from a *situation model* (what the program does). RAVANA was building only the
+text model — a graph of symbols — and answering from it. The fix makes it build the
+situation model by executing the function, which is also why argument synthesis is
+inference-from-usage rather than hand-written examples.
+
+Remaining honest limit: arguments are inferred, so a function meaningful only on realistic
+data (e.g. parsing) will be described from toy inputs; and this runs pasted code, gated by
+`RAVANA_CODE_SANDBOX=1` (off by default).
