@@ -2640,3 +2640,34 @@ counted facts by subject prefix (`gold`) rather than by retrieval's own selector
       answer time.
 Bars to declare first: ≥4/6 subjects with ≥2 retrieval-visible substantive relations,
 retrieval ≥3, accuracy ≥ parity with ≥1 gain, and precision ≥0.80 on 10 sampled answers.
+
+### P44 — pronoun attribution + one consolidation per page: buffer survives, diversity still 0
+
+Two changes, both measured on the full-article instrument:
+
+1. `propositions(assume_subject=...)` resolves singular anaphors ("it", "this") to the
+   article's subject; **plural anaphors still abstain**, because "they/these" leave the
+   antecedent set ambiguous and a wrong attribution is permanent.
+2. `_learn_text_two_tier(..., consolidate=False)` lets the caller consolidate ONCE per
+   page. Measured effect: `episodic` at question time went **0 → 48-72** records.
+
+| bar | result |
+|---|---|
+| F1 ≥4 subjects with ≥2 distinct substantive relations | **0/6 — fail** |
+| F2 retrieval fires ≥3 | **0 — fail** |
+| F3 accuracy ≥ parity with ≥1 gain | 5/6 vs 5/6 — fail |
+| retrieval-visible facts per subject | 0-3 (was 0-2) |
+
+Every visible fact about a subject is still `is_a`.
+
+**What improved and what did not:** the buffer no longer drains, and attribution lifted
+per-subject visibility slightly (antibiotic and photosynthesis now have 3). But the extra
+facts are identities, because the article states the topic's relation to other things in
+*object* position or in passives ("coins are made from it", "it was discovered by X"),
+which the extractor attributes to the other entity. Subject-position attribution alone
+cannot fix that.
+
+**Next falsifiable hypothesis (not started):** relation density per subject requires
+either (a) object-side attribution ("coins are made from it" → gold --use_for--> coins,
+using the same abstention), or (b) reading several texts *about the same entity* rather
+than one article. (a) is cheaper and directly targets the observed gap.
