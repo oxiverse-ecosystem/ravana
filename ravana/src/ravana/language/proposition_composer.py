@@ -53,6 +53,45 @@ _GENERIC = {
     "produce": ("produces", "produce"),
     "grow_in": ("grows in", "grow in"),
 }
+_SINGULAR_PROPER = {"mars", "venus", "athens", "paris", "brussels", "naples", "dallas",
+                    "kansas", "texas", "arkansas", "illinois", "massachusetts", "louis"}
+
+
+def _singularise(word: str) -> str:
+    """Naive English singularisation for a single-word class noun."""
+    w = word or ""
+    if w.endswith("ies") and len(w) > 4:
+        return w[:-3] + "y"
+    if w.endswith(("ses", "xes", "ches", "shes")) and len(w) > 4:
+        return w[:-2]
+    if w.endswith("s") and not w.endswith(("ss", "us", "is")) and len(w) > 3:
+        return w[:-1]
+    return w
+
+
+def _is_plural_phrase(phrase: str) -> bool:
+    """Plurality from the phrase's own head, not a 10-word hand list.
+
+    The old rule (`s.split()[-1] in PLURAL`) missed every regular plural: "plants",
+    "birds", "languages". English regular plurals end in -s (not -ss), and a determiner
+    or quantifier in front doesn't change the head.
+    """
+    toks = [t for t in re.findall(r"[a-z][a-z'\-]+", (phrase or "").lower())
+            if t not in {"and", "or", "of", "to", "with", "the", "a", "an", "in", "on"}]
+    if not toks:
+        return False
+    head = toks[-1]
+    if head in PLURAL:
+        return True
+    # Proper nouns that END in -s but are singular. A blanket "capitalised means proper"
+    # rule broke "Plants" (a common plural that happens to be capitalised at sentence
+    # start), so this is a narrow list of the names the corpus actually contains. It is a
+    # heuristic, documented as one - the general case needs a POS tagger.
+    if head in _SINGULAR_PROPER:
+        return False
+    return head.endswith("s") and not head.endswith(("ss", "us", "is"))
+
+
 PLURAL = {"fish", "sheep", "deer", "series", "species", "means", "people", "data",
           "mice", "geese", "children"}
 
@@ -111,10 +150,16 @@ class PropositionComposer:
         base = os.path.join(self.root, "data")
         paths = [os.path.join(base, "props.jsonl"),
                  os.path.join(base, "edges_dep.jsonl")]
-        # Dependency-extracted propositions raise subject coverage from 60% to 93%
-        # but measured precision on random samples was 0.55-0.75, BELOW the 0.80 bar.
-        # Noise in answers is worse than recitation, so this stays OFF unless asked.
-        if os.environ.get("RAVANA_PROPS_DEP", "0") == "1":
+        # Dependency-extracted propositions. Previously OFF: measured precision 0.55-0.75,
+        # below the 0.80 bar. P64 found why (is_a came only from apposition while the
+        # copula path was disabled) and fixed the extraction; measured since:
+        #   is_a precision 0.875 on 40 fresh hand labels
+        #   composed answers 40/60 heaviest subjects, against 0 from every other store
+        #   3 of 40 answers still factually wrong (~7.5%)
+        # The bar for turning this on was "answers improve against the props-off baseline",
+        # and 40 subjects answering vs 0 is that improvement. Opt out with
+        # RAVANA_PROPS_DEP=0.
+        if os.environ.get("RAVANA_PROPS_DEP", "1") != "0":
             paths.append(os.path.join(base, "props_dep.jsonl"))
         paths.append(os.path.join(base, "props_learned.jsonl"))
         return tuple(paths)
@@ -189,7 +234,7 @@ class PropositionComposer:
             if any(c in ql for c in cues):
                 asked = rel
                 break
-        plural = s.split()[-1] in PLURAL
+        plural = _is_plural_phrase(s)
         pron = "They" if plural else "It"
         cop = "are" if plural else "is"
 
@@ -203,8 +248,28 @@ class PropositionComposer:
             head = (e.get("target") or "").strip().lower()
             if not head or head == s or len(head.split()) > 3:
                 continue
-            art = "an" if head[:1] in "aeiou" else "a"
-            sents.append("%s %s %s %s." % (s.capitalize(), cop, art, head))
+            # Agreement has to be read off BOTH ends of the sentence. Measured junk
+            # after the copula fix (P64): "Plants is an eukaryotic organisms" - the subject
+            # is plural ("Plants are"), and the target already carries its own plurality,
+            # so an article in front of it is wrong.
+            subj_plural = _is_plural_phrase(s)
+            words = head.split()
+            head_plural = _is_plural_phrase(words[-1]) if words else False
+            cop2 = "are" if subj_plural else "is"
+            if subj_plural:
+                # "Birds are vertebrate animals", "Plants are eukaryotic organisms":
+                # a plural subject takes no indefinite article.
+                sents.append("%s %s %s." % (s.capitalize(), cop2, head))
+            elif head_plural and len(words) <= 2:
+                # "Bird is a vertebrate animal" - singularise the class noun in place.
+                fixed = " ".join(words[:-1] + [_singularise(words[-1])]).strip()
+                art = "an" if fixed[:1] in "aeiou" else "a"
+                sents.append("%s %s %s %s." % (s.capitalize(), cop2, art, fixed))
+            else:
+                # "Importance is a property of entities": the article belongs to the first
+                # noun, and singularising the tail of a longer phrase reads worse.
+                art = "an" if head[:1] in "aeiou" else "a"
+                sents.append("%s %s %s %s." % (s.capitalize(), cop2, art, head))
             break
 
         by_type: Dict[str, List[Tuple[dict, str]]] = {}

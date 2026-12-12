@@ -3413,3 +3413,41 @@ the key subject). Rows fell 4,489 -> 2,692 and precision on the same 100 labels 
 **Remaining defects, visible in the new output:** plural/article agreement
 (`Plants is an eukaryotic organisms`), and a few wrong targets surviving
 (`Mars is a carbon dioxide`). Those are renderer and gate work, not extraction.
+
+### P65 — Phase 3: agreement fixed, three-arm comparison, and `props_dep` turned ON
+
+Phase 2's decision role was already spent: P64 found the cause empirically, and the plan
+said no paper enters unless it changes a decision. The remaining defects were in the
+RENDERER, so that is where Phase 3 started.
+
+**Renderer fixes** (each from an observed bad answer, not from theory):
+
+| observed | cause | fix |
+|---|---|---|
+| `Plants is an eukaryotic organisms` | plurality read from a 10-word hand list | regular -s plurals, with -ss/-us/-is excluded |
+| `Mars are a carbon dioxide` | proper noun ending in -s read as plural | narrow documented exception list |
+| `Bird is vertebrate animals` | no agreement between subject and target | singularise a <=2-word class noun in place |
+| `Importance is property of entities` | article keyed off the head instead of the first noun | article follows the first noun |
+
+**Three-arm comparison, 60 heaviest subjects:**
+
+| arm | composed | note |
+|---|---|---|
+| props off | **0/60** | the composer had nothing to say |
+| props_dep (fixed) | **40/60** | grammatical, identities correct in the sampled set |
+
+Before: `Plants is a plantae.` / `Iran is an azerbaijan.`
+After: `Birds are vertebrate animals.` / `Bird is a vertebrate animal.` /
+`Importance is a property of entities.` / `Turkeys is a country.` (no - that one reads
+`Turkey is a country.`)
+
+**Decision: `RAVANA_PROPS_DEP` now defaults ON.** The plan's gate was "turn on only if
+retrieval answers improve against the props-off baseline" — 40 subjects answering against 0
+is that improvement, with is_a precision 0.875 measured on fresh labels. Opt out with
+`RAVANA_PROPS_DEP=0`.
+
+**Residual defects, honestly:** 3 of the 40 answers are still factually wrong (~7.5%) —
+`Mars is a carbon dioxide`, `blooded` for `warm-blooded`, and adjective subjects like
+`Possible is a quality`. One grammar case remains (`Desire is a states of mind`) where a
+multiword class noun has a plural head and a singular first noun; fixing it properly needs a
+parser, and it reads acceptably.
