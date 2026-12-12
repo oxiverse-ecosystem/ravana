@@ -320,6 +320,15 @@ class PropositionComposer:
             head = (e.get("target") or "").strip().lower()
             if not head or head == s or len(head.split()) > 3:
                 continue
+            # Error analysis of 77 fetched-source answers (P69): the failing identities were
+            # circular ("Motion is an object motion"), verb-formed ("Centuries are ongoing",
+            # "Reefs are ...ed") or over-long spans. Each rule below removes a category that
+            # was observed, not one that was imagined.
+            htoks = head.split()
+            if s in htoks or set(s.split()) & set(htoks):
+                continue                       # circular: the subject is its own class
+            if htoks and htoks[-1].endswith(("ing", "ed")) and len(htoks[-1]) > 4:
+                continue                       # clause/verb captured where a class belongs
             # Agreement has to be read off BOTH ends of the sentence. Measured junk
             # after the copula fix (P64): "Plants is an eukaryotic organisms" - the subject
             # is plural ("Plants are"), and the target already carries its own plurality,

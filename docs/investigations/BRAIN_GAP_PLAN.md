@@ -3562,3 +3562,41 @@ several noun phrases and the copula takes whatever follows it. Improvising more 
 heuristics here would be the vocabulary-inflation pattern this arc keeps. The honest next
 step is a **target-quality gate on fetched data**, measured with the same hand-judged
 sample — i.e. the P58-style error analysis, but pointed at the new source.
+
+### P69 — error analysis of 77 fetched-source answers: renderer is done, extraction is the ceiling
+
+Categorised every composed answer from the fetched subjects by its identity sentence:
+
+| category | n | verdict |
+|---|---|---|
+| simple identity (`Average is a value.`) | 27 | good |
+| unanchored multiword (`Keep is a fortified residence.`) | 22 | mostly good |
+| other form (no `is a` clause) | 20 | mixed |
+| circular (`Motion is an object motion.`) | 4 | **defect** |
+| verb form (`Centuries are ongoing.`) | 3 | **defect** |
+| over-long span | 1 | **defect** |
+
+Two rules added, each from an observed category: reject an identity whose target contains
+the subject (circular), and reject one whose head is a verb form.
+
+| | before | after |
+|---|---|---|
+| composed, new subjects | 77/113 (68%) | 73/114 (**64%**) |
+| composed, 60 heaviest | 59/60 | 59/60 |
+| hand-judged acceptability (12) | ~50% | **~50%** |
+
+**Quality bar (60%) is NOT met, and the coverage cost bought nothing measurable.** The
+surviving defects are upstream of the renderer:
+
+    Centuries are ongoing.     <- has_property: an adjective that is not a property
+    It takes pleasure.         <- wrong verb argument
+    Structure is a neighbors in space.  <- agreement inside a captured span
+    Behaviors include other systems organisms inanimate physical environment. <- bundled NP
+
+**Conclusion for this workstream.** Coverage bars are met (64% vs 50%; 59/60 vs 25/60).
+Quality sits at ~50% against a 60% bar, and the remaining errors are extraction errors from
+parsing multi-sentence summaries. Raising it needs a **target-quality gate on the fetched
+source**, built the same way the `is_a` defect was found: hand-label a sample of the new
+source's rows, then test a candidate constraint on a dev split. That is a new investigation,
+not more renderer work, and inventing further phrasing heuristics here would be exactly the
+vocabulary-inflation pattern this arc keeps punishing.
