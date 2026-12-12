@@ -3107,3 +3107,51 @@ Three defects were behind the drop, each found by measurement rather than guesse
 Bars: true `unknown` <= 15 -> **3** (pass). PBE coverage unchanged at **4/10**, space
 8 -> 12, still below the authored 18. Shapes that are not folds (`transient`, `side_effect`)
 never reach `compile_program`, so no invented behaviour is possible from them.
+
+### P58 — the gates FAIL is not a gate defect; it is extractor error upstream
+
+`G1_precision` = 0.715 of kept candidates against a 0.80 bar, base rate 0.674. Three
+candidate causes were separated rather than guessed.
+
+**A. Measurement (mostly cleared, with a caveat I got wrong).** `probe_gates_paired`
+reconstructs each labelled target by prefix-matching into `props_dep.jsonl`. Expanded rows
+score 0.824 vs 0.668 for unexpanded, a 0.156 gap — but **only 17 of 408 rows expanded**, so
+my probe's "reconstruction IS material" verdict overstated a 4% subgroup. Not the driver.
+
+**B. Labels (cleared).** Sampling the 92 false keeps shows real errors, not ambiguity:
+
+    sky          is_a          -> Rayleigh scattering
+    river        is_a          -> processes
+    marketplace  is_a          -> Mexico
+    carbon       has_property  -> able
+    leads        has_property  -> malleable
+    wealth       has_property  -> dependent
+
+Those are relation mis-assignment and argument-boundary errors out of the dependency
+extraction: a verb phrase taken as the class of a subject, a locative taken as a class, an
+adjective attached to the wrong head ("leads" for "lead").
+
+**C. Mechanism (the answer).** Seven label-free signals were tested on a dev half with a
+pre-declared 2x false-positive-lift adoption rule:
+
+| signal | fp rate | lift |
+|---|---|---|
+| ungrounded tokens | 0.241 | 0.93 |
+| single-token target | 0.291 | 1.12 |
+| subject echo | 0.333 | 1.29 |
+| long target (>=7 tokens) | 0.154 | **0.59** (protective) |
+
+**Nothing reached 2x.** No surface-form signal separates the false keeps from the true ones,
+so no gate added from this family can move 0.715 to 0.80 — the errors are semantic
+(which argument is the class), not formal (is the string well-formed).
+
+This matches the literature the module already cites: Mintz et al. 2009 measured feature
+families moving precision by a few points at most, and the classical precision jumps came
+from constraining candidate FORM (ReVerb, Snowball), not from more features on the same
+candidates.
+
+**Verdict: the 0.80 bar stands, the system fails it, and the fix is upstream.** The next
+mechanism is type-constrained gating — an `is_a` target must head a noun, a `use_in` target
+must head a verb phrase — which needs a POS or corpus-derived type signature, not another
+string heuristic. Adding features here would be vocabulary inflation with no measurable
+headroom, which is exactly what this arc keeps finding and should stop doing.
