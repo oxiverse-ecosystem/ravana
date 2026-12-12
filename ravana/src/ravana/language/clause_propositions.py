@@ -96,11 +96,30 @@ def _maximal_np(tok) -> Optional[str]:
     for i, t in enumerate(span):
         if t.pos_ in ("VERB",) and i > 0:
             span = span[:i]
-            words = [x.text for x in span]
-            low = [w.lower() for w in words]
             break
     if not span:
         return None
+    # RE-VALIDATE after the cut: the new last token is a different token, so a span
+    # that was complete before truncation can be left ending on a function word
+    # ("...the systematic discipline that", "...material with a"). Caught by M3.
+    # trailing punctuation is not part of the NP: "place ,"
+    while span and (span[-1].is_punct or span[-1].is_space):
+        span = span[:-1]
+    if not span:
+        return None
+    # an NP cannot end on an adverb either: "a widely"
+    while len(span) > 1 and span[-1].pos_ in ("ADV", "PART", "SCONJ", "CCONJ", "DET"):
+        span = span[:-1]
+    words = [t.text for t in span]
+    low = [w.lower() for w in words]
+    if low[-1] in _TAIL_STOP or low[-1] in _UNIT_HEADS:
+        # walk back over trailing function words rather than discarding the NP
+        while len(span) > 1 and (low[-1] in _TAIL_STOP or low[-1] in _UNIT_HEADS):
+            span = span[:-1]
+            words = [t.text for t in span]
+            low = [w.lower() for w in words]
+        if len(span) < 1 or low[-1] in _TAIL_STOP:
+            return None
     if len(span) > 12:
         return None            # over-specified: a whole clause glued in
     if low[-1] in _UNIT_HEADS:
