@@ -13,6 +13,17 @@ for p in (PROJ, PROJ / "ravana" / "src"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
+try:                                    # CI has no spaCy model; same convention as
+    import spacy                        # test_coref_abstain.py
+    spacy.load("en_core_web_sm")
+    _HAVE_MODEL = True
+except Exception:                       # pragma: no cover
+    _HAVE_MODEL = False
+
+pytestmark = pytest.mark.skipif(
+    not _HAVE_MODEL,
+    reason="spaCy model not available; clause extraction is disabled here")
+
 from ravana.language.clause_propositions import propositions  # noqa: E402
 
 
