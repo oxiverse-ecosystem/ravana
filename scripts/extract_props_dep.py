@@ -32,6 +32,30 @@ SOURCES = ["data/corpora/grounded_descriptions.txt",
 OUT = os.environ.get("RAVANA_PROPS_OUT") or os.path.join(PROJ, "data", "props_dep.jsonl")
 
 
+_PRONOUN_SUBJECTS = {"it", "they", "this", "these", "those", "he", "she", "its",
+                     "their", "there", "which"}
+
+
+def _subject_ok(tok, subject: str) -> bool:
+    """Is this clause's subject actually the key subject?
+
+    Measured (P64): only 32.9% of stored triples came from a clause whose subject was the
+    key subject or a pronoun referring to it. `relations_for` never checked, so every
+    clause in a definition paragraph was attributed to the lookup key - which is how
+    "gambling is_a spin of roulette wheel horse" and "sky is_a Rayleigh scattering" got
+    stored. Identity precision measured at 0.05 on 100 hand-labelled rows; this is why.
+    """
+    t = (getattr(tok, "text", "") or "").lower().strip()
+    s = (subject or "").lower().strip()
+    if not t:
+        return False
+    if t in _PRONOUN_SUBJECTS:
+        return True
+    if not s:
+        return False
+    return t == s or s.startswith(t) or t in s.split()
+
+
 def relations_for(subject: str, definition: str) -> list:
     """(relation, target, pattern) triples for one definition, subject forced to the key.
 
@@ -59,6 +83,18 @@ def relations_for(subject: str, definition: str) -> list:
                 if head.pos_ not in ("VERB", "AUX") or _is_negated(head):
                     continue
                 verb = head.lemma_.lower()
+                if verb == "be":
+                    # THE DEFINITIONAL FORM. "A student is a person enrolled in a school"
+                    # is the definition sentence of the corpus, and it was skipped here:
+                    # `verb != "be"` meant is_a could ONLY come from apposition (naming),
+                    # and measurement showed exactly that - 835 of 835 is_a rows carried
+                    # the appos pattern, and precision on 100 hand labels was 0.05.
+                    for c in head.children:
+                        if c.dep_ in ("attr", "acomp") and c.pos_ in ("NOUN", "PROPN"):
+                            obj = _np_text(c)
+                            if _usable(subject, obj, c.pos_):
+                                out.append(("is_a", obj,
+                                            "be|%s|%s" % (c.dep_, c.pos_)))
                 if verb and verb != "be":
                     for c in head.children:
                         if c.dep_ in ("dobj", "obj", "attr", "dative"):
@@ -86,7 +122,11 @@ def relations_for(subject: str, definition: str) -> list:
             if tok.dep_ == "appos":
                 tgt = _np_text(tok)
                 if _usable(subject, tgt, tok.pos_):
-                    out.append(("is_a", tgt, "%s|appos|%s" % (tok.dep_, tok.pos_)))
+                    # Apposition is an EQUIVALENCE OF NAME, not a class membership.
+                    # Mapping it to is_a produced "Iran is an azerbaijan" and "Plants is a
+                    # plantae": 110 of 835 is_a rows (13.2%) carried the appos|appos pattern
+                    # and drove the visible junk in composed answers (P64).
+                    out.append(("alias", tgt, "%s|appos|%s" % (tok.dep_, tok.pos_)))
     # ---- gates, each earned by a randomly sampled failure ----
     #   "many --fall--> how many miles"          : question-phrase target
     #   "children --refer_in--> case"            : metalinguistic definition filler
