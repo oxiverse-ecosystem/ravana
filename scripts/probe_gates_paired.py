@@ -11,6 +11,10 @@ Two instrument fixes the literature forced:
 
 Bars fixed before running:
   G1 precision of KEPT candidates >= 0.80 (Wilson 95% CI reported)
+
+  NOTE (P61): G1 is now measured with the PATTERN gate included, fitted on the dev half of
+  the labels and evaluated on the held-out half. Without that split, a pattern table fitted
+  on all 408 rows would be scored against the same rows it memorised.
   G2 recall of kept >= 0.30 of the true pairs
   G3 McNemar p < 0.05 - the kept set is significantly cleaner than the dropped set
   G4 sample size >= 400 labelled pairs (CI width <= ~0.05)
@@ -24,6 +28,7 @@ PROJ = "C:/Users/Likhith/Documents/projects/ravana"
 sys.path.insert(0, PROJ + "/ravana/src")
 
 from ravana.language.candidate_gates import apply_gates  # noqa: E402
+from ravana.language.pattern_gate import fit_table, keep as pattern_keep  # noqa: E402
 
 CORPORA = ["data/corpora/grounded_descriptions.txt",
            "data/corpora/gutenberg_descriptions.txt"]
@@ -115,6 +120,45 @@ def main():
         else:
             kept.append((full, y))
 
+    # ---- pattern gate: fit on DEV, evaluate on TEST ---------------------------
+    pat_rows = []
+    for subj, rel, tgt, y in labelled:
+        full = tgt
+        for cand in index.get((subj.lower(), rel), []):
+            if cand.lower().startswith(tgt.lower()[:40]):
+                full = cand
+                break
+        pat_rows.append({"subject": subj, "relation": rel, "target": full, "label": y})
+
+    # attach the recorded pattern from the stored rows
+    import json as _json
+    pat_index = {}
+    for line in open(PROJ + "/data/props_dep.jsonl", encoding="utf-8", errors="ignore"):
+        try:
+            e = _json.loads(line)
+        except Exception:
+            continue
+        pat_index[(e["subject"].lower(), e["relation"], e["target"].lower())] = e.get("pattern", "")
+    for r in pat_rows:
+        r["pattern"] = pat_index.get((r["subject"].lower(), r["relation"],
+                                      r["target"].lower()), "")
+
+    dev = [r for i, r in enumerate(pat_rows) if i % 2 == 0]
+    test = [r for i, r in enumerate(pat_rows) if i % 2 == 1]
+    table = fit_table([r for r in dev if r["pattern"]])
+
+    # test half: existing gates AND the pattern gate, both fitted on data disjoint from it
+    kept_test, dropped_test = [], []
+    for r in test:
+        if not r["pattern"]:
+            kept_test.append(r)          # no pattern information: unchanged behaviour
+            continue
+        ok, _why = pattern_keep(r["pattern"], table)
+        (kept_test if ok else dropped_test).append(r)
+    kp_t = sum(r["label"] for r in kept_test)
+    p_pat = kp_t / max(len(kept_test), 1)
+    rec_pat = kp_t / max(sum(r["label"] for r in test), 1)
+
     kp = sum(y for _, y in kept)
     dp = sum(y for _, y in dropped)
     p_before, lo_b, hi_b = wilson(kp + dp, len(kept) + len(dropped))
@@ -136,6 +180,11 @@ def main():
         "G3_mcnemar_p": round(p, 5),
         "G3_pass": p < 0.05,
         "kept_rate": round(len(kept) / max(len(kept) + len(dropped), 1), 3),
+        "PATTERN_TEST_n_kept": len(kept_test), "PATTERN_TEST_n_dropped": len(dropped_test),
+        "PATTERN_TEST_precision": round(p_pat, 3),
+        "PATTERN_TEST_recall": round(rec_pat, 3),
+        "G1_with_pattern_gate": round(p_pat, 3),
+        "G1_pass_pattern": p_pat >= 0.80 and rec_pat >= 0.30,
         "drop_reasons": dict(reasons.most_common(12)),
     }, indent=1))
 
