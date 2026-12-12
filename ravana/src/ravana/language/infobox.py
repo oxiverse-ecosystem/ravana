@@ -274,17 +274,26 @@ def definition_salience(subject: str, rows=None) -> dict:
     words = set(_WORD.findall(text))
     rows = rows if rows is not None else fetch_infobox(subject)
     out = {}
-    for rel, _val in rows:
+    for rel, val in rows:
         toks = [t for t in re.split(r"[_\s]+", rel.lower()) if len(t) > 2]
         if not toks:
             continue
-        hit = sum(1 for t in toks if t in words)
-        # single-token keys ("symbol") are strong evidence; multi-token keys need most
-        # of their tokens, otherwise "atomic number z" matches on "number" alone
-        score = hit / len(toks)
-        if len(toks) > 1 and hit < len(toks) - 1:
-            score *= 0.5
-        out[rel] = round(score, 4)
+        # A key counts only when the definition names it (or its value verbatim).
+        # Measured (P47): partial matching scored `group` 1.0 off the literal word
+        # "group" in prose, which is coincidence, not salience. Requiring every
+        # content token removes that; matching the VALUE is the stronger signal
+        # ("79" appears in "atomic number 79").
+        key_hit = sum(1 for t in toks if t in words)
+        key_ok = key_hit == len(toks)
+        val_toks = [t for t in _WORD.findall((val or "").lower()) if len(t) > 1]
+        val_hit = sum(1 for t in val_toks if t in words)
+        val_frac = (val_hit / len(val_toks)) if val_toks else 0.0
+        if key_ok:
+            out[rel] = round(1.0 + val_frac, 4)      # named explicitly, value confirms
+        elif val_frac >= 0.75 and len(val_toks) >= 1:
+            out[rel] = round(0.5 + val_frac, 4)      # value quoted in the definition
+        else:
+            out[rel] = 0.0
     return out
 
 
