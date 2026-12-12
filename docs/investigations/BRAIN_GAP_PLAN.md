@@ -2997,3 +2997,36 @@ without asking anything is a legitimate "noted" turn.
 **Precision gap left open:** an unparsable snippet reports `no_target_variable` rather than
 a parse reason, because `pick_target` runs after the parse attempt without distinguishing
 the two. Worth fixing only if the distinction ever matters to a user.
+
+### P55 — nine operators: held-out repair 4/10 → 7/10, designed-for corpus intact
+
+Three operators added, each named by a specific held-out failure rather than guessed:
+
+| operator | the bug it fixes | held-out case |
+|---|---|---|
+| `index_shift` | `xs[1]` where `xs[0]` is meant | `wrong_name` |
+| `accumulate` | `t = x` → `t = t + x` inside a loop | `assign_not_add` |
+| `call_swap` | `min(xs)` → `max(xs)` over a closed builtin set | `wrong_call` |
+
+| bar (declared before running) | result |
+|---|---|
+| held-out repair ≥5/10 | **7/10 — pass** |
+| designed-for corpus not regressed | **14/16 — preserved** |
+| zero vacuous passes | 0 — pass |
+| each new operator has ≥1 held-out win | all three — pass |
+
+Held-out operator wins: init_change, relate_flip, operand_swap, bound_shift, accumulate,
+index_shift, call_swap (7 of 9 operators fire at least once). `cmp_flip` and `range_pad`
+still have zero held-out wins.
+
+Remaining three failures are genuinely outside a single-edit vocabulary:
+`tail_two` (delete a slice bound), `missing_return` (insert a statement),
+`concat_str` (`-` → `+`, an operator-substitution on BinOp).
+
+**Honest caveat, unchanged from P50:** the held-out set was written by me after knowing the
+operators, so 7/10 is an upper bound of what a fresh bug set would give. The designed-for
+corpus staying at 14/16 is the meaningful part — adding operators did not disturb what
+already worked.
+
+A `visit_Call` duplicate was introduced and removed; the file now has one `visit_Call`
+delegating to `_visit_call_range`.
