@@ -8405,11 +8405,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         """
         import os as _os
         if _os.environ.get("RAVANA_CODE_SANDBOX", "0") != "1":
+            self._code_read_reason = "sandbox_disabled"
             return None
         if not any(p in low for p in ("what does", "what will", "explain",
                                       "describe", "run this", "execute this",
                                       "what's the output", "what is the output",
                                       "what does it print", "trace")):
+            self._code_read_reason = "no_intent"
             return None
         try:
             from ravana.chat.code_learning import _extract_code
@@ -8417,19 +8419,24 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             from ravana.language.execution_trace import ExecutionTracer
             code = _extract_code(text)
             if not code or len(code.strip()) < 10:
+                self._code_read_reason = "no_code"
                 return None
             # targets()[-1] was the loop variable in 3 of 4 probe cases, so the
             # answer explained the iterator instead of the result. pick_target
             # chooses the accumulator (most-assigned name).
             target = ExecutionTracer.pick_target(code)
             if not target:
+                self._code_read_reason = "no_target_variable"
                 return None
             said = describe(code, target)
             if not said:
+                self._code_read_reason = "trace_empty"
                 return None
             self._last_strategy = "code_sandbox_trace"
             return said
-        except Exception:
+        except Exception as exc:
+            # type only: an internal message could carry code fragments
+            self._code_read_reason = "error:" + type(exc).__name__
             return None
 
     def _maybe_code_learn_or_generate(self, user_input: str):
@@ -8486,6 +8493,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     if _said:
                         self._last_strategy = "code_sandbox_calls"
                         return _said
+                    # Both readers declined and the turn would otherwise answer with
+                    # "learned that - N symbols", which is bookkeeping dressed as an
+                    # answer. Say plainly that it could not be read, and why.
+                    reason = getattr(self, "_code_read_reason", "") or "no_function_found"
+                    self._last_strategy = "code_read_refused"
+                    return ("i couldn't read that code — %s. i can only describe a "
+                            "function by running it, and that failed here."
+                            % reason.replace("_", " "))
             except Exception:
                 pass
             try:
