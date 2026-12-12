@@ -3030,3 +3030,43 @@ already worked.
 
 A `visit_Call` duplicate was introduced and removed; the file now has one `visit_Call`
 delegating to `_visit_call_range`.
+
+### P56 — the program space can be induced, but it is narrower than the authored one
+
+`pbe.py`'s space is 18 programs I picked by hand (3 filters x 2 maps x 3 aggregates) — the
+last authored-vocabulary gap in coding. So: read the shapes out of real code instead.
+
+Corpus: **666 function definitions from this repo's own source**, 291 analysable. Each
+analysable function contributes ONE shape `(predicate, step, aggregate)`; the space is the
+set of shapes observed in **>= 2** functions.
+
+| bar (declared first) | result |
+|---|---|
+| P1 >= 30 analysable corpus functions, not written for the test | **291 — pass** |
+| P2 every induced atom has support >= 2 | pass |
+| P3 induced space solves >= 3/10 PBE tasks | **4/10 — pass** |
+| P4 induced space smaller than the authored 18 | **7 — pass** |
+
+Two wrong turns, both mine, both caught by measurement:
+
+1. **A cross product of atoms is not induction.** My first version enumerated
+   pred x step x agg over independently-observed atoms: 72 programs, 2/10 solved, and it
+   contained combinations no function in the corpus exhibits. Joint tuples fixed it
+   (14 observed, 7 executable).
+2. **`sum all` was scored against a positives-filtering program** because the examples
+   `([1,2,3], 6)` do not discriminate. Adding a negative to the example set moved it to
+   `none/add/value`, and dropped `list of squares` — which had only matched by accident.
+
+Also a genuine analyser defect: `t += x ... return t` was recorded as `agg: value`, losing
+that the aggregation lives in the *step*. Reading step-carried aggregation is what lifted
+the score honestly 2/10 -> 4/10.
+
+**The finding that matters.** The induced space is 7 shapes and covers 4 of 10 tasks; the
+authored DSL is 18 and covers 8. The four missing shapes (evens x sum/count/max) do not
+occur anywhere in this repo's code, so their presence in the authored DSL was **knowledge I
+supplied, not knowledge learned**. That is exactly the distinction the project rule draws,
+and it is now quantified: roughly half the authored DSL's reach is authored.
+
+**Next falsifiable step (not done):** the ceiling is corpus diversity x extractor fidelity.
+`step: unknown` covers 108 of 291 analysable functions (37%) — an analyser blind spot, not
+an absence of idioms. Widening the corpus (other repos, web code) is the other half.
