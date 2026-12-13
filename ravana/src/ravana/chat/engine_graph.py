@@ -761,12 +761,22 @@ class GraphMixin:
         norms: Dict[str, np.ndarray] = {}
         try:
             import csv
+            import pickle
             from ravana.ontology.attribute_encoder import LANCASTER_DIMS
             cand = os.path.join(_proj_root, "data", "cache", "word_ratings",
                                 "Lancaster_sensorimotor_norms_for_39707_words.csv")
             if not os.path.exists(cand):
                 self._lancaster_norms = norms
                 return norms
+            cache_pkl = cand + ".pkl"
+            try:
+                if os.path.exists(cache_pkl) and os.path.getmtime(cache_pkl) >= os.path.getmtime(cand):
+                    with open(cache_pkl, "rb") as pf:
+                        norms = pickle.load(pf)
+                    self._lancaster_norms = norms
+                    return norms
+            except Exception:
+                norms = {}
             with open(cand, newline="", encoding="utf-8") as f:
                 for row in csv.DictReader(f):
                     w = str(row.get("Word", "")).strip().lower()
@@ -778,6 +788,11 @@ class GraphMixin:
                             dtype=np.float64)
                     except (ValueError, KeyError, TypeError):
                         continue
+            try:
+                with open(cache_pkl, "wb") as pf:
+                    pickle.dump(norms, pf, protocol=pickle.HIGHEST_PROTOCOL)
+            except Exception:
+                pass
         except Exception:
             norms = {}
         self._lancaster_norms = norms

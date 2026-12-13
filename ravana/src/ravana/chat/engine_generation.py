@@ -2099,7 +2099,19 @@ class GenerationMixin:
         never fire; keeping the write at the choke point means it cannot drift
         out of sync with the readiness of the topic again.
         """
-        _r = self._ground_query_impl(text)
+        _g = getattr(self, "graph", None)
+        _nodes = getattr(_g, "nodes", None) if _g is not None else None
+        _cache_epoch = (getattr(self, "turn_count", 0), len(_nodes) if _nodes is not None else 0)
+        _cache = getattr(self, "_ground_query_cache", None)
+        if _cache is None or getattr(self, "_ground_query_cache_epoch", None) != _cache_epoch:
+            _cache = {}
+            self._ground_query_cache = _cache
+            self._ground_query_cache_epoch = _cache_epoch
+        if text in _cache:
+            _r = _cache[text]
+        else:
+            _r = self._ground_query_impl(text)
+            _cache[text] = _r
         try:
             _topic = (_r[0] if isinstance(_r, tuple) and _r else "") or ""
             _pbuf = getattr(self, "_prefrontal_buffer", None)

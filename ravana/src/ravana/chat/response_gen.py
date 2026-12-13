@@ -3837,9 +3837,12 @@ class ResponseGenMixin(ChainWalkerMixin):
             return None
 
     def _compose_greeting(self, valence: float, arousal: float) -> str:
-        _gen = self._compose_greeting_generative()
-        if _gen:
-            return _gen
+        # Basal-ganglia fast-path: don't cold-build the entire semantic
+        # AttractorMemory just to emit a social greeting.
+        if getattr(self, "_attractor_memory", None) is not None:
+            _gen = self._compose_greeting_generative()
+            if _gen:
+                return _gen
         if valence > 0.6:
             greeting_word = "hello"
             arousal_mark = "!" if arousal > 0.4 else "."

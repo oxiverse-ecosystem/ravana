@@ -3846,8 +3846,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             "favorite": ("favorite",),
         }
         # "what's my name" / "who am i" -> name
-        if re.search(r"\b(my name|who am i|what am i called)\b", q) or \
-                re.search(r"\bwhat'?s\s+my\s+name\b", q):
+        # PFC speech-act gating: only intercept interrogative/recall queries,
+        # NOT declarative self-disclosures like "my name is Alex and I live in Seattle".
+        _is_name_decl = bool(re.search(r"\bmy\s+name\s+is\s+[a-z]", q)) and "?" not in q
+        if (not _is_name_decl) and (
+            re.search(r"\b(who am i|what am i called|what(?:'s| is)\s+my\s+name|(?:know|remember|tell\s+me)\s+my\s+name)\b", q)
+            or (re.search(r"\bmy\s+name\b", q) and "?" in q)
+        ):
             _v = pf.get("i", "name") if pf else None
             if _v is not None and not getattr(_v, "superseded", False):
                 return f"your name is {_v.value}."
@@ -9570,6 +9575,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # above: it guarantees every turn starts with a clean slot regardless of
         # which path it takes out.
         self._pending_web_evidence = None
+        # PFC-BG working-memory gating (Frank, Loughry & O'Reilly 2001): clear
+        # transient web-search candidates at turn boundaries to prevent
+        # proactive interference (stale lookups leaking into the next turn's
+        # metacognitive_uncertainty fallback).
+        self._last_web_cands = []
+        self._last_web_plausibility = 0.0
+        self._last_web_trust = 0.0
         # FIX (round 2026-09-14): advance turn_count and tick the RNG at the
         # TOP of process_turn, BEFORE any early return. Otherwise short-circuit
         # paths skip both, breaking the determinism contract.
