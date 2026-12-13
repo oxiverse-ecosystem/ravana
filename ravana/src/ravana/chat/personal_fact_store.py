@@ -423,6 +423,19 @@ class UserStanceStore:
         input and can revise it. No per-topic table, no retraining.
         """
         key = topic.lower().strip()
+        # Amygdala/insula transient affect vs. vmPFC/OFC stable attitude
+        # separation (Salzman & Fusi 2010): bare transient emotional states
+        # ("scared", "exhausted", "sad") are handled by empathy, NOT stored
+        # as durable dispositional stances ("you're for scared").
+        _TRANSIENT_AFFECT_STATES = {
+            "scared", "afraid", "frightened", "terrified", "anxious", "nervous",
+            "worried", "stressed", "overwhelmed", "exhausted", "tired", "drained",
+            "sad", "depressed", "lonely", "upset", "hurt", "angry", "furious",
+            "mad", "frustrated", "annoyed", "happy", "glad", "excited", "bored",
+            "confused", "lost", "ashamed", "guilty", "embarrassed", "fine", "okay",
+        }
+        if key in _TRANSIENT_AFFECT_STATES:
+            return
         # Normalize garbled meta-topics from "changed my mind - X is Y"
         # disclosures (topic becomes "mind - X" or "changed"). If the topic
         # contains " - ", keep the part after it.

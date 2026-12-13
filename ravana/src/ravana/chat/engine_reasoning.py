@@ -2381,13 +2381,39 @@ class ReasoningMixin:
             elif parsed[0] == "name":
                 ack = f"nice to meet you, {parsed[2]}! i'll remember that."
             elif parsed[0] == "like":
-                _obj = parsed[2]
-                _verb = parsed[1]
-                if _obj.strip() in ("you", "u", "ur", "your"):
-                    _verb = "love" if _verb == "love" else "like"
-                    ack = f"aw, i {_verb} you too."
+                # Left-IFG / dlPFC anaphora resolution & vmPFC valuation recode:
+                # if this utterance reversed a previously-held stance (e.g.
+                # "actually I got tired of jazz, I hate it now"), surface the
+                # resolved reversal topic instead of echoing an unresolved
+                # pronoun ("you hate it now").
+                _rev = self.user_model.opinions.last_reversal
+                if _rev is not None:
+                    _rev_topic = _rev[0]
+                    _rev_old = _rev[1]
+                    if _rev_old > 0.25:
+                        _prior = "you were for it before"
+                    elif _rev_old < -0.25:
+                        _prior = "you were against it before"
+                    else:
+                        _prior = "you weren't sure before"
+                    ack = (f"got it — you've changed your mind about "
+                           f"{_rev_topic}; i'll remember ({_prior}).").lower()
+                    self.user_model.opinions.clear_last_reversal()
                 else:
-                    ack = f"good to know — you {_verb} {_obj}. i'll keep that in mind."
+                    _obj = parsed[2]
+                    _verb = parsed[1]
+                    if _obj.strip() in ("you", "u", "ur", "your"):
+                        _verb = "love" if _verb == "love" else "like"
+                        ack = f"aw, i {_verb} you too."
+                    else:
+                        # Resolve bare pronominal objects ("it", "it now", "that", "them")
+                        # against the prefrontal discourse referent buffer if available.
+                        _obj_toks = _obj.strip().lower().split()
+                        if _obj_toks and _obj_toks[0] in ("it", "that", "this", "them"):
+                            _pbuf = getattr(self, "_prefrontal_buffer", None) or []
+                            if _pbuf:
+                                _obj = _pbuf[-1]
+                        ack = f"good to know — you {_verb} {_obj}. i'll keep that in mind."
             else:
                 ack = "got it — thanks for telling me."
 

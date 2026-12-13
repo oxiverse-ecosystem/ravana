@@ -366,15 +366,26 @@ class SubAnswerSynthesizer:
             
             # Add transition for non-first utterances
             if not utt["is_first"] and utt["transition"]:
-                # Decide whether to use the transition as a lead-in or embedded
-                if random.random() < 0.6:
-                    # Transition as separate lead-in phrase
-                    transition_text = utt["transition"][0].upper() + utt["transition"][1:]
-                    text = f"{transition_text}, {text[0].lower()}{text[1:]}"
+                # Left-IFG syntactic frame & prosodic boundary control:
+                # transitions ending in subordinating conjunctions/verbs
+                # ("this typically happens when", "the reason is", "this occurs
+                # through") integrate directly into the clause WITHOUT a comma;
+                # adverbial discourse markers ("at its core", "in practical terms")
+                # take a comma. Always capitalize sentence-initial transitions.
+                _tr = utt["transition"].strip()
+                _tr_cap = _tr[0].upper() + _tr[1:] if _tr else ""
+                _last_word = _tr.lower().split()[-1] if _tr else ""
+                _SUBORDINATING_ENDINGS = {
+                    "when", "because", "is", "are", "involves", "through",
+                    "by", "from", "to", "that", "as", "like", "with", "of",
+                }
+                if _last_word in _SUBORDINATING_ENDINGS:
+                    text = f"{_tr_cap} {text[0].lower()}{text[1:]}"
                 else:
-                    # Transition embedded at start
-                    text = f"{utt['transition']} {text[0].lower()}{text[1:]}"
+                    text = f"{_tr_cap}, {text[0].lower()}{text[1:]}"
             
+            # Normalize duplicate terminal punctuation (e.g. "Rayleigh scattering..")
+            text = re.sub(r"\.{2,}$", ".", text)
             sentences.append(text)
         
         if not sentences:
