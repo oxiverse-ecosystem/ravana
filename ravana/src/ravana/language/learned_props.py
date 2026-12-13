@@ -113,7 +113,95 @@ _QUESTION_START = ("what", "who", "why", "how", "when", "where", "which", "does"
                    "do", "did", "is", "are", "was", "were", "can", "could", "should")
 
 
-def extract_sentence(text: str) -> List[Tuple[str, str, str]]:
+_NON_VERB_STOP = {
+    "a", "an", "the", "this", "that", "these", "those", "it", "they", "i", "we",
+    "you", "he", "she", "my", "your", "our", "their", "his", "her", "its",
+    "is", "are", "was", "were", "be", "am", "been", "being",
+    "can", "could", "will", "would", "should", "may", "might", "must",
+    "do", "does", "did", "not", "no", "yes", "and", "or", "but", "so", "yet",
+    "in", "on", "at", "to", "for", "of", "with", "by", "from", "as", "into",
+    "through", "over", "under", "around", "about", "between", "among",
+    "which", "who", "whom", "whose", "what", "why", "how", "when", "where",
+    "very", "too", "also", "just", "often", "always", "never", "usually",
+    "sometimes", "typically", "generally", "there", "here", "more", "most",
+    "some", "many", "few", "all", "every", "each", "both", "such",
+}
+_SVO_PREPS = {
+    "in", "at", "on", "with", "to", "for", "by", "into", "through", "from",
+    "over", "under", "around", "of", "near", "across", "against", "during",
+}
+_ADVERB_SKIP = {
+    "often", "always", "never", "usually", "typically", "generally",
+    "sometimes", "also", "just", "really", "actually", "mostly", "only",
+}
+
+
+def _extract_svo_construction(
+    t: str, pos_map: Optional[Dict[str, str]] = None
+) -> List[Tuple[str, str, str]]:
+    """Construction-Grammar SVO fallback for arbitrary verbs (LIFG/pSTG analog).
+
+    Extracts (subject, verb[_prep], object) when a declarative sentence uses
+    an open-vocabulary verb outside `_REL_KEYWORDS` (e.g. "bees pollinate
+    flowers", "cheetahs run at 70 mph", "dolphins sleep with one eye open").
+    """
+    raw_tokens = [w.strip(",;:!.") for w in t.split()]
+    tokens = [w for w in raw_tokens if w]
+    if len(tokens) < 3:
+        return []
+    first_low = tokens[0].lower()
+    if first_low in _SUBJECT_STOP or first_low in _QUESTION_START:
+        return []
+
+    pm = pos_map or {}
+    # Find the main predicate verb in slots 1..4 (after a 1-4 word subject NP).
+    limit = min(len(tokens) - 1, 5)
+    for idx in range(1, limit):
+        w_low = tokens[idx].lower()
+        if not re.match(r"^[a-z]{2,}$", w_low):
+            continue
+        if w_low in _ADVERB_SKIP or w_low in _NON_VERB_STOP:
+            continue
+        pos = (pm.get(w_low) or "").lower()
+        is_verb = False
+        if pos == "verb":
+            is_verb = True
+        elif pos in ("adj", "adv", "prep", "det", "pron", "conj"):
+            is_verb = False
+        elif w_low.endswith(("ed", "ize", "ise", "ify", "ates", "ated")):
+            is_verb = True
+        elif idx == 1 and (not pos or (idx + 1 < len(tokens) and tokens[idx + 1].lower() in _SVO_PREPS)):
+            # Positional SVO slot (NP1 + V + NP2/PP) when lexicon lacks a verb tag
+            # or when followed immediately by a verb-particle/preposition ("sleep with").
+            is_verb = True
+        if not is_verb:
+            continue
+
+        subj_words = [
+            w.lower() for w in tokens[:idx]
+            if w.lower() not in _SUBJECT_STOP and w.lower() not in _ADVERB_SKIP
+        ]
+        if not subj_words:
+            continue
+        subj = " ".join(subj_words[-2:])
+        if len(subj) < 3 or subj in ("there", "here"):
+            continue
+
+        rel = w_low
+        tgt_start = idx + 1
+        if tgt_start + 1 < len(tokens) and tokens[tgt_start].lower() in _SVO_PREPS:
+            rel = f"{w_low}_{tokens[tgt_start].lower()}"
+            tgt_start += 1
+        target = _clean(" ".join(tokens[tgt_start:]))
+        if not target:
+            continue
+        return [(subj, rel, target)]
+    return []
+
+
+def extract_sentence(
+    text: str, pos_map: Optional[Dict[str, str]] = None
+) -> List[Tuple[str, str, str]]:
     """(subject, relation, target) from an arbitrary declarative sentence.
 
     This is the general ingest path the standing rule requires: a learner that
@@ -169,6 +257,8 @@ def extract_sentence(text: str) -> List[Tuple[str, str, str]]:
             continue
         seen.add(key)
         out.append((subj, rel, target))
+    if not out:
+        out.extend(_extract_svo_construction(t, pos_map=pos_map))
     return out
 
 
@@ -238,14 +328,16 @@ class LearnedProps:
             return 0
         return len(rows)
 
-    def add_sentence(self, text: str, source: str = "chat") -> int:
+    def add_sentence(
+        self, text: str, source: str = "chat", pos_map: Optional[Dict[str, str]] = None
+    ) -> int:
         """Ingest an arbitrary declarative sentence (chat turn or fetched page).
 
         Provenance is stored per row so a bad fact can be traced to the turn or
         URL that supplied it and withdrawn, instead of living on untraceable.
         """
         rows = []
-        for subj, rel, target in extract_sentence(text):
+        for subj, rel, target in extract_sentence(text, pos_map=pos_map):
             key = (subj, rel, target.lower())
             if key in self._keys:
                 continue
