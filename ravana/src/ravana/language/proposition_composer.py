@@ -368,6 +368,14 @@ class PropositionComposer:
                 t = _clean_target(e.get("target") or "")
             if not t:
                 continue
+            # N400 coherence guard: reject open-vocabulary dep-parsed targets
+            # that contain an unexpected capitalized proper noun (e.g. literary
+            # character names like "disagreeable Taylor" leaking into "consciousness").
+            if (rel not in TYPE_ORDER and rel not in _GENERIC
+                    and e.get("source") == "dep"
+                    and re.search(r"\b[A-Z][a-z]+\b", t)
+                    and not any(w.lower() in s for w in re.findall(r"\b[A-Z][a-z]+\b", t))):
+                continue
             by_type.setdefault(rel, []).append((e, t))
 
         order = (([asked] if asked else [])

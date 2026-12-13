@@ -341,11 +341,16 @@ class HarmIntentGate:
         # Fast-path trivial greetings/acknowledgments (basal-ganglia gating):
         # after Stage-1 regexes pass, short social openers cannot carry subtle
         # harm intent, so skip heavy Stage-2/3 embedding machinery.
-        _low_clean = low.strip(" ?!.,")
+        _low_clean = low.strip(" ?!.,").replace("'", "")
         if re.match(
             r"^(?:hi|hello|hey|yo|sup|howdy|greetings|good\s+(?:morning|afternoon|evening|night)|"
-            r"bye|goodbye|thanks|thank\s+you|ok|okay|yes|no|sure|cool|nice)"
-            r"(?:\s+(?:there|everyone|all|ravana|friend))?$",
+            r"bye|goodbye|see\s+you|farewell|thanks|thank\s+you|ok|okay|yes|no|sure|cool|nice)"
+            r"(?:(?:\s+for\s+\w+)?(?:,\s*|\s+)(?:there|everyone|all|ravana|friend|bye|goodbye))?$",
+            _low_clean,
+        ) or re.match(
+            r"^(?:how\s+(?:are|is|r)\s+(?:you|u|ya|it\s+going|things|life)"
+            r"(?:\s+(?:doing|feeling|going|been|today)){0,2}|"
+            r"how\s+(?:you|u)\s+(?:doin|doing|feeling|going|been)(?:\s+today)?)$",
             _low_clean,
         ):
             return HarmIntentResult(HarmIntentResult.CATEGORY_NONE, 0.0, 0)

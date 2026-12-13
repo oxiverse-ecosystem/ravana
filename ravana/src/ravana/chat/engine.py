@@ -8346,7 +8346,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if store is None:
                 store = LearnedProps()
                 self._learned_props = store
-            added = store.add_sentence(text, source="chat")
+            _pos = getattr(self, "_concept_pos", None)
+            added = store.add_sentence(text, source="chat", pos_map=_pos)
             if not added:
                 return 0
             # Make the subject answerable: a subject with propositions but no
@@ -8354,7 +8355,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             defs = getattr(self, "_definitions", None)
             if defs is not None:
                 from ravana.language.learned_props import extract_sentence
-                for subj, _rel, _tgt in extract_sentence(text):
+                for subj, _rel, _tgt in extract_sentence(text, pos_map=_pos):
                     if subj not in defs and len(text.strip()) <= 200:
                         defs[subj] = text.strip()
             comp = getattr(self, "_prop_composer", None)
@@ -12167,6 +12168,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         if _wellbeing_fuzzy and (not subject or subject.lower() in (
                 "today", "day", "you", "how", "doing", "feeling", "going")):
             subject = "how"
+        elif re.search(r"\b(bye|goodbye|see\s*you|good\s*night|farewell)\b", _t_social) and not re.match(
+            r"^\s*(?:what|define|explain|meaning)\b", _t_social
+        ):
+            subject = "bye"
         if not subject:
             # Set default subject for chitchat/social queries to route them correctly
             t = user_input.lower().strip(" ?!.,")

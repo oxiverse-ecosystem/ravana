@@ -585,6 +585,17 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
         if _sing and _sing != s and _sing in engine._definitions:
             print(f"  [consult_internal] singularized {s!r} -> {_sing!r}")
             s = _sing
+        elif " " in s:
+            for _tok in reversed(s.split()):
+                if _tok in engine._definitions:
+                    print(f"  [consult_internal] entity-head {s!r} -> {_tok!r}")
+                    s = _tok
+                    break
+                _tsing = _singularize_subject(_tok)
+                if _tsing and _tsing in engine._definitions:
+                    print(f"  [consult_internal] entity-head {s!r} -> {_tsing!r}")
+                    s = _tsing
+                    break
     # ── Attribute questions ("what is the capital of peru") ──────────────────
     # MEASURED DEFECT: three phrasings of one intent, three behaviours, and the most
     # confident one was wrong ("peru is a country. it borders north..."). The grounder
@@ -609,32 +620,40 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
         except Exception as _e:
             print(f"  [consult_internal] attribute path failed: {_e!r}")
 
+    _is_why_q = bool(re.match(r"^\s*why\b", _q.lower())) if _q else False
+    _CAUSAL_MARKERS = (
+        "because", "due to", "cause", "causes", "caused", "scatter", "scatters",
+        "scattering", "results in", "leads to", "since ", "so that", "reason",
+        "mechanism", "therefore", "thus",
+    )
+
     if hasattr(engine, "_definitions") and s in engine._definitions:
         # Conversationalize before handing the stored text back: this is the site
         # that emitted verbatim encyclopedia prose ("Water is a transparent,
         # tasteless, odourless liquid (H2O)..."), measured at 52% recitation with
         # a 0.00 stance rate. Fail-open to the verbatim text on any error.
         _txt = engine._definitions[s]
-        # Composition path (flag, default off): build the answer from stored
-        # propositions instead of reciting the sentence. Falls through when the
-        # store cannot supply two propositions.
-        try:
-            _comp = engine._composed_answer(s, getattr(engine, "_last_user_input", "") or "")
-            if _comp:
-                _ans = InternalAnswer(_comp, "composed")
-                print(f"  [consult_internal] COMPOSED {_comp[:80]!r}")
-                return _ans
-        except Exception:
-            pass
-        try:
-            _conv = engine._converse_definition(s, _txt)
-            if _conv:
-                _txt = _conv
-        except Exception:
-            pass
-        _ans = InternalAnswer(_txt, "definition")
-        print(f"  [consult_internal] HIT definition len={len(_ans.text)} preview={_ans.text[:120]!r}")
-        return _ans
+        if not (_is_why_q and not any(m in _txt.lower() for m in _CAUSAL_MARKERS)):
+            # Composition path (flag, default off): build the answer from stored
+            # propositions instead of reciting the sentence. Falls through when the
+            # store cannot supply two propositions.
+            try:
+                _comp = engine._composed_answer(s, getattr(engine, "_last_user_input", "") or "")
+                if _comp:
+                    _ans = InternalAnswer(_comp, "composed")
+                    print(f"  [consult_internal] COMPOSED {_comp[:80]!r}")
+                    return _ans
+            except Exception:
+                pass
+            try:
+                _conv = engine._converse_definition(s, _txt)
+                if _conv:
+                    _txt = _conv
+            except Exception:
+                pass
+            _ans = InternalAnswer(_txt, "definition")
+            print(f"  [consult_internal] HIT definition len={len(_ans.text)} preview={_ans.text[:120]!r}")
+            return _ans
     if hasattr(engine, "hippocampal_buffer"):
         try:
             obj = engine.hippocampal_buffer.query(s, "is_a") or engine.hippocampal_buffer.query(s, "definition")
@@ -698,6 +717,9 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
                     conf = 0.5
             if value:
                 text = str(value).strip()
+                if _is_why_q and not any(m in text.lower() for m in _CAUSAL_MARKERS):
+                    text = ""
+            if value and text:
                 if conf < 0.6:
                     # A single unverified web snippet is not settled knowledge.
                     text = "i picked up that " + text[0].lower() + text[1:]
