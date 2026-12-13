@@ -539,6 +539,30 @@ def _singularize_subject(word: str) -> str:
     return ""
 
 
+def _attr_table(engine):
+    """Learned attribute index, built from the store on first use (cached on the engine).
+
+    The vocabulary is mined from ingested text (see ravana.language.attribute_index), not
+    authored here: the store yields 61 attribute words with "capital" the most frequent.
+    """
+    tbl = getattr(engine, "_attr_table", None)
+    if tbl is not None:
+        return tbl
+    try:
+        from ravana.language import attribute_index as _AI
+        comp = getattr(engine, "_prop_composer", None)
+        if comp is None:
+            from ravana.language.proposition_composer import PropositionComposer
+            comp = PropositionComposer()
+            engine._prop_composer = comp
+        rows = [e for rs in (getattr(comp, "by_subject", {}) or {}).values() for e in rs]
+        tbl = _AI.learn(rows)
+        engine._attr_table = tbl
+        return tbl
+    except Exception:
+        return {}
+
+
 def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
     """Before reaching for the web, consult RAVANA's consolidated internal
     memory (definitions + hippocampal facts + graph), assembling a coherent
@@ -561,6 +585,30 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
         if _sing and _sing != s and _sing in engine._definitions:
             print(f"  [consult_internal] singularized {s!r} -> {_sing!r}")
             s = _sing
+    # ── Attribute questions ("what is the capital of peru") ──────────────────
+    # MEASURED DEFECT: three phrasings of one intent, three behaviours, and the most
+    # confident one was wrong ("peru is a country. it borders north..."). The grounder
+    # keeps the topic noun and drops the relation, so a question ASKING FOR an attribute
+    # was answered as a question ABOUT the entity. Binding happens here, before any
+    # definition lookup; when the store cannot supply the relation it FAILS CLOSED with a
+    # named miss rather than reciting the topic blurb.
+    _q = getattr(engine, "_last_user_input", "") or ""
+    if _q:
+        try:
+            from ravana.language import attribute_index as _AI
+            _tbl = _attr_table(engine)
+            if _AI.parse_question(_q, _tbl):
+                _a = _AI.answer(_q, s, _tbl)
+                if _a:
+                    print(f"  [consult_internal] ATTRIBUTE {_a[:70]!r}")
+                    return InternalAnswer(_a, "attribute")
+                _attr, _owner = _AI.parse_question(_q, _tbl)
+                print(f"  [consult_internal] ATTRIBUTE MISS {_attr} of {_owner!r} (failing closed)")
+                return InternalAnswer("i know the word %r, but not %s's %s."
+                                      % (_attr, _owner, _attr), "attribute_miss")
+        except Exception as _e:
+            print(f"  [consult_internal] attribute path failed: {_e!r}")
+
     if hasattr(engine, "_definitions") and s in engine._definitions:
         # Conversationalize before handing the stored text back: this is the site
         # that emitted verbatim encyclopedia prose ("Water is a transparent,

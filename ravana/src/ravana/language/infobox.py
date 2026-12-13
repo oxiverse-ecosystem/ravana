@@ -61,6 +61,67 @@ def _relation_of(key: str) -> str:
     return k or ""
 
 
+def _split_params(block: str) -> List[str]:
+    """Split an infobox body into parameters at TOP-LEVEL pipes only.
+
+    MEASURED DEFECT: the body was split on newlines and only lines starting with "|" were
+    read. Wikipedia infoboxes are written either inline (many params on one line) or with
+    nested templates ({{flag|Peru}}, {{nowrap|...}}) whose own pipes and braces broke the
+    naive split -- the Peru article yielded 2 attributes, and neither was `capital`, so
+    "what is the capital of peru" had nothing to answer from. Nesting is tracked here so
+    pipes inside {{...}}, [[...]] and <ref>...</ref> never split a parameter.
+    """
+    params: List[str] = []
+    buf: List[str] = []
+    tcur = tpar = lbr = 0
+    i = 0
+    n = len(block)
+    while i < n:
+        pair = block[i:i + 2]
+        if pair == "{{":
+            tcur += 1
+            buf.append(pair)
+            i += 2
+            continue
+        if pair == "}}":
+            tcur = max(0, tcur - 1)
+            buf.append(pair)
+            i += 2
+            continue
+        if pair == "[[":
+            lbr += 1
+            buf.append(pair)
+            i += 2
+            continue
+        if pair == "]]":
+            lbr = max(0, lbr - 1)
+            buf.append(pair)
+            i += 2
+            continue
+        ch = block[i]
+        if ch == "<":
+            tag = re.match(r"<\s*/?\s*([a-zA-Z0-9]+)", block[i:])
+            if tag and tag.group(1).lower() in ("ref", "nowiki", "math", "small", "gallery"):
+                tpar += 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == ">" and tpar > 0:
+            tpar -= 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "|" and tcur == 0 and lbr == 0 and tpar == 0:
+            params.append("".join(buf))
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    params.append("".join(buf))
+    return [p.strip() for p in params if p.strip()]
+
+
 def parse_infobox(wikitext: str) -> List[Tuple[str, str]]:
     """(relation, value) pairs from the first {{Infobox ...}} block."""
     m = re.search(r"\{\{\s*Infobox", wikitext, re.I)
@@ -69,22 +130,31 @@ def parse_infobox(wikitext: str) -> List[Tuple[str, str]]:
     start = m.start()
     depth = 0
     end = len(wikitext)
-    for i in range(start, len(wikitext) - 1):
+    i = start
+    while i < len(wikitext) - 1:
         pair = wikitext[i:i + 2]
         if pair == "{{":
             depth += 1
-        elif pair == "}}":
+            i += 2
+            continue
+        if pair == "}}":
             depth -= 1
             if depth == 0:
                 end = i + 2
                 break
+            i += 2
+            continue
+        i += 1
     block = wikitext[start:end]
+    # The outer {{Infobox ...}} wrapper must be stripped first: _split_params counts
+    # nesting from zero, and a block that still opens with "{{" sits at depth 1 forever,
+    # so no pipe ever qualified as top-level (measured: 1 "parameter" from a 40-key box).
+    _open = block.find("{{")
+    _close = block.rfind("}}")
+    body_block = block[_open + 2:_close] if _open >= 0 and _close > _open else block
     out: List[Tuple[str, str]] = []
     seen = set()
-    for line in block.split("\n"):
-        if not line.strip().startswith("|"):
-            continue
-        body = line.strip()[1:]
+    for body in _split_params(body_block):
         if "=" not in body:
             continue
         key, _, value = body.partition("=")

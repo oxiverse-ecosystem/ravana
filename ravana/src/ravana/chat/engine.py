@@ -9196,24 +9196,52 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         "may refer to", "may also refer to",
                         "topics referred to by the same", "most often refers to",
                         "is the name of")):
-                    _subj = ""
+                    # An attribute question must not be answered with a clarifying
+                    # question: "what is australia's capital" resolved to
+                    # "australia's capital is canberra" and was then REPLACED here by
+                    # "Capital could mean a few different things". A relation the store
+                    # can actually resolve outranks a pointer-page hedge.
+                    _attr_done = False
                     try:
-                        _staged = getattr(self, "_source_gate_ctx", None)
-                        _subj = (getattr(_staged, "subject", "") or "").strip()
+                        from ravana.language import attribute_index as _AI
+                        _tbl = getattr(self, "_attr_table", None)
+                        if _tbl is None:
+                            _comp = getattr(self, "_prop_composer", None)
+                            if _comp is not None:
+                                _rows = [e for rs in (getattr(_comp, "by_subject", {}) or {}).values()
+                                         for e in rs]
+                                _tbl = _AI.learn(_rows)
+                                self._attr_table = _tbl
+                        if _tbl:
+                            _a = _AI.answer(user_input, "", _tbl)
+                            if _a:
+                                response = _a
+                                _attr_done = True
                     except Exception:
+                        pass
+                    if _attr_done:
+                        if getattr(self, "_trace_enabled", False):
+                            print("  [emit] pointer-page reply replaced with the "
+                                  "resolved attribute answer")
+                    else:
                         _subj = ""
-                    if not _subj:
-                        _words = [w.strip("?,.") for w in user_input.split()]
-                        _subj = next((w for w in _words
-                                      if len(w) > 2 and w.lower() not in
-                                      ("what", "who", "why", "how", "the", "is",
-                                       "are", "does", "tell", "about")), "")
-                    _subj_cap = _subj[:1].upper() + _subj[1:] if _subj else "that"
-                    response = (f"hmm, {_subj_cap} could mean a few different "
-                                f"things — which one do you mean?")
-                    if getattr(self, "_trace_enabled", False):
-                        print("  [emit] pointer-page reply replaced with a "
-                              "clarifying question")
+                        try:
+                            _staged = getattr(self, "_source_gate_ctx", None)
+                            _subj = (getattr(_staged, "subject", "") or "").strip()
+                        except Exception:
+                            _subj = ""
+                        if not _subj:
+                            _words = [w.strip("?,.") for w in user_input.split()]
+                            _subj = next((w for w in _words
+                                          if len(w) > 2 and w.lower() not in
+                                          ("what", "who", "why", "how", "the", "is",
+                                           "are", "does", "tell", "about")), "")
+                        _subj_cap = _subj[:1].upper() + _subj[1:] if _subj else "that"
+                        response = (f"hmm, {_subj_cap} could mean a few different "
+                                    f"things — which one do you mean?")
+                        if getattr(self, "_trace_enabled", False):
+                            print("  [emit] pointer-page reply replaced with a "
+                                  "clarifying question")
             except Exception:
                 pass
             # H3 answer-construction hook (opt-in via RAVANA_EDGE_CHOICE=1).
@@ -9396,6 +9424,39 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
 
     def _process_turn_impl(self, user_input: str) -> str:
         """Process input and generate a response, auto-learning when needed."""
+        # ── Attribute questions, bound before any other branch ───────────────
+        # "what is the currency of kenya" reached neither the composer nor the
+        # definition path: it grounded to the word `currency` and fell out as "i don't
+        # really have a solid grasp on that". The relation was in the store the whole
+        # time (an infobox row), so the lookup has to happen BEFORE the branches that
+        # only see a topic noun. Fail closed with a named miss when the relation is
+        # absent: reciting a country blurb for "capital of peru" was the original defect.
+        try:
+            from ravana.language import attribute_index as _AI
+            _atbl = getattr(self, "_attr_table", None)
+            if _atbl is None:
+                _comp = getattr(self, "_prop_composer", None)
+                if _comp is None:
+                    from ravana.language.proposition_composer import PropositionComposer
+                    _comp = PropositionComposer()
+                    self._prop_composer = _comp
+                _rows = [e for rs in (getattr(_comp, "by_subject", {}) or {}).values()
+                         for e in rs]
+                _atbl = _AI.learn(_rows)
+                self._attr_table = _atbl
+            _parsed = _AI.parse_question(user_input, _atbl)
+            if _parsed:
+                _ans = _AI.answer(user_input, "", _atbl)
+                if _ans:
+                    if getattr(self, "_trace_enabled", False):
+                        print("  [trace]   attribute answered: %r" % (_ans[:70],))
+                    return _ans
+                _attr, _owner = _parsed
+                if getattr(self, "_trace_enabled", False):
+                    print("  [trace]   attribute miss: %s of %r" % (_attr, _owner))
+                return "i know the word %r, but not %s's %s." % (_attr, _owner, _attr)
+        except Exception:
+            pass
         # ── Local-knowledge gate for "use the word X" requests ──────────────
         # Placed at the very top because the VSA-schema path below answers these
         # before any ctx exists: measured trace for "use the word zorblat in a

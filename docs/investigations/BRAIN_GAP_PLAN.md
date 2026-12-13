@@ -3625,3 +3625,59 @@ it was not a small-sample artefact.
 Quality is unchanged and still below bar: the hand-judged sample was ~50% against 60%, and
 nothing in P69's error categories has been addressed since — they are extraction errors and
 need the target-quality gate named there.
+
+### P71 — the relation the question asked for was never bound (live-chat defect, fixed by learning)
+
+Reported from real use, nine turns across three sessions: three phrasings of one intent, three
+behaviours, and the most confident one wrong.
+
+    "what is the capital of peru"   -> recited PERU's definition
+    "what is japan's capital"       -> treated "capital" as a homonym
+    "japan capital city"            -> honest, but only after the others confabulated
+
+**Cause:** `_ground_query` keeps the topic noun and discards the relation, so a question
+ASKING FOR an attribute became a question ABOUT the entity. Every downstream path then did
+what it was built to do -- recite the entity.
+
+**First attempt, rejected:** a hand-authored tuple of twelve attribute words. The standing
+rule forbids it: an answer shaped by text I wrote is not learning. Deleted before shipping.
+
+**What replaced it:** the vocabulary is MINED from the store. Reading `is_a` targets of the
+form "<attribute> ... of <owner>" across 8k rows yields **412 candidate attribute words,
+61 above support 3**, with `capital` the most frequent at 52. Owners and fillers come from
+the same rows. Answering "capital of france" works because Wikipedia prose taught the
+construction, not because I listed it.
+
+**Two parser defects found while sourcing facts** (`infobox.py`), both silent:
+1. Parameters split on newlines and only read when a line begins with `|` -- inline infoboxes
+   and nested templates yielded almost nothing.
+2. The block end-scan advanced one character per brace pair, so `}}}}` counted three closes
+   and the block truncated inside `native_name`. Peru: **2 attributes, no `capital`**.
+
+After both fixes Peru parses **75 attributes with `capital = Lima`**.
+
+**Facts then had to come from somewhere.** `scripts/learn_infobox_facts.py` harvests
+structured infobox fields for entities the store itself classifies as polities (its own
+`is_a` targets contain "country", "republic", ...), 60 entities → **608 rows, 52 capital
+facts**, merged into the store by `extract_props_dep.py`.
+
+| query | before | after |
+|---|---|---|
+| what is the capital of kenya | definition of Kenya | **kenya's capital is nairobi.** |
+| what is australia's capital | "Capital could mean a few different things" | **australia's capital is canberra.** |
+| what is the currency of kenya | "i don't really have a solid grasp" | **kenya's currency is kenyan shilling.** |
+| what is the capital of peru | recited Peru's definition | **peru's capital is lima.** (from its infobox) |
+| what is a set in mathematics | — | unchanged, not hijacked |
+| what is a bird | — | unchanged |
+
+Two further measured defects surfaced in the wiring: the pointer-page guard REPLACED a
+resolved attribute answer with a clarifying question ("australia's capital is canberra" →
+"Capital could mean a few different things"), and the lookup only ran in `consult_internal`,
+which the `currency` phrasing never reached. Both fixed: the guard yields to a resolvable
+relation, and binding happens at the top of `_process_turn_impl`.
+
+Forward relations are admitted as attributes by how many ENTITIES carry them, which is why
+`currency` is answerable at all -- prose never writes "currency of Kenya", but the infobox
+does, so distribution over rows is the right evidence, not phrasing.
+
+10 new unit tests (`tests/unit/test_attribute_index.py`), all network-free.
