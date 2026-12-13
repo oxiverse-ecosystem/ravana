@@ -186,6 +186,43 @@ def _evidence_for(defn: str, target: str) -> str:
     return (defn or "").strip()
 
 
+IB_FACTS = os.path.join(PROJ, "data", "infobox_facts.jsonl")
+
+
+def merge_infobox_facts(rows: list) -> list:
+    """Append structured infobox facts to the prose-extracted rows.
+
+    Infobox parsing yields ~75 attributes per entity at the fields themselves
+    ("capital = Lima") where prose yields at most 2-3 about the article's own subject.
+    Rows are kept verbatim: relation is the infobox key, subject is the article, target is
+    the field value -- no sentence is synthesised here.
+    """
+    if not os.path.exists(IB_FACTS):
+        return rows
+    n = 0
+    try:
+        import json as _json
+        with open(IB_FACTS, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    r = _json.loads(line)
+                except Exception:
+                    continue
+                if not r.get("subject") or not r.get("relation") or not r.get("target"):
+                    continue
+                r.setdefault("pattern", "infobox")
+                r.setdefault("evidence", "infobox: %s = %s" % (r["relation"], r["target"]))
+                rows.append(r)
+                n += 1
+    except Exception:
+        return rows
+    print(json.dumps({"infobox_rows_merged": n}))
+    return rows
+
+
 def main():
     known = defaultdict(list)
     rows = []
@@ -231,6 +268,9 @@ def main():
             before = len(rows)
             rows = [r for r in rows if _keep(r.get("pattern", ""), _tbl)[0]]
             print("pattern gate: %d -> %d rows" % (before, len(rows)))
+
+    rows_before_ib = len(rows)
+    rows = merge_infobox_facts(rows)
 
     with open(OUT, "w", encoding="utf-8") as fh:
         for r in rows:
