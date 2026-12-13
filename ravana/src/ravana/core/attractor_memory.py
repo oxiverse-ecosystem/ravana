@@ -58,6 +58,11 @@ class AttractorMemory:
         self._trajectories: Dict[str, List[Tuple[str, np.ndarray]]] = {}
         # concept_vec key -> concept string (original label)
         self._labels: Dict[str, str] = {}
+        # Vectorized cache for batch pattern-completion retrieval
+        self._vec_cache_len: int = -1
+        self._vec_keys: List[str] = []
+        self._vec_A_rfft: Optional[np.ndarray] = None
+        self._vec_T_mean: Optional[np.ndarray] = None
 
     # ── build ──────────────────────────────────────────────────────────────
     @classmethod
@@ -152,6 +157,49 @@ class AttractorMemory:
         return np.roll(v, shift).copy()
 
     # ── retrieval / pattern completion ──────────────────────────────────────
+    def _ensure_vec_cache(self) -> None:
+        n = len(self._attractors)
+        if self._vec_cache_len == n and self._vec_A_rfft is not None:
+            return
+        keys = list(self._attractors.keys())
+        self._vec_keys = keys
+        self._vec_cache_len = n
+        if not keys:
+            self._vec_A_rfft = None
+            self._vec_T_mean = None
+            return
+        A = np.stack([self._attractors[k] for k in keys], axis=0)
+        self._vec_A_rfft = np.fft.rfft(A, axis=1)
+        t_means = []
+        for k in keys:
+            traj = self._trajectories[k]
+            if traj:
+                t_means.append(np.mean([e for _, e in traj], axis=0))
+            else:
+                t_means.append(np.zeros(self.dim, dtype=np.float64))
+        self._vec_T_mean = np.stack(t_means, axis=0)
+
+    def _best_match(self, concept_vec: np.ndarray) -> Tuple[Optional[str], float]:
+        if not self._attractors:
+            return None, -1.0
+        cvec = np.asarray(concept_vec, dtype=np.float64)[:self.dim]
+        n = np.linalg.norm(cvec)
+        if n == 0:
+            return None, -1.0
+        cvec = cvec / n
+        self._ensure_vec_cache()
+        if self._vec_A_rfft is None or self._vec_T_mean is None:
+            return None, -1.0
+        c_conj = np.conj(np.fft.rfft(cvec))
+        recovered = np.fft.irfft(self._vec_A_rfft * c_conj, n=self.dim, axis=1)
+        recovered = np.roll(recovered, -7, axis=1)
+        norms = np.linalg.norm(recovered, axis=1)
+        dots = np.einsum("ij,ij->i", recovered, self._vec_T_mean)
+        safe_norms = np.where(norms > 0.0, norms, 1.0)
+        scores = np.where(norms > 0.0, dots / safe_norms, 0.0)
+        best_idx = int(np.argmax(scores))
+        return self._vec_keys[best_idx], float(scores[best_idx])
+
     def retrieve(self, concept_vec: np.ndarray,
                  threshold: float = 0.15) -> Optional[List[Tuple[str, np.ndarray]]]:
         """Pattern-completion retrieval: partial/noisy cue -> full trajectory.
@@ -163,22 +211,7 @@ class AttractorMemory:
         is one-shot pattern completion from a partial cue — the brain-faithful
         alternative to autoregressive sampling from a void.
         """
-        cvec = np.asarray(concept_vec, dtype=np.float64)[:self.dim]
-        n = np.linalg.norm(cvec)
-        if n == 0:
-            return None
-        cvec = cvec / n
-        best_key, best_score = None, -1.0
-        for key, attr in self._attractors.items():
-            recovered = hrr_unbind(attr, cvec)
-            recovered = self._unpermute(recovered)
-            traj = self._trajectories[key]
-            sims = []
-            for _, e in traj:
-                sims.append(cosine_sim(recovered, e))
-            score = float(np.mean(sims)) if sims else 0.0
-            if score > best_score:
-                best_score, best_key = score, key
+        best_key, best_score = self._best_match(concept_vec)
         if best_key is not None and best_score >= threshold:
             return self._trajectories[best_key]
         return None
@@ -190,20 +223,7 @@ class AttractorMemory:
         settled output is then gated by the threshold externally so we stay
         fail-closed.
         """
-        cvec = np.asarray(concept_vec, dtype=np.float64)[:self.dim]
-        n = np.linalg.norm(cvec)
-        if n == 0 or not self._attractors:
-            return []
-        cvec = cvec / n
-        best_key, best_score = None, -1.0
-        for key, attr in self._attractors.items():
-            recovered = hrr_unbind(attr, cvec)
-            recovered = self._unpermute(recovered)
-            traj = self._trajectories[key]
-            sims = [cosine_sim(recovered, e) for _, e in traj]
-            score = float(np.mean(sims)) if sims else 0.0
-            if score > best_score:
-                best_score, best_key = score, key
+        best_key, _ = self._best_match(concept_vec)
         return self._trajectories[best_key] if best_key else []
 
     def pattern_completion_score(self, concept_vec: np.ndarray) -> float:
@@ -213,19 +233,10 @@ class AttractorMemory:
         well the cue activates a known attractor. A low score means the cue is
         off-manifold -> do NOT settle, fall back to realize_dim.
         """
-        cvec = np.asarray(concept_vec, dtype=np.float64)[:self.dim]
-        n = np.linalg.norm(cvec)
-        if n == 0 or not self._attractors:
+        best_key, best_score = self._best_match(concept_vec)
+        if best_key is None:
             return 0.0
-        cvec = cvec / n
-        best = -1.0
-        for attr in self._attractors.values():
-            recovered = hrr_unbind(attr, cvec)
-            recovered = self._unpermute(recovered)
-            traj = self._trajectories[next(k for k, a in self._attractors.items() if a is attr)]
-            sims = [cosine_sim(recovered, e) for _, e in traj]
-            best = max(best, float(np.mean(sims)) if sims else 0.0)
-        return best
+        return best_score
 
     def __len__(self) -> int:
         return len(self._attractors)

@@ -140,6 +140,8 @@ def attribute_in_question(question: str, table: dict) -> str:
     if not q:
         return ""
     for attr in table.get("attrs", {}):
+        if attr not in q:
+            continue
         if re.search(r"(?<![a-z])%s(?![a-z])" % re.escape(attr), q):
             return attr
     return ""
@@ -190,23 +192,39 @@ def parse_question(question: str, table: dict):
         x = re.sub(r"[?.!,]+$", "", x).strip()
         return re.sub(r"^(?:the|a|an)\s+", "", x)
 
-    for attr in table.get("attrs", {}):
+    # Sparse content-addressable pre-filter: only test attributes and owners
+    # whose surface strings actually appear in the normalized query `q`, rather
+    # than compiling O(|attrs| * |owners|) regexes on every turn.
+    candidate_attrs = [attr for attr in table.get("attrs", {}) if attr and attr in q]
+    if not candidate_attrs:
+        return None
+
+    has_the = "the " in q
+    has_poss = "'s " in q
+    candidate_owners = [
+        owner for owner in owners
+        if owner and q.startswith(owner + " ")
+    ]
+
+    for attr in candidate_attrs:
         a = re.escape(attr)
         # "the capital of japan" / "the capital for japan"
-        m = re.search(r"(?<![a-z])the\s+%s\s+(?:of|for)\s+(.+)$" % a, q)
-        if m:
-            cand = _clean(m.group(1))
-            if cand:
-                return (attr, cand)
+        if has_the:
+            m = re.search(r"(?<![a-z])the\s+%s\s+(?:of|for)\s+(.+)$" % a, q)
+            if m:
+                cand = _clean(m.group(1))
+                if cand:
+                    return (attr, cand)
         # "japan's capital"
-        m = re.search(r"(.+?)'s\s+%s(?![a-z])" % a, q)
-        if m:
-            cand = _clean(re.sub(r"^(?:what\s+is|whats|what's|what|tell\s+me)\s+",
-                                 "", m.group(1)).strip())
-            if cand:
-                return (attr, cand)
+        if has_poss:
+            m = re.search(r"(.+?)'s\s+%s(?![a-z])" % a, q)
+            if m:
+                cand = _clean(re.sub(r"^(?:what\s+is|whats|what's|what|tell\s+me)\s+",
+                                     "", m.group(1)).strip())
+                if cand:
+                    return (attr, cand)
         # terse form: "japan capital city" -- only when the owner is one the store knows
-        for owner in owners:
+        for owner in candidate_owners:
             if re.match(r"(?<![a-z])%s\s+%s(?![a-z])" % (re.escape(owner), a), q):
                 return (attr, owner)
     return None
