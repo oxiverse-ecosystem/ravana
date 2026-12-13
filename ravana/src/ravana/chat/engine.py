@@ -8348,16 +8348,35 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 self._learned_props = store
             _pos = getattr(self, "_concept_pos", None)
             added = store.add_sentence(text, source="chat", pos_map=_pos)
-            if not added:
-                return 0
             # Make the subject answerable: a subject with propositions but no
             # definition is declined by the local-knowledge gate.
             defs = getattr(self, "_definitions", None)
+            from ravana.language.learned_props import extract_sentence
+            _extracted = extract_sentence(text, pos_map=_pos)
+            if not _extracted:
+                return 0
             if defs is not None:
-                from ravana.language.learned_props import extract_sentence
-                for subj, _rel, _tgt in extract_sentence(text, pos_map=_pos):
+                for subj, _rel, _tgt in _extracted:
                     if subj not in defs and len(text.strip()) <= 200:
                         defs[subj] = text.strip()
+            if added or _extracted:
+                _first_subj = _extracted[0][0]
+                self._last_chat_learned = (_first_subj, text.strip())
+                _unver = getattr(self, "_chat_unverified_subjects", None)
+                if _unver is None:
+                    _unver = set()
+                    self._chat_unverified_subjects = _unver
+                for _s, _, _ in _extracted:
+                    _unver.add(_s.lower())
+                # Queue for background web verification when online (Sperber et al.
+                # epistemic vigilance: keep chat testimony as a rough picture first).
+                if getattr(self, "baby_mode", False) and hasattr(self, "_pending_learning_queue"):
+                    try:
+                        with self._bg_lock:
+                            if _first_subj not in self._pending_learning_queue:
+                                self._pending_learning_queue.append(_first_subj)
+                    except Exception:
+                        pass
             comp = getattr(self, "_prop_composer", None)
             if comp is not None and hasattr(comp, "refresh"):
                 comp.refresh()
@@ -9158,6 +9177,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             _page = self._maybe_ingest_url(user_input)
             if _page is not None:
                 return _page
+            self._last_chat_learned = None
             self._ingest_user_sentence(user_input)
             self._harvest_new_definitions()
         except Exception:
@@ -10760,6 +10780,22 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 self._last_responses = self._last_responses[-10:]
             self.notify_user_idle()
             return resp
+
+        # Epistemic vigilance: if this turn just taught a tentative third-person
+        # fact via chat (without hitting a higher-priority self/recall/affect path),
+        # acknowledge it as a rough picture pending verification.
+        _cl = getattr(self, "_last_chat_learned", None)
+        if _cl is not None:
+            self._last_chat_learned = None
+            _cl_subj, _cl_txt = _cl
+            self._last_strategy = "chat_tentative_learn"
+            _resp = (f"got it — from what you said, {_cl_txt.rstrip('.')} — "
+                     f"i'll keep that as a rough picture until i can verify it.")
+            self._last_responses.append(_resp)
+            if len(self._last_responses) > 10:
+                self._last_responses = self._last_responses[-10:]
+            self.notify_user_idle()
+            return _resp
 
         # Honest uncertainty for world-knowledge gaps (offline): RAVANA must
         # not confabulate an associative reply for a factual question it has

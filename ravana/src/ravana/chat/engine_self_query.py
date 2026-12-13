@@ -2705,6 +2705,13 @@ class SelfQueryMixin:
 
         # the capital clause (Paris), not France's whole stored definition.
         _focused = self._focus_attribute_answer(user_input, subj, ans.text)
+        _coherence_subj = subj
+        if " " in subj:
+            _ans_low = _focused.lower()
+            for _tok in reversed(subj.split()):
+                if _tok in _ans_low:
+                    _coherence_subj = _tok
+                    break
         # Defect A (coherence gate): the consulted internal fact may be a bare
         # fragment (e.g. a junk learned association like "its psychological
         # underpinnings") with no predicate — not a complete clause. Route it
@@ -2713,32 +2720,31 @@ class SelfQueryMixin:
         # uncertainty rather than emitting a confident fragment. Structural
         # only — no topic list, generalizes across all concepts.
         _gate = getattr(self, "_coherence_gate", None)
+        _cands = {_coherence_subj.lower(), subj.lower()} | set(subj.lower().split())
+        _unver = getattr(self, "_chat_unverified_subjects", None) or ()
+        _is_chat_unverified = bool(
+            getattr(ans, "source", "") == "definition"
+            and any(c in _unver for c in _cands)
+        )
         if _gate is not None and self.use_coherence_gate:
             try:
-                _ok, _why, _score = _gate.judge(text=_focused, subject=subj)
+                _ok, _why, _score = _gate.judge(text=_focused, subject=_coherence_subj)
                 if not _ok:
-                    # A definition legitimately arrives as a bare noun phrase
-                    # ("drops of liquid water falling from the sky") -- that is
-                    # what a dictionary definition IS. It has no predicate, so
-                    # the completeness gate withholds it, and a perfectly good
-                    # definition is lost to a fail-closed check aimed at junk
-                    # fragments.
-                    #
-                    # Supply the missing copula rather than discarding it: the
-                    # subject is already known, so "X is <definition>" is a
-                    # complete clause. Only do this for the no-predicate case;
-                    # every other incompleteness reason still withholds.
-                    if _why == "no_predicate" and _focused.strip():
-                        _focused = f"{subj} is {_focused.strip()}"
-                        try:
-                            _ok2, _why2, _ = _gate.judge(text=_focused, subject=subj)
-                            if not _ok2:
-                                if getattr(self, "_trace_enabled", False):
-                                    print(f"  [coherence] internal_knowledge withheld "
-                                          f"({_why2}): {_focused[:50]!r}")
-                                return None
-                        except Exception:
+                    if _why in ("no_predicate", "incomplete:no_predicate") and _focused.strip():
+                        if _is_chat_unverified:
+                            # Chat-taught SVO sentence already carries its own predicate.
                             pass
+                        else:
+                            _focused = f"{_coherence_subj} is {_focused.strip()}"
+                            try:
+                                _ok2, _why2, _ = _gate.judge(text=_focused, subject=_coherence_subj)
+                                if not _ok2:
+                                    if getattr(self, "_trace_enabled", False):
+                                        print(f"  [coherence] internal_knowledge withheld "
+                                              f"({_why2}): {_focused[:50]!r}")
+                                    return None
+                            except Exception:
+                                pass
                     else:
                         if getattr(self, "_trace_enabled", False):
                             print(f"  [coherence] internal_knowledge withheld "
@@ -2755,13 +2761,26 @@ class SelfQueryMixin:
         # _snippet_topic_max_coherence method — a continuous, topic-agnostic
         # check using GloVe cosine (no per-concept thresholds or word-frequency
         # counts).
-        if subj and ans_text and hasattr(self, "_snippet_topic_max_coherence"):
-            _coherence = self._snippet_topic_max_coherence(subj, ans_text)
+        if _coherence_subj and ans_text and hasattr(self, "_snippet_topic_max_coherence"):
+            _coherence = self._snippet_topic_max_coherence(_coherence_subj, ans_text)
             if _coherence < 0.25:
                 if getattr(self, "_trace_enabled", False):
                     print(f"  [coherence] internal_knowledge off-topic "
                           f"(coherence={_coherence:.2f}): {ans_text[:60]!r}")
                 return None
+        # Epistemic vigilance (Sperber et al. 2010): if this definition came
+        # from unverified chat testimony (not yet consolidated in the graph),
+        # surface it tentatively and queue web verification when online.
+        if _is_chat_unverified:
+            if getattr(self, "baby_mode", False) and hasattr(self, "_pending_learning_queue"):
+                try:
+                    with self._bg_lock:
+                        if _coherence_subj not in self._pending_learning_queue:
+                            self._pending_learning_queue.append(_coherence_subj)
+                except Exception:
+                    pass
+            return (f"from what you told me, {ans_text.rstrip('.')} — "
+                    f"though i haven't verified that yet.")
         # SEED-backed relevance gate (round 2026-10-13): verify the answer
         # is relevant to the query before returning. Fail-closed: if below
         # threshold, return None (honest uncertainty beats confabulation).
