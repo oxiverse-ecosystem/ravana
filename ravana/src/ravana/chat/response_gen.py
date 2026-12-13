@@ -265,15 +265,15 @@ def schema_association_scores_from_graph(graph, keyword_index, subject,
                 return nd
         return None
 
-    def _vec(nd):
-        if nd is None:
-            return None
-        v = getattr(nd, "vector", None)
+    def _vec(nd, fallback_label=None):
+        v = getattr(nd, "vector", None) if nd is not None else None
         if v is None and callable(glove_vector):
-            try:
-                v = glove_vector(getattr(nd, "label", ""))
-            except Exception:
-                v = None
+            lbl = getattr(nd, "label", None) if nd is not None else fallback_label
+            if lbl:
+                try:
+                    v = glove_vector(lbl)
+                except Exception:
+                    v = None
         return v
 
     def _cos(a, b):
@@ -287,21 +287,50 @@ def schema_association_scores_from_graph(graph, keyword_index, subject,
         except Exception:
             return 0.0
 
-    svec = _vec(_node(subject))
+    # Gentner structure-mapping relational offset: mean unit direction (v_o - v_s)
+    # across demonstrated pairs so unseen-domain candidates can be scored by
+    # relational alignment, not only intra-domain topic similarity.
+    delta_vecs = []
+    pair_vecs = {}
+    for pair in (instance_pairs or ()):
+        if not pair or len(pair) != 2:
+            continue
+        p0, p1 = str(pair[0]).strip().lower(), str(pair[1]).strip().lower()
+        v0 = _vec(_node(p0), p0)
+        v1 = _vec(_node(p1), p1)
+        pair_vecs[(p0, p1)] = (v0, v1)
+        if v0 is not None and v1 is not None:
+            diff = np.asarray(v1, dtype=float) - np.asarray(v0, dtype=float)
+            dn = float(np.linalg.norm(diff))
+            if dn > 0.0:
+                delta_vecs.append(diff / dn)
+    delta_r = None
+    if len(delta_vecs) >= 2:
+        mean_d = np.mean(delta_vecs, axis=0)
+        mn = float(np.linalg.norm(mean_d))
+        if mn > 0.0:
+            delta_r = mean_d / mn
+
+    def _pair_score(vs, vo):
+        raw = _cos(vs, vo)
+        if delta_r is None or vs is None or vo is None:
+            return raw
+        diff = np.asarray(vo, dtype=float) - np.asarray(vs, dtype=float)
+        rel_align = _cos(diff, delta_r)
+        return 0.5 * raw + 0.5 * rel_align
+
+    svec = _vec(_node(subject), subject)
     scores: Dict[str, float] = {}
     for c in (candidates or ()):
         key = str(c).strip().lower()
         if not key or key in scores:
             continue
-        scores[key] = _cos(svec, _vec(_node(c)))
+        scores[key] = _pair_score(svec, _vec(_node(c), key))
     inst: Dict[Tuple[str, str], float] = {}
-    for pair in (instance_pairs or ()):
-        if not pair or len(pair) != 2:
-            continue
-        v = _cos(_vec(_node(pair[0])), _vec(_node(pair[1])))
+    for (p0, p1), (v0, v1) in pair_vecs.items():
+        v = _pair_score(v0, v1)
         if v > 0:
-            inst[(str(pair[0]).strip().lower(),
-                  str(pair[1]).strip().lower())] = v
+            inst[(p0, p1)] = v
     return scores, inst
 
 
@@ -8177,6 +8206,50 @@ class ResponseGenMixin(ChainWalkerMixin):
         except Exception:
             pass
         subject = ctx.subject
+        # Semantic-hub description fallback (Patterson et al. 2007): when asked
+        # to describe a real known concept (has a GloVe vector) that lacks a
+        # stored definition, ground a 1-sentence description in ConceptGraph
+        # neighbors + DerivedOntology properties. OOV/nonce words (gv is None)
+        # still fail closed to honest uncertainty below.
+        _raw_q = (getattr(ctx, "raw_input", "") or "").lower()
+        if subject and re.search(r"\b(?:describe|sentence about)\b", _raw_q):
+            try:
+                _gv = self._glove_vector(subject.lower().strip())
+                if _gv is not None and hasattr(self, "graph"):
+                    _sim = self.graph.find_similar(_gv, 10) or []
+                    _nbrs = []
+                    _subj_low = subject.lower().strip()
+                    for _nid, _sc in _sim:
+                        _nobj = self.graph.nodes.get(_nid) if hasattr(self.graph, "nodes") else None
+                        _lbl = (getattr(_nobj, "label", "") or "").strip() if _nobj is not None else ""
+                        if (not _lbl or _lbl.lower() == _subj_low
+                                or _lbl.isdigit() or len(_lbl) < 3
+                                or " " in _lbl):
+                            continue
+                        if _lbl.lower() not in [x.lower() for x in _nbrs]:
+                            _nbrs.append(_lbl.lower())
+                        if len(_nbrs) >= 3:
+                            break
+                    _props = []
+                    _ont = getattr(self, "_ontology", None)
+                    if _ont is not None:
+                        for _p in ("color", "shape", "size", "taste", "sound", "texture"):
+                            try:
+                                if _ont.has_property(_subj_low, _p):
+                                    _props.append(_p)
+                                    if len(_props) >= 2:
+                                        break
+                            except Exception:
+                                pass
+                    if len(_nbrs) >= 2:
+                        _nbr_str = ", ".join(_nbrs[:-1]) + " and " + _nbrs[-1]
+                        _desc = f"{_subj_low} is related to {_nbr_str}"
+                        if _props:
+                            _desc += f", and has {' and '.join(_props)}"
+                        _desc += "."
+                        return (_desc, _desc)
+            except Exception:
+                pass
         subj_cap = self._capitalize_subject(subject, getattr(ctx, 'raw_input', subject) or subject) if subject else "that"
         # D5 (round 2026-08-08b-d): for self/identity-questions ("do you know
         # who you are yet"), subject extraction can resolve to a QUERY word

@@ -652,22 +652,10 @@ class SurfaceRealizer:
         # better than the decoder on probes.
         #
         # The realizer is the one place that KNOWS the relation and the verb
-        # phrase it actually produced, on every path. Recording it here is what
-        # a cerebellar forward model does: learn the produced sequence. Weights
-        # are counts, so this cannot corrupt a selection — it only adds the
-        # candidate for later turns.
-        if cerebellar_ngram is not None:
-            try:
-                if relation and verb:
-                    cerebellar_ngram.learn_phrase(
-                        relation=relation, verb_phrase=str(verb),
-                        successful=True)
-                _toks = [w.strip(".,!?").lower() for w in str(sentence).split()]
-                if len(_toks) >= 2:
-                    cerebellar_ngram.learn_chain(_toks, successful=True)
-            except Exception:
-                pass
-
+        # Post-emission cerebellar learning is driven by the caller's emission
+        # verdict (successful=_emit_ok in engine_generation.py), not pre-emission
+        # inside realize(), so word-salad outputs are penalized rather than
+        # positively reinforced first.
         return sentence
 
     # Content-verb / copula tables for the completeness monitor. A clause that

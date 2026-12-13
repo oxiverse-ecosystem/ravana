@@ -586,7 +586,14 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
             print(f"  [consult_internal] singularized {s!r} -> {_sing!r}")
             s = _sing
         elif " " in s:
+            _pm = getattr(engine, "_concept_pos", {}) or {}
+            _verb_heads = {
+                "form", "work", "make", "happen", "occur", "cause", "do", "does",
+                "did", "get", "have", "has", "be", "is", "are", "go", "come",
+            }
             for _tok in reversed(s.split()):
+                if _tok in _verb_heads or _pm.get(_tok) == "verb":
+                    continue
                 if _tok in engine._definitions:
                     print(f"  [consult_internal] entity-head {s!r} -> {_tok!r}")
                     s = _tok

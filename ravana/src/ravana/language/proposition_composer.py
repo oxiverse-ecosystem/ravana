@@ -320,6 +320,8 @@ class PropositionComposer:
             head = (e.get("target") or "").strip().lower()
             if not head or head == s or len(head.split()) > 3:
                 continue
+            if len(head) <= 2 and head.isalpha():
+                continue
             # Error analysis of 77 fetched-source answers (P69): the failing identities were
             # circular ("Motion is an object motion"), verb-formed ("Centuries are ongoing",
             # "Reefs are ...ed") or over-long spans. Each rule below removes a category that
@@ -338,9 +340,12 @@ class PropositionComposer:
             head_plural = _is_plural_phrase(words[-1]) if words else False
             cop2 = "are" if subj_plural else "is"
             if subj_plural:
-                # "Birds are vertebrate animals", "Plants are eukaryotic organisms":
-                # a plural subject takes no indefinite article.
-                sents.append("%s %s %s." % (s.capitalize(), cop2, head))
+                # "Birds are vertebrate animals" vs "Languages are a structured system"
+                if not head_plural and words[0] not in ("a", "an", "the"):
+                    art = "an" if head[:1] in "aeiou" else "a"
+                    sents.append("%s %s %s %s." % (s.capitalize(), cop2, art, head))
+                else:
+                    sents.append("%s %s %s." % (s.capitalize(), cop2, head))
             elif head_plural and len(words) <= 2:
                 # "Bird is a vertebrate animal" - singularise the class noun in place.
                 fixed = " ".join(words[:-1] + [_singularise(words[-1])]).strip()
@@ -367,6 +372,13 @@ class PropositionComposer:
             if not t:
                 t = _clean_target(e.get("target") or "")
             if not t:
+                continue
+            t = t.strip()
+            # Skip bare compass-only targets on border_to ("It borders northwest.")
+            if rel in ("border_to", "border") and t.lower() in {
+                "north", "south", "east", "west", "northeast", "northwest",
+                "southeast", "southwest",
+            }:
                 continue
             # N400 coherence guard: reject open-vocabulary dep-parsed targets
             # that contain an unexpected capitalized proper noun (e.g. literary
@@ -408,6 +420,11 @@ class PropositionComposer:
             elif rel == "has_part":
                 sents.append("%s %s %s." % (subj_part,
                                             "have" if plural else "has", t))
+            elif e.get("pattern") == "infobox" and re.match(r"^[a-z][a-z_]*$", rel):
+                # Infobox rows store noun attributes (capital, national_motto), not verbs.
+                poss = "Their" if plural else "Its"
+                attr_name = rel.replace("_", " ")
+                sents.append("%s %s is %s." % (poss, attr_name, t))
             elif rel in _GENERIC:
                 verb = _GENERIC[rel][1 if plural else 0]
                 trimmed = _trim_span(t)

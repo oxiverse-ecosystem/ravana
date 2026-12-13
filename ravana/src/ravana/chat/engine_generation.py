@@ -405,13 +405,16 @@ class GenerationMixin:
                 discourse_context.previous_verb = getattr(frame, 'verb_concept', None) or getattr(frame, 'verb_phrase', None) or None
                 discourse_context.discourse_type = intent.type
 
-                sentence = self.surface_realizer.realize(
-                    frame=frame,
-                    discourse_context=discourse_context,
-                    dopamine_tone=self._dopamine_tone,
-                    cerebellar_ngram=self.cerebellar_ngram,
-                    discourse_marker=intent.discourse_marker,
-                )
+                try:
+                    sentence = self.surface_realizer.realize(
+                        frame=frame,
+                        discourse_context=discourse_context,
+                        dopamine_tone=self._dopamine_tone,
+                        cerebellar_ngram=self.cerebellar_ngram,
+                        discourse_marker=intent.discourse_marker,
+                    )
+                except Exception:
+                    sentence = ""
 
                 # VSA Schema Library realization integration
                 try:
@@ -439,13 +442,21 @@ class GenerationMixin:
                     vsa_sentence = self.schema_library.realize_sentence(vsa_schema, fillers, embeddings)
                     if vsa_sentence and getattr(self, '_trace_enabled', False):
                         print(f"  [trace] VSA Schema realized: {vsa_sentence}")
-                    # P5: the VSA realization used to be computed and
-                    # DISCARDED (only a trace print). Use it as a surface
-                    # FALLBACK — only when the primary realizer produced
-                    # nothing — so it can add a surface without ever
-                    # overriding a working one.
-                    if vsa_sentence and not str(sentence or "").strip():
-                        sentence = vsa_sentence
+                    # P5: use VSA realization as a surface fallback when the primary
+                    # realizer produced nothing or word salad (and VSA itself is clean).
+                    _primary_bad = not str(sentence or "").strip()
+                    if not _primary_bad:
+                        try:
+                            _primary_bad = _is_word_salad(str(sentence), subject=ctx.subject)
+                        except Exception:
+                            _primary_bad = False
+                    if _primary_bad and vsa_sentence:
+                        try:
+                            _vsa_ok = not _is_word_salad(str(vsa_sentence), subject=ctx.subject)
+                        except Exception:
+                            _vsa_ok = True
+                        if _vsa_ok:
+                            sentence = vsa_sentence
                 except Exception as e:
                     if getattr(self, '_trace_enabled', False):
                         print(f"  [trace] VSA realization skipped: {e}")
@@ -676,13 +687,13 @@ class GenerationMixin:
     def _metacognitive_review(self):
         pass
 
-    def _update_cerebellar_ngram(self, hops_list):
+    def _update_cerebellar_ngram(self, hops_list, successful: bool = True):
         chain_labels = []
         for hop in hops_list:
             if isinstance(hop, tuple) and len(hop) >= 2:
                 chain_labels.append(hop[0])
                 chain_labels.append(hop[1])
-        self.cerebellar_ngram.learn_chain(chain_labels, successful=True, chain_hops=hops_list)
+        self.cerebellar_ngram.learn_chain(chain_labels, successful=successful, chain_hops=hops_list)
 
     def _assess_response_quality(self, response: str, strategy: str, ctx) -> float:
         """

@@ -36,6 +36,21 @@ def _extract_code(text: str) -> str:
     found the original text is returned (token co-occurrence still runs)."""
     if not text:
         return text
+
+    def explain_class(self, name: str) -> Optional[str]:
+        """Describe a LEARNED class from its inheritance and method edges (P4)."""
+        if name not in self.nodes:
+            return None
+        bases = self.neighbors(name, "inherits")
+        methods = self.neighbors(name, "has_method")
+        if not (bases or methods):
+            return None
+        parts = [f"{name} is a class"]
+        if bases:
+            parts.append("that inherits from " + ", ".join(bases))
+        if methods:
+            parts.append("with methods " + ", ".join(methods))
+        return " ".join(parts) + "."
     # 1. markdown code fences win outright
     fences = re.findall(r"```(?:[A-Za-z0-9_+-]*)\n?(.*?)```", text, re.DOTALL)
     if fences:
@@ -181,14 +196,25 @@ class CodeConceptGraph:
     def _learn_body_edges(self, tree: ast.AST) -> None:
         for func_name, stmt in self._enclosing_functions(tree):
             for sub in ast.walk(stmt):
-                if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name):
-                    self._add_node(sub.func.id, "called")
-                    self._add_edge(func_name, sub.func.id, "calls")
+                if isinstance(sub, ast.Call):
+                    callee = None
+                    if isinstance(sub.func, ast.Name):
+                        callee = sub.func.id
+                    elif isinstance(sub.func, ast.Attribute):
+                        callee = sub.func.attr
+                    if callee:
+                        self._add_node(callee, "called")
+                        self._add_edge(func_name, callee, "calls")
                 elif isinstance(sub, ast.Assign):
                     for tgt in sub.targets:
                         if isinstance(tgt, ast.Name):
                             self._add_node(tgt.id, "assigned")
                             self._add_edge(func_name, tgt.id, "assigns")
+                elif isinstance(sub, (ast.AugAssign, ast.AnnAssign)):
+                    tgt = sub.target
+                    if isinstance(tgt, ast.Name):
+                        self._add_node(tgt.id, "assigned")
+                        self._add_edge(func_name, tgt.id, "assigns")
 
     def neighbors(self, label: str, rel: Optional[str] = None) -> List[str]:
         out: List[str] = []
@@ -252,6 +278,9 @@ class CodeConceptGraph:
         """
         if name not in self.nodes:
             return None
+        kind = self.nodes[name].get("kind", "token")
+        if kind == "class":
+            return self.explain_class(name)
         params = self.neighbors(name, "has_param")
         calls = [c for c in self.neighbors(name, "calls")]
         assigns = [a for a in self.neighbors(name, "assigns")]
@@ -282,6 +311,21 @@ class CodeConceptGraph:
             if not text.endswith("."):
                 text += "."
         return text
+
+    def explain_class(self, name: str) -> Optional[str]:
+        """Describe a LEARNED class from its inheritance and method edges (P4)."""
+        if name not in self.nodes:
+            return None
+        bases = self.neighbors(name, "inherits")
+        methods = self.neighbors(name, "has_method")
+        if not (bases or methods):
+            return None
+        parts = [f"{name} is a class"]
+        if bases:
+            parts.append("that inherits from " + ", ".join(bases))
+        if methods:
+            parts.append("with methods " + ", ".join(methods))
+        return " ".join(parts) + "."
 
     def stats(self) -> Dict[str, Any]:
         rels: Dict[str, int] = {}

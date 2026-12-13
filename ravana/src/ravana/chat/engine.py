@@ -8492,6 +8492,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 from ravana.chat.code_learning import _extract_code as _xc
                 from ravana.language.code_sandbox import describe_calls as _dc
                 _code = _xc(text)
+                _learned_res = None
+                try:
+                    _learned_res = learner.learn(text)
+                except Exception:
+                    _learned_res = None
                 if _code and any(k in low for k in ("what does", "explain", "describe",
                                                    "what will", "what is the output",
                                                    "what's the output", "trace")):
@@ -8499,6 +8504,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     if _said:
                         self._last_strategy = "code_sandbox_calls"
                         return _said
+                    # P4 fallback: explain from learned AST graph before refusing.
+                    for _fn in (learner.known_functions() + learner.known_classes()):
+                        if _fn in _code:
+                            _expl = learner.graph.explain_function(_fn)
+                            if _expl:
+                                self._last_strategy = "code_ast_explain"
+                                return _expl
                     # Both readers declined and the turn would otherwise answer with
                     # "learned that - N symbols", which is bookkeeping dressed as an
                     # answer. Say plainly that it could not be read, and why.
@@ -8507,6 +8519,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     return ("i couldn't read that code — %s. i can only describe a "
                             "function by running it, and that failed here."
                             % reason.replace("_", " "))
+                if _learned_res is not None:
+                    st = learner.graph.stats()
+                    rels = ", ".join(f"{k}={v}" for k, v in sorted(st["relations"].items()))
+                    return (f"learned that — {_learned_res['delta_nodes']} new code symbols, "
+                            f"{_learned_res['delta_edges']} new relations this snippet "
+                            f"({st['nodes']} symbols, {st['edges']} edges total: {rels}).")
             except Exception:
                 pass
             try:
@@ -13601,9 +13619,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 if len(self._last_responses) > 10:
                     self._last_responses = self._last_responses[-10:]
 
-        # Phase 16.5: Update cerebellar n-gram model
+        # Phase 16.5: Update cerebellar n-gram model using emission verdict (P5)
+        try:
+            _emit_ok = bool(response and str(response).strip()) and not _is_word_salad(
+                str(response), subject=subject or "")
+        except Exception:
+            _emit_ok = bool(response and str(response).strip())
         for hops_list in self._last_chain_hops:
-            self._update_cerebellar_ngram(hops_list)
+            self._update_cerebellar_ngram(hops_list, successful=_emit_ok)
         
         # Phase 3.4: Store response context for follow-up bias
         hop_labels = []
