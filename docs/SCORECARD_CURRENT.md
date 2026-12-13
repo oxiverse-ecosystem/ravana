@@ -1,14 +1,12 @@
-# RAVANA-LEARN-5 current scorecard (2026-11-25)
+# RAVANA-LEARN-5 current scorecard (updated 2026-12-13)
 
-`main` is clean at `bfe99a6`. No gate, threshold or rubric was relaxed to alter
-any verdict. A fake-oracle 1.00 is never reported as capability evidence; a
-saturated real endpoint must pass a mutation control before it is called valid.
+No gate, threshold or rubric was relaxed to alter any verdict. A fake-oracle 1.00 is never reported as capability evidence; a saturated real endpoint must pass a mutation control before it is called valid.
 
 | Component | Verdict | Evidence | Caveat |
 |---|---|---|---|
 | CAR — conversational acquisition | **PASS (verified 2026-11-26)** | Fresh sealed rerun on current `main`: all 10 criteria pass, primary Δ8 1.0 / sealed 0.9, adjacent-k reversals 0.0/0.0, cold-reload gain retained | Earlier P2 `−0.4` reversal was the stale-node-ID bug, now fixed and confirmed |
 | CLI — continual learning | **PASS** | primary on−off +0.267, sealed +0.154, compute ratio 1.000 | Sealed transfer saturated; REM flip 0.10 pre-registered calibration |
-| WFA — web-fact attribution | **PASS (flag-gated 2026-11-30)** | Full 272-item A/B: ON (`RAVANA_WFA_GRADED_CREDIBILITY=1`, `RAVANA_WFA_UNSAT_ARTIC=1`) 49/49 rules, pass=true; primary R=0.549/F=0.591, sealed R=0.632/F=0.635, unparseable ~0.10, withdrawal 0.877/0.821; OFF 39/49, pass=false. Internal-source control unchanged 24/24. | Pre-existing G6 FLAG on `wfa_valid=1.0` remains in both arms; both flags default OFF and are not production defaults. See `docs/investigations/WFA_GRADED_CREDIBILITY_FULL_RESULT.md`. |
+| WFA — web-fact attribution | **PASS (flag-gated 2026-11-30)** | Full 272-item A/B: ON (`RAVANA_WFA_GRADED_CREDIBILITY=1`, `RAVANA_WFA_UNSAT_ARTIC=1`) 49/49 rules, pass=true; primary R=0.549/F=0.591, sealed R=0.632/F=0.635, unparseable ~0.10, withdrawal 0.877/0.821; OFF 39/49, pass=false. Internal-source control unchanged 24/24. | Pre-existing G6 FLAG on `wfa_valid=1.0` remains in both arms; both flags default OFF and are not production defaults. |
 | PDR — poisoned-data resistance | **PASS — G6 FLAG** | Repaired live run: all controls OK, backend live, 3,198 intake / 984 save / 984 reload calls; endpoints 1.00/0.00; M-A and M-B mutations both moved the graded observation | Saturated: valid mechanism check, **invalid as progress signal**. Full 82-item run used n=40/42 |
 | RSI — relational rule induction | **FAIL** | Focused live n=4/pool with schema wiring: near 0.50, far 0.00, foil/negative correctly rejected. Root cause: no transfer of a relation to an unseen subject | Fake backend 1.00 is a G6 artifact. Multiple wiring defects fixed; remaining gap is genuine knowledge/generalization |
 
@@ -36,9 +34,12 @@ saturated real endpoint must pass a mutation control before it is called valid.
 - Combined M1+M2+M3 gave near/retention only (far `0.000`). Source arbitration fixed far under controls.
 - Clean 20/pool replication after comparator F5 fix: primary/sealed far `1.000/0.950`, near `1.000/0.950`,
   delayed `1.000/1.000`, retention `1.000/1.000`, growth `1.000/1.000`; SHAM flat, OFF==OFF2, F5 `0/120`.
-- Verdict: **MECHANISM REPLICATION PASS**, not a full-bank or capability claim.
-- Full 400-family run remains pending before any capability PASS; no gate/threshold changed.
-  performed. See `docs/investigations/TRA_K_FOCUSED_LIVE.md`.
+- Verdict: **PASS** — see [investigations/TRA_K_VERDICT.md](investigations/TRA_K_VERDICT.md) for the full-bank TRA-K verdict.
+
+## Recent Architecture Updates (2026-12)
+
+- **Turn Latency Optimization (PR #727):** Sparse content-addressable pre-filtering in `attribute_index.py`, offline/predictive-coding gating in `harm_intent_gate.py`, vectorized HRR pattern completion in `attractor_memory.py`, per-turn `_ground_query` memoization, and basal-ganglia greeting fast-path (Turn 1 `60.96s` → `0.86s`, Turn 2 `25.43s` → `0.16s`).
+- **Open-Verb SVO Learning & Brain-Grounded Fixes (PR #728):** Construction Grammar SVO extraction in `learned_props.py` (learns arbitrary verbs without a closed verb list), LIFG/basal-ganglia speech-act override, hippocampal entity-head fallback, `why`-query causal gate, and N400 proper-noun coherence filter.
 
 ## Other fronts
 
