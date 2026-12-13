@@ -12167,6 +12167,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         if _wellbeing_fuzzy and (not subject or subject.lower() in (
                 "today", "day", "you", "how", "doing", "feeling", "going")):
             subject = "how"
+        elif re.search(r"\b(bye|goodbye|see\s*you|good\s*night|farewell)\b", _t_social) and not re.match(
+            r"^\s*(?:what|define|explain|meaning)\b", _t_social
+        ):
+            subject = "bye"
         if not subject:
             # Set default subject for chitchat/social queries to route them correctly
             t = user_input.lower().strip(" ?!.,")

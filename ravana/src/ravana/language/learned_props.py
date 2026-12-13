@@ -102,6 +102,7 @@ _REL_KEYWORDS: Tuple[Tuple[str, str], ...] = (
     (" is made from ", "made_of"), (" are made from ", "made_of"),
     (" contains ", "has_part"), (" contain ", "has_part"),
     (" includes ", "has_part"), (" include ", "has_part"),
+    (" have ", "has_part"), (" has ", "has_part"),
     (" is found in ", "located_in"), (" are found in ", "located_in"),
     (" is part of ", "part_of"), (" are part of ", "part_of"),
 )
@@ -150,6 +151,8 @@ def extract_sentence(text: str) -> List[Tuple[str, str, str]]:
             continue
         subj_raw = low[1:i].strip()
         target_raw = low[i + len(kw):].strip().rstrip(" .!;,")
+        if kw in (" have ", " has ") and target_raw.startswith(("been ", "to ", "had ")):
+            continue
         # subject: last few words (the NP adjacent to the verb), minus articles
         words = [w for w in subj_raw.split() if w not in _SUBJECT_STOP]
         if not words:
