@@ -1040,6 +1040,22 @@ class WebLearningMixin(ResponseGenMixin):
                 continue
             if any(n in low for n in self._NAV_NOISE):
                 continue
+            # PAGE METADATA, structurally. Measured leak: "according to
+            # Britannica, Rocks Basalt By All About Geology - May 14, 2026 245 0
+            # Pint" passed every earlier gate (ASCII, has function words, has a
+            # cue). Metadata is recognisable by its SHAPE -- digits, dates,
+            # bylines, view counts -- not by a list of site names.
+            _digits = sum(ch.isdigit() for ch in sent)
+            if _digits and _digits / max(1, len(sent)) > 0.08:
+                continue
+            if re.search(r"\b(?:according to|posted (?:on|by)|updated|"
+                         r"min read|read time|views?|share|comments?|"
+                         r"published|author|written by|\u00a9|all rights)\b", low):
+                continue
+            if re.search(r"\b(?:january|february|march|april|may|june|july|"
+                         r"august|september|october|november|december)\s+"
+                         r"\d{1,2},?\s*\d{4}\b", low):
+                continue
             # DISAMBIGUATION / SEE-ALSO pages are navigation, not knowledge.
             if any(n in low for n in ("disambiguation", "may refer to",
                                       "see also", "redirects here",
@@ -3126,18 +3142,28 @@ class WebLearningMixin(ResponseGenMixin):
                     _is_subject = any(k[0] == w for k in getattr(_lp, "_keys", ()))
             except Exception:
                 _is_subject = False
+            # MEASURED SEPARATOR (no word list): a research target must be
+            # something the system has already asserted a proposition ABOUT --
+            # i.e. it appears as a SUBJECT in its own store. Measured counts:
+            #   junk  found 0, next 0, outside 0, parts 0, feature 0
+            #   good  estuary 1, marl 1, wetland 1, basalt 4, lichen 2
+            # This is the information-gap condition stated operationally: a gap
+            # requires a KNOWN referent, so an unknown unknown is not researchable
+            # and a bare label is not a concept. Nothing here is authored -- the
+            # learnable set is derived from what the system already believes.
             if not _is_subject:
-                _has_edge = False
-                try:
-                    for nid in (self._concept_keywords or {}).get(w, [])[:2]:
-                        if list(self.graph.get_outgoing(nid))[:1] or \
-                           list(self.graph.get_incoming(nid))[:1]:
-                            _has_edge = True
-                            break
-                except Exception:
-                    _has_edge = False
-                if not _has_edge:
+                return False
+            # Adjectives are a closed morphological class, not knowledge.
+            if re.search(r"(ous|ful|ive|ical|ary|ish|less|able|ible)$", w):
+                return False
+            # Closed-class words that reached the store as "subjects" through
+            # sloppy earlier extraction are not concepts either.
+            try:
+                from .curiosity import _SKIP as _FUNC_WORDS
+                if w in _FUNC_WORDS:
                     return False
+            except Exception:
+                pass
             # Don't keep pouring cycles into a topic that has never paid off.
             try:
                 if int((getattr(self, "_barren_topics", {}) or {}).get(w, 0)) >= 2:
@@ -3219,6 +3245,34 @@ class WebLearningMixin(ResponseGenMixin):
             novelty_weight = 0.5 + dr * 0.5  # range: 0.5 (fully explored) to 1.0 (fully dormant)
             candidates.append((label, novelty_weight))
             seen_topics.add(label)
+
+        # Source 6: THIN-KNOWLEDGE SUBJECTS -- the direct operationalisation of
+        # "what I know least about among things I know exist". Measured pool:
+        # 232 subjects with no definition, 587 with a single proposition, 748 with
+        # either. Without this source the selector starved to zero candidates,
+        # because every other source samples the GRAPH while the gap lives in the
+        # proposition store.
+        try:
+            _lp = getattr(self, "_learned_props", None)
+            if _lp is not None:
+                _supp = {}
+                for _k in getattr(_lp, "_keys", ()):
+                    _supp[_k[0]] = _supp.get(_k[0], 0) + 1
+                _defs = getattr(self, "_definitions", {}) or {}
+                _thin = []
+                for _sub, _n in _supp.items():
+                    if _sub in seen_topics or len(_sub) < 4:
+                        continue
+                    _d = (_defs.get(_sub) or "").strip()
+                    if _n <= 1 or len(_d) < 60:
+                        # least-known first: fewest rows, shortest description
+                        _thin.append((_sub, (1.0 / (1 + _n)) + (1.0 if len(_d) < 60 else 0.0)))
+                _thin.sort(key=lambda kv: -kv[1])
+                for _sub, _w in _thin[:60]:
+                    candidates.append((_sub, min(2.5, 1.0 + _w * 0.5)))
+                    seen_topics.add(_sub)
+        except Exception:
+            pass
 
         # Generate targeted queries for top contradiction candidates
         # Skip already-explored pairs to prevent "good vs bad debate" repetition
@@ -3331,8 +3385,14 @@ class WebLearningMixin(ResponseGenMixin):
                         weight = weight * _recency_penalty(current_turn, turn)
                         break
             penalized_candidates.append((topic, weight))
+        # HARD ROTATION. The exponential penalty scaled weights but left the
+        # ORDER unchanged when every top candidate had been selected before, so
+        # the same five concepts were re-picked deterministically (measured:
+        # 'structure, drugs, depressurization' three picks in a row). A topic
+        # selected within the cooldown is excluded outright -- one rule, testable.
+        _too_recent = {t for t, _turn in self._recent_curiosity_selections}
         candidates = [(t, w) for t, w in penalized_candidates
-                      if _worth_learning(t)]
+                      if t not in _too_recent and _worth_learning(t)]
 
         # EPSILON-GREEDY: 35% chance to pick random unvisited concept (pure exploration)
         epsilon = 0.35

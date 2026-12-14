@@ -139,6 +139,11 @@ def main():
                               user_suffix=args.suffix)
     eng._curiosity_drive_enabled = True
     eng._bg_learning_active = True
+    # The burst has no background THREAD: deep reads would be queued and never
+    # run, so the only text reaching the proposition path was a 270-char snippet
+    # ("Osmium - Wikipedia. Only two osmium compounds have..."), which is too
+    # short to yield propositions. Read synchronously inside the burst.
+    eng._deep_read_offload = False
 
     before, det_before = measure(eng)
     print(f"BEFORE {before}")
