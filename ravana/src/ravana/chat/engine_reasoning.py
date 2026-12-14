@@ -2362,7 +2362,21 @@ class ReasoningMixin:
                         # phrase (e.g. "you do chai stall"), NOT a (attr, val)
                         # tuple — wrap it once. Content comes from the
                         # PersonalFactStore, not authored.
-                        ack = f"noted — i'll remember {_ack_fact}."
+                        # A LOSS IS NOT AN ATTRIBUTE. "my dog ran away" is not
+                        # "your dog is ran"; when the appraisal says this turn is
+                        # a personally relevant loss, acknowledge it instead of
+                        # filing an attribute.
+                        if self._is_loss_turn():
+                            _loss = self._loss_disclosure_from_text(user_input)
+                            _emot = (self._emotional_response(None, _loss)
+                                     if _loss is not None else None)
+                            if _emot:
+                                ack = (_emot[0] if isinstance(_emot, tuple)
+                                       else _emot)
+                            else:
+                                ack = f"noted — i'll remember {_ack_fact}."
+                        else:
+                            ack = f"noted — i'll remember {_ack_fact}."
                     else:
                         # No specific fact was mined this turn (the disclosure
                         # was a confession/feeling with no extractable

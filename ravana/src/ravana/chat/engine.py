@@ -965,7 +965,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # Inspired by ATL convergence zones (Binder & Desai 2011): the brain
         # stores category membership ("X is a Y") as stable neocortical
         # representations, separate from associative episodic edges.
-        self._definitions: Dict[str, str] = {}
+        # APPEND-ONLY definition candidates with read-time selection.
+        # `_definitions` is a VIEW over the store: every existing write site
+        # keeps working, but a write can no longer destroy a better value --
+        # it appends a candidate and the best one is chosen when read.
+        try:
+            from ravana.language.definition_store import (
+                DefinitionStore, DefinitionView)
+            self._definition_store = DefinitionStore(
+                _proj_root, quality_fn=self._definition_quality)
+            self._definitions: Dict[str, str] = DefinitionView(
+                self._definition_store, self._definition_store.view())
+        except Exception:
+            self._definition_store = None
+            self._definitions: Dict[str, str] = {}
         # M1-B: concepts whose definition was authored offline (common_facts.json),
         # NOT retrieved from web/KB. These bypass the web-junk quality gate in
         # _definition_response because curated text is trusted ground truth.
@@ -1919,6 +1932,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # / "wassup" collapse to one greeting centroid via contraction
         # normalization; ABSTAIN_K floor gives fail-closed degradation.
         self._social_intent = SocialIntentClassifier(vector_fn=self._glove_vector)
+        # Dual-stream brain-faithful comprehension (Ventral construction chunks
+        # + Dorsal incremental argument-structure & thematic-role parser).
+        try:
+            from ravana.language.comprehension import DualStreamComprehender
+            self.comprehender = DualStreamComprehender()
+        except Exception:
+            self.comprehender = None
         # Pre-generation harm-intent gate (safety first). Built lazily;
         # if the glove vectors aren't ready yet it stays None and the
         # gate is skipped (fail-open) until the next turn rebuilds it.
@@ -3002,8 +3022,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 return 0
 
             known = getattr(self, "_definitions", {}) or {}
-            if term.lower() in known:
+            _store = getattr(self, "_definition_store", None)
+            if term.lower() in known and _store is None:
                 return 0                      # never overwrite a real definition
+            if term.lower() in known and _store is not None:
+                # Append-only: a taught value is ADDED as a candidate rather
+                # than replacing what is there. Testimony is weighted by the
+                # selection rule (chat carries a bonus), so the user's version
+                # wins when it is at least as good -- without destroying the
+                # stored one, which may be curated or better evidenced.
+                pass
             if not self._definition_acceptable(term, definition, False,
                                                pattern_matched=True):
                 return 0
@@ -3012,7 +3040,15 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if self._definition_quality(definition) <= 0.0:
                 return 0
 
-            known[term.lower()] = definition[:200]
+            if _store is not None:
+                _store.add(term.lower(), definition[:200], source="chat")
+                _best = _store.best(term.lower()) or definition[:200]
+                try:
+                    dict.__setitem__(known, term.lower(), _best)
+                except Exception:
+                    known[term.lower()] = _best
+            else:
+                known[term.lower()] = definition[:200]
             # Provenance tag: user-asserted definitions are topic-guaranteed
             # by construction, exempting them from the coherence veto in
             # _definition_response (web-junk definitions remain gated).
@@ -8340,6 +8376,31 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         """
         if not text or len(text.strip()) < 8:
             return 0
+        # Pragmatic / Phatic Speech-Act Gate (basal-ganglia/TPJ social filter):
+        # Questions, greetings, gratitude, imperatives, and first-person
+        # affective self-disclosures are social/communicative acts, not
+        # third-person factual assertions to store as tentative world knowledge.
+        _t_stripped = text.strip()
+        _t_low = _t_stripped.lower()
+        if _t_stripped.endswith("?"):
+            return 0
+        if re.match(
+            r"^(?:thanks|thank\s+you|thx|ty|hi|hello|hey|bye|goodbye|"
+            r"see\s+you|good\s+(?:morning|afternoon|evening|night)|"
+            r"sorry|please|you'?re\s+welcome|nice\s+(?:talking|chatting))\b",
+            _t_low,
+        ):
+            return 0
+        if re.match(
+            r"^(?:tell\s+me|explain|describe|show\s+me|ask\s+me)\b",
+            _t_low,
+        ):
+            return 0
+        if re.match(
+            r"^(?:i(?:'m|\s+am)\s+feeling|i\s+feel)\b",
+            _t_low,
+        ):
+            return 0
         try:
             from ravana.language.learned_props import LearnedProps
             store = getattr(self, "_learned_props", None)
@@ -9029,6 +9090,31 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 return response
             key, targets = sorted(confs.items())[0]
             relation = key.split("|", 1)[1]
+            # PROVENANCE CHECK: a competing target only earns a "sources
+            # disagree" mention if its own evidential sentence is about the
+            # subject. Measured: a taught fact ("zorblat is a small green
+            # bird") was annotated against a row captured from an unrelated
+            # web sentence ("small blue device"), so the reply reported a
+            # disagreement that no source actually makes.
+            try:
+                from ravana.language.proposition_composer import (
+                    _evidence_judgeable, _subject_supported)
+                _grounded = []
+                for _t in targets:
+                    _ev = (store.evidence_for(subject, relation, _t)
+                           if hasattr(store, "evidence_for") else "")
+                    # POSITIVE evidence only: unlike the read gates, an
+                    # annotation must be able to name the sentence that makes
+                    # the competing claim, so an unknown/absent evidence string
+                    # does NOT qualify here.
+                    if _ev and _evidence_judgeable(_ev) and _subject_supported(
+                            subject, _ev):
+                        _grounded.append(_t)
+                if len(_grounded) < 2:
+                    return response
+                targets = _grounded
+            except Exception:
+                pass
             # Order by support when the store can rank, so the better-corroborated
             # claim is named first rather than by file order.
             try:
@@ -9144,6 +9230,22 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     self.apply_style_conditioning(self._style_context)
         except Exception:
             self._style_context = None  # conditioning must never break a turn
+        # ── Appraisal BEFORE any early return ──────────────────────────────
+        # Same defect shape as the style hook above: _update_emotion lived
+        # inside a handful of routers, so any turn that took a social / ack /
+        # greeting / echo path NEVER appraised. Measured: "my grandmother died
+        # last night" left the VAD state at baseline while an unrelated turn
+        # moved it. Appraisal is a property of the TURN, not of one reply path.
+        # _update_emotion is idempotent per turn (guarded by _emotion_turn_key),
+        # so the router-local calls that follow are now harmless no-ops.
+        self._turn_seq = int(getattr(self, "_turn_seq", 0)) + 1
+        try:
+            if os.environ.get("RAVANA_APPRAISAL", "1") != "0":
+                self._update_emotion(user_input)
+        except Exception as _e:
+            if getattr(self, "_trace_enabled", False):
+                print(f"  [trace] appraisal failed: {_e}")
+
         # Task 5 consumer step (flagged, default OFF): observe the turn in
         # the stream ConceptLearner and materialize graph nodes BEFORE any
         # early-return path, so earned concepts are available to this same
@@ -9178,6 +9280,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if _page is not None:
                 return _page
             self._last_chat_learned = None
+            if getattr(self, "comprehender", None) is not None:
+                self.comprehender.observe_utterance(user_input, source="chat")
             self._ingest_user_sentence(user_input)
             self._harvest_new_definitions()
         except Exception:
@@ -9208,7 +9312,35 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._source_gate_ctx = SimpleNamespace(
                 source_context=_staged_source_context)
         try:
-            response = self._process_turn_impl(user_input)
+            self._last_response_strategy = None
+            # ── Pragmatic (speech-act) dispatch ─────────────────────────────
+            # A greeting, a thank-you and a farewell are ILLOCUTIONARY acts with
+            # their own felicity conditions (Searle 1969).  Before this, they
+            # reached the general pipeline by accident: "good morning" was
+            # treated as an assertion and acknowledged with a backchannel
+            # ("gotcha."), and a bare "bye" reached the decoder and produced
+            # word salad.  The comprehender classifies the act; the social
+            # composer plans and realizes it.  Fail-open: any doubt returns
+            # None and the normal pipeline runs.
+            # Provenance published during the previous turn must not leak into
+            # this one: the realizer's class-level default is turn-scoped.
+            try:
+                from ravana.language.surface_realizer import SurfaceRealizer
+                SurfaceRealizer.default_evidence_precision = None
+            except Exception:
+                pass
+            _prag = getattr(self, "_pragmatic_social_reply", None)
+            _prag_reply = _prag(user_input) if _prag is not None else None
+            _rel_reply = None
+            if _prag_reply is None:
+                _rel = getattr(self, "_answer_relation_question", None)
+                _rel_reply = _rel(user_input) if _rel is not None else None
+            if _prag_reply is not None:
+                response = _prag_reply
+            elif _rel_reply is not None:
+                response = _rel_reply
+            else:
+                response = self._process_turn_impl(user_input)
             # Composition substitution at the WRAPPER: _process_turn_impl has
             # several early returns (the definition answer is one of them), so a
             # hook at its last line never ran — instrumented and confirmed the
@@ -9227,6 +9359,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             _cap = getattr(self, "_cap_length", None)
             if _cap is not None:
                 response = _cap(response)
+            # Curiosity hook: a gap noticed this turn may become a QUESTION.
+            # Last in the chain so it appends to the FINAL reply, and getattr
+            # guarded like every other hook here (duck-typed test engines).
+            _cur = getattr(self, "_ask_from_curiosity", None)
+            if _cur is not None:
+                response = _cur(response, user_input)
             # ── POINTER-PAGE / DISAMBIGUATION EMISSION GUARD (2026-12-09) ────
             # `bass`, `crane`, `seal` were answered with "bass or basses may
             # refer to." and "topics referred to by the same term." — Wikipedia
@@ -9275,11 +9413,27 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         except Exception:
                             _subj = ""
                         if not _subj:
-                            _words = [w.strip("?,.") for w in user_input.split()]
-                            _subj = next((w for w in _words
-                                          if len(w) > 2 and w.lower() not in
-                                          ("what", "who", "why", "how", "the", "is",
-                                           "are", "does", "tell", "about")), "")
+                            _DISAMBIG_STOP = set(STOP_WORDS) | {
+                                "what", "who", "whom", "whose", "which", "where",
+                                "when", "why", "how", "the", "is", "are", "was",
+                                "were", "does", "do", "did", "can", "could",
+                                "would", "should", "will", "have", "has", "had",
+                                "tell", "about", "ever", "never", "heard",
+                                "know", "knew", "seen", "think", "mean",
+                                "really", "just", "some", "any", "you", "your",
+                                "with", "from", "that", "this", "like",
+                            }
+                            _words = [
+                                re.sub(r"^[^a-zA-Z0-9-]+|[^a-zA-Z0-9-]+$", "", w)
+                                for w in user_input.split()
+                            ]
+                            _content_words = [
+                                w for w in _words
+                                if len(w) > 2 and w.lower() not in _DISAMBIG_STOP
+                            ]
+                            # In English questions ("Have you ever heard of X?"),
+                            # the informational focus sits at the end, not the front.
+                            _subj = _content_words[-1] if _content_words else ""
                         _subj_cap = _subj[:1].upper() + _subj[1:] if _subj else "that"
                         response = (f"hmm, {_subj_cap} could mean a few different "
                                     f"things — which one do you mean?")
@@ -9465,6 +9619,162 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._curiosity_reads_this_session += 1
             return True
         return False
+
+    # ── Pragmatic dispatch: social speech acts ─────────────────────────────
+    _PRAGMATIC_MAX_TOKENS = 5
+
+    # ── Relation questions answered from what was LEARNED ──────────────────
+    def _answer_relation_question(self, user_input: str) -> Optional[str]:
+        """Answer "what do X <verb>?" / "where do X live?" from learned props.
+
+        A taught relation was stored correctly ("zorblats eat limestone") and the
+        store could already return it (`targets_for('zorblats','eat')`), but no
+        question path ever consulted it: the same question was answered "i'm not
+        sure about zorblats". This is the missing READ side of chat learning --
+        the store was write-only for relations.
+
+        Fail-open: no parse, no subject, no stored relation -> None.
+        """
+        comp = getattr(self, "comprehender", None)
+        lp = getattr(self, "_learned_props", None)
+        if comp is None or lp is None or not user_input:
+            return None
+        try:
+            parsed = comp.parse(user_input)
+        except Exception:
+            return None
+        if getattr(parsed, "speech_act", "") != "wh":
+            return None
+        if getattr(parsed, "queried", "") not in (
+                "definition", "relation", "location", "entity", "time",
+                "person", "cause"):
+            return None
+        subj = (getattr(parsed, "agent", "") or "").strip().lower()
+        pred = (getattr(parsed, "predicate", "") or "").strip().lower()
+        prep = (getattr(parsed, "preposition", "") or "").strip().lower()
+        if not subj or not pred or subj in ("you", "i", "we", "it", "they", "he", "she"):
+            return None
+        # A COPULA is not a relation to look up: "what is X?" asks for a
+        # definition, and answering it from the props table returned
+        # "Photosynthesis be in general outline." (relation be_in rendered with
+        # its underscores stripped). Only a real predicate makes this a
+        # relation question.
+        if pred in ("is", "are", "was", "were", "be", "been", "being"):
+            return None
+        # Subject singularisation: the store may hold the singular teacher form.
+        subs = [subj]
+        try:
+            _sing = subj[:-1] if len(subj) > 3 and subj.endswith("s") else ""
+            if _sing:
+                subs.append(_sing)
+        except Exception:
+            pass
+        # The stored relation may carry the preposition ("live_in") or not.
+        wanted = {pred, f"{pred}_{prep}" if prep else pred}
+        rows = []
+        try:
+            for (k_s, k_r, k_t) in list(getattr(lp, "_keys", ())):
+                if k_s not in subs:
+                    continue
+                if k_r in wanted or str(k_r).startswith(pred + "_"):
+                    rows.append((k_s, k_r, k_t))
+        except Exception:
+            rows = []
+        if not rows:
+            return None
+        # Prefer the exact predicate, then the shortest relation name.
+        rows.sort(key=lambda r: (r[1] != pred, len(r[1])))
+        _s, _r, _t = rows[0]
+        from ravana.language.semantic_retrieval import relation_phrase
+        _verb = relation_phrase(_r)          # "be_in" -> "is in", not "be in"
+        _answer = f"{_s} {_verb} {_t}".strip() + "."
+        self._last_response_strategy = "learned_relation"
+        return _answer[0].upper() + _answer[1:]
+
+    def _pragmatic_social_reply(self, user_input: str) -> Optional[str]:
+        """Answer a pure social act (greeting / gratitude / farewell) directly.
+
+        Only fires when the utterance IS the act and nothing else: at most
+        _PRAGMATIC_MAX_TOKENS words, classified by the dual-stream comprehender.
+        A longer utterance ("good morning, what is a black hole?") belongs to
+        the propositional pipeline, so it returns None and fails open.
+        """
+        _comp = getattr(self, "comprehender", None)
+        if _comp is None or not user_input:
+            return None
+        try:
+            parsed = _comp.parse(user_input)
+            act = getattr(parsed, "speech_act", "")
+            # The token cap keeps a greeting that OPENS a real question out of
+            # this path; an affective disclosure can be a full sentence.
+            if act != "affect" and len(user_input.split()) > self._PRAGMATIC_MAX_TOKENS:
+                return None
+            if act == "affect":
+                # Downstream appraisal reads the FULL utterance from here (the
+                # ctx may be None on this fast path), so publish it first.
+                self._last_user_input = user_input
+                # A first-person affective disclosure is an appraisal event,
+                # not a knowledge gap: it must reach the empathic responder
+                # before any topic/definition path can see it.
+                _disc = self._detect_emotional_disclosure(text=user_input)
+                if _disc is not None:
+                    _emot = self._emotional_response(None, _disc)
+                    if _emot is not None:
+                        _resp, _strat = _emot
+                        self._last_response_strategy = _strat
+                        self._last_comprehension = parsed
+                        return _resp
+                # No disclosure event (positive or mild affect): appraise the
+                # affect word itself and let the planner choose the move.
+                # Positive -> acknowledge/celebrate; negative -> validate.
+                from .speech_plan import Affect, Appraisal, compose_social
+                _pol = None
+                try:
+                    _epm = self.user_model._ensure_evaluative_polarity()
+                    for _w in re.findall(r"[a-z']+", user_input.lower()):
+                        _sc = _epm.score(_w) if _epm is not None else None
+                        if _sc:
+                            _pol = float(_sc.get("polarity", 0.0))
+                            break
+                except Exception:
+                    _pol = None
+                _v = 0.5 + (0.30 * _pol if _pol else 0.0)
+                # Appraisal decides the MOVES; VAD only sets their intensity.
+                _dom = float(getattr(_st, "dominance", 0.5)) if _st is not None else 0.5
+                _appr = Appraisal(
+                    relevance=abs(_pol) if _pol else 0.4,
+                    implication=(_pol or 0.0),
+                    coping=_dom,
+                    certainty=0.6,
+                    agency="self",
+                )
+                _reply = compose_social("affect", affect=Affect(valence=_v, arousal=0.45),
+                                        seed=user_input[:40], appraisal=_appr)
+                if _reply:
+                    self._last_response_strategy = "speech_plan_affect"
+                    self._last_comprehension = parsed
+                    return _reply
+                return None
+            if act not in ("greeting", "gratitude", "farewell"):
+                return None
+            v, a = 0.5, 0.3
+            _st = getattr(getattr(self, "emotion", None), "state", None)
+            if _st is not None:
+                v = float(getattr(_st, "valence", v))
+                a = float(getattr(_st, "arousal", a))
+            if act == "greeting":
+                reply = self._compose_greeting(v, a)
+            elif act == "gratitude":
+                reply = self._compose_gratitude(v, a)
+            else:
+                reply = self._compose_farewell(v, a)
+            if not reply:
+                return None
+            self._last_response_strategy = f"speech_plan_{act}"
+            self._last_comprehension = parsed
+            return reply
+        except Exception:
+            return None
 
     def _process_turn_impl(self, user_input: str) -> str:
         """Process input and generate a response, auto-learning when needed."""
@@ -10788,6 +11098,33 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         if _cl is not None:
             self._last_chat_learned = None
             _cl_subj, _cl_txt = _cl
+            # A LOSS IS NOT A FACT TO FILE AWAY. This branch used to win the
+            # turn and answer "got it — from what you said, my grandmother died
+            # last night — i'll keep that as a rough picture", which is the
+            # worst possible reply to a bereavement. The disclosure detector
+            # already saw it ('negative', 'loss:grandmother'); the epistemic
+            # acknowledgement simply outranked it. Affect first when the
+            # appraisal says the turn is a strong negative about the speaker.
+            _ap = getattr(self, "_last_appraisal", None)
+            _is_loss = bool(_ap is not None and (
+                "possessive_loss" in getattr(_ap, "basis", {})
+                or (_ap.congruence <= -0.7 and _ap.relevance >= 0.7)))
+            if _is_loss:
+                try:
+                    _disc = self._detect_emotional_disclosure(ctx=None,
+                                                             text=user_input)
+                except Exception:
+                    _disc = None
+                if _disc is not None and _disc[0] == "negative":
+                    _emot = self._emotional_response(None, _disc)
+                    if _emot:
+                        _resp = _emot[0] if isinstance(_emot, tuple) else _emot
+                        self._last_strategy = "appraisal_loss_ack"
+                        self._last_responses.append(_resp)
+                        if len(self._last_responses) > 10:
+                            self._last_responses = self._last_responses[-10:]
+                        self.notify_user_idle()
+                        return _resp
             self._last_strategy = "chat_tentative_learn"
             _resp = (f"got it — from what you said, {_cl_txt.rstrip('.')} — "
                      f"i'll keep that as a rough picture until i can verify it.")
@@ -11250,27 +11587,48 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 if (getattr(self.user_model, "detected_correction", False)
                         and _cf):
                     _cf_subj, _cf_attr, _cf_val = _cf
-                    self.user_model.personal_facts.contradict(
-                        "i", _cf_attr, _cf_val)
-                    _cf_phrase = {
-                        "name": f"your {_cf_attr} is {_cf_val}",
-                        "is": f"you are {_cf_val}",
-                        "does": (f"you {_cf_val}"
-                                 if _cf_attr.startswith("does:")
-                                 else f"you do {_cf_val}"),
-                        "likes": f"you like {_cf_val}",
-                        "location": f"you live in {_cf_val}",
-                        "favorite": f"your favorite {_cf_val}",
-                    }.get(_cf_attr, f"your {_cf_attr} is {_cf_val}")
-                    _ack = (f"thanks for correcting me — i'll remember "
-                            f"{_cf_phrase}.")
-                    self._last_strategy = "correction_persist"
-                    self._last_responses.append(_ack)
-                    if len(self._last_responses) > 10:
-                        self._last_responses = self._last_responses[-10:]
-                    self.user_model.reset_correction_flags()
-                    self.notify_user_idle()
-                    return _ack
+                    # A correction about a WORLD entity is not a personal fact.
+                    # Measured: "no, a zorblat is not blue, it is a green bird"
+                    # was persisted as "your zorblat is a." -- the user's own
+                    # attribute table is not where a claim about zorblats
+                    # lives, and the asserted value was mangled to "a" on the
+                    # way. World corrections belong to the proposition store
+                    # (retirement -> _learned_props), which is what answers
+                    # definition questions.
+                    _PERSONAL_ATTRS = {"name", "age", "job", "location", "likes",
+                                       "is", "does", "favorite"}
+                    _personal = str(_cf_attr or "").split(":")[0].lower() in _PERSONAL_ATTRS
+                    if not _personal:
+                        _world = None
+                        try:
+                            _world = self._observe_retirement(text)
+                        except Exception:
+                            _world = None
+                        self.user_model.reset_correction_flags()
+                        if _world is not None:
+                            _personal = False  # handled by the store path
+                    if _personal:
+                        self.user_model.personal_facts.contradict(
+                            "i", _cf_attr, _cf_val)
+                        _cf_phrase = {
+                            "name": f"your {_cf_attr} is {_cf_val}",
+                            "is": f"you are {_cf_val}",
+                            "does": (f"you {_cf_val}"
+                                     if _cf_attr.startswith("does:")
+                                     else f"you do {_cf_val}"),
+                            "likes": f"you like {_cf_val}",
+                            "location": f"you live in {_cf_val}",
+                            "favorite": f"your favorite {_cf_val}",
+                        }.get(_cf_attr, f"your {_cf_attr} is {_cf_val}")
+                        _ack = (f"thanks for correcting me — i'll remember "
+                                f"{_cf_phrase}.")
+                        self._last_strategy = "correction_persist"
+                        self._last_responses.append(_ack)
+                        if len(self._last_responses) > 10:
+                            self._last_responses = self._last_responses[-10:]
+                        self.user_model.reset_correction_flags()
+                        self.notify_user_idle()
+                        return _ack
             except Exception:
                 pass
             if _disc is not None:
@@ -11935,8 +12293,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                                 _phrases.append(f"i'm still figuring out {_st}.")
                 else:
                     _st, _rs = self._agent_stance_on(target)
-                    back = " what about you?"
-                    response = f"{self._join_stance_clauses(_st, _rs)}{back}"
+                    # The stance/reason joiner terminates the STANCE but leaves
+                    # the reason open (it continues the sentence); a bare
+                    # " what about you?" then fused them into "…which i care
+                    # about what about you?". Route the whole reply through the
+                    # clause helper so the boundary is guaranteed.
+                    response = self._join_clauses(
+                        self._join_stance_clauses(_st, _rs), "what about you?",
+                        sep=". ")
 
             elif m_agent_interests:
                 response = ("i'm interested in how minds and meaning work — that's "
@@ -12189,6 +12553,17 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         _topic_input = self._topic_input_for_prompt(user_input)
         subject, obj = self._extract_topic(_topic_input, activated)
         self._last_subject = subject  # for AgentReplyStore capture (D1)
+        # Publish this turn's provenance to the realizer BEFORE any answer is
+        # composed. The composed/collision paths construct their own
+        # SurfaceRealizer, so the value has to be on the class, not on one
+        # instance, and it has to be set here -- the single point where the
+        # turn's subject is known.
+        try:
+            from ravana.language.surface_realizer import SurfaceRealizer
+            SurfaceRealizer.default_evidence_precision = (
+                self._evidence_precision(subject) if subject else None)
+        except Exception:
+            pass
         # Recover the real concept from the raw subject phrase. This strips
         # conditional frames ("if the sun disappeared" -> "sun") AND trailing
         # light verbs / question-frame words ("how do black holes form" ->
@@ -13565,7 +13940,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # A monitor exception must NEVER let unguarded text through.
             try:
                 response = self._human_like_uncertainty(ctx)[0]
-            except Exception:
+            except Exception as _unc_err:
+                import logging as _log
+                _log.getLogger(__name__).warning(
+                    "uncertainty fallback raised: %r", _unc_err, exc_info=True)
                 response = "i'm still learning — want to explore that together?"
 
         # ── Post-generation cross-turn consistency monitor ─────
@@ -14577,6 +14955,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 'user_last_topic': self._user_last_topic,
                 'concept_sources': _concept_sources,
                 'explored_contradictions': _explored_contradictions,
+                'comprehender': (self.comprehender.get_state()
+                                 if getattr(self, "comprehender", None) is not None else {}),
                 # Adaptive gating baselines (EMA mu/sigma/n per gate). Persisted
                 # so the distribution-driven gates keep adapting ACROSS sessions
                 # instead of resetting to seed every boot (the audit's
@@ -15341,6 +15721,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._concept_sources = {k: set(v) for k, v in raw_sources.items()}
             raw_contra = state.get('explored_contradictions', [])
             self._explored_contradictions = {tuple(p) for p in raw_contra}
+            if getattr(self, "comprehender", None) is not None and isinstance(state.get("comprehender"), dict):
+                self.comprehender.set_state(state["comprehender"])
             # Restore curiosity diversity state
             self._bg_learning_cycles = state.get('bg_learning_cycles', 0)
             self._recent_curiosity_selections = state.get('recent_curiosity_selections', [])
@@ -15517,7 +15899,19 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._decoder_training_count = state.get('decoder_training_count', 0)
             self._decoder_web_training_count = state.get('decoder_web_training_count', 0)
             self._decoder_seed_training_count = state.get('decoder_seed_training_count', 0)
-            self._definitions = state.get('definitions', {})
+            _loaded_defs = state.get('definitions', {}) or {}
+            if getattr(self, "_definition_store", None) is not None:
+                # Seed the append-only log from the pickled view, then rebuild
+                # the view from the log so a single authoritative selection
+                # rule applies to old and new values alike.
+                from ravana.language.definition_store import DefinitionView
+                for _dk, _dv in _loaded_defs.items():
+                    if isinstance(_dv, str) and _dv.strip():
+                        self._definition_store.add(_dk, _dv, source="restored")
+                self._definitions = DefinitionView(
+                    self._definition_store, self._definition_store.view())
+            else:
+                self._definitions = _loaded_defs
             # M1-B: restore the curated (offline-authored) definition set so it
             # survives reloads and keeps bypassing the web-junk gate.
             self._curated_definitions = set(state.get('curated_definitions', []))
@@ -15552,7 +15946,18 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     if first in STOP_WORDS:
                         continue
                     _clean_defs[k] = v
-                self._definitions = _clean_defs
+                if getattr(self, "_definition_store", None) is not None:
+                    # The purge must not fall back to a plain dict, or every
+                    # later write becomes destructive again.
+                    from ravana.language.definition_store import DefinitionView
+                    self._definitions = DefinitionView(
+                        self._definition_store, self._definition_store.view())
+                    for _k2, _v2 in _clean_defs.items():
+                        self._definition_store.add(_k2, _v2, source="restored")
+                    self._definitions = DefinitionView(
+                        self._definition_store, self._definition_store.view())
+                else:
+                    self._definitions = _clean_defs
 
             # Corpus merge must run AFTER this restore: line 14647/14682
             # REPLACES `_definitions` wholesale, so a merge performed during

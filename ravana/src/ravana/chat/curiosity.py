@@ -1,0 +1,239 @@
+"""Curiosity: an information gap becomes a QUESTION, not just a background job.
+
+WHY THIS EXISTS
+---------------
+RAVANA already picks topics to learn in the background and it already abstains
+honestly ("i don't know X yet"). What it did not do is ASK -- a curious system
+that hears a term it cannot resolve and says nothing about it is not curious, it
+is merely ignorant. Selection without a question is a scheduler, not curiosity.
+
+THEORY
+------
+Curiosity is driven by an information gap: a felt discrepancy between what one
+knows and what one wants to know, which is aversive and motivates information
+seeking (Loewenstein, G., 1994, "The psychology of curiosity: A review and
+reinterpretation", Psychological Bulletin 116(1), 75-98). The gap is not the
+same as novelty: a gap requires METACOGNITION -- knowing that you do not know --
+and the feeling-of-knowing that accompanies it (Hart, J. T., 1965, "Memory and
+the memory-monitoring process", Journal of Verbal Learning and Verbal Behavior
+4(4), 297-300). Curiosity states also raise later learning (Kang et al., 2009,
+Psychological Science 20(8), 963-973; Gruber, Gelman & Ranganath, 2014, Neuron
+84(2), 486-496), which is why asking is not merely polite: a gap that is
+verbalised is a gap that gets consolidated.
+
+DESIGN
+------
+A gap is registered only when all three hold:
+  1. the user mentioned a content word the system cannot resolve (no definition,
+     no proposition rows, no typed graph neighbourhood),
+  2. the word is nameable -- it could be the subject of a question (the same
+     band the background selector uses),
+  3. it has not just been asked about.
+
+The tracker then answers one question per turn at most, with a cooldown, because
+interrogating the user every sentence is not curiosity either. Asked terms are
+remembered so a gap is probed once, and resolved terms are forgotten.
+"""
+import json
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Dict, Iterable, List, Optional, Set
+
+#: Never worth asking about. Function words, discourse markers, and the small
+#: closed classes that carry no referent.
+_SKIP = frozenset("""
+a an the and or but if then than so because as of in on at to for with from by
+about into over after before between during without within across
+i me my mine we us our you your yours he she it its they them their this that
+these those who whom whose which what when where why how
+is are was were be been being am do does did done have has had having
+can could will would shall should may might must
+not no never none nobody nothing yes yeah yep nope ok okay hmm oh ah um uh
+just very really quite too also only even still yet again more most much many
+some any all both each every few other another such same own other
+im ive id ill youre theyre dont doesnt didnt cant couldnt wont wouldnt isnt
+thanks thank please sorry hi hello hey bye goodbye
+here there where when else again back down over under out off away
+tell show give take make come want need know think feel look seem call help
+mean matter happen stay keep find put let say said says get got go goes going
+much little big small long short new old good bad well better best
+like love hate prefer enjoy need want
+""".split())
+
+#: Suffixes that make a token a verb or adverb rather than a nameable thing.
+_VERBISH = ("ing", "ed", "ly")
+
+#: Question forms, chosen by whether the term arrived in a statement or a query.
+_ASK_STATEMENT = "you mentioned {x} — what is it?"
+_ASK_QUERY = "i don't have {x} yet. what should i know about it?"
+
+
+@dataclass
+class Gap:
+    concept: str
+    score: float
+    first_seen: float
+    asked: int = 0
+
+
+class InformationGapTracker:
+    """Tracks what the system noticed it does not know, and asks about it."""
+
+    #: One question every N turns at most. Asking more makes the agent feel
+    #: like an interrogation rather than a conversation.
+    COOLDOWN_TURNS = 4
+
+    def __init__(self, path: Optional[str] = None) -> None:
+        self.gaps: Dict[str, Gap] = {}
+        self._asked: Set[str] = set()
+        self._last_ask_turn = -10_000
+        self.path = path
+        if path and os.path.exists(path):
+            self._load()
+
+    # ── observation ────────────────────────────────────────────────────
+    @staticmethod
+    def candidate_terms(text: str, is_verb=None) -> List[str]:
+        """Nameable content words, in order of appearance, deduped.
+
+        `is_verb` is injected rather than hardcoded: the reader already owns a
+        structural verb test (`comprehension._is_verb`), and a second private
+        verb list here would be one more vocabulary to drift out of sync. With
+        no callable supplied, only morphology is used.
+        """
+        seen, out = set(), []
+        for raw in re.findall(r"[a-zA-Z][a-zA-Z'\-]+", (text or "").lower()):
+            w = raw.strip("'-")
+            if len(w) < 4 or w in _SKIP or w.endswith(_VERBISH):
+                continue
+            if is_verb is not None:
+                try:
+                    if is_verb(w):
+                        continue
+                except Exception:
+                    pass
+            if w in seen:
+                continue
+            seen.add(w)
+            out.append(w)
+        return out
+
+    @staticmethod
+    def is_unknown(word: str, definitions, concept_keywords, props_rows=None,
+                   has_edges=None) -> bool:
+        """Unresolvable by every store the answer path can reach."""
+        w = (word or "").lower()
+        if not w:
+            return False
+        if definitions is not None:
+            try:
+                if (definitions.get(w) or "").strip():
+                    return False
+            except Exception:
+                pass
+        if props_rows:
+            try:
+                for row in props_rows:
+                    if row and row[0] == w:
+                        return False
+            except Exception:
+                pass
+        ids = (concept_keywords or {}).get(w)
+        if ids:
+            # A NODE IS NOT KNOWLEDGE. The learning path creates a node for
+            # almost every noun it hears, so treating "in _concept_keywords" as
+            # known made every gap invisible (measured: six turns, zero gaps).
+            # A concept counts as known only if it has a typed neighbourhood.
+            if has_edges is not None:
+                try:
+                    return not bool(has_edges(w))
+                except Exception:
+                    return False
+            return False
+        return True
+
+    def observe(self, text: str, turn: int, definitions=None,
+                concept_keywords=None, props_rows=None,
+                has_edges=None, is_verb=None) -> List[Gap]:
+        """Register the gaps this utterance opened. Returns the new ones."""
+        new: List[Gap] = []
+        for w in self.candidate_terms(text, is_verb=is_verb):
+            if w in self.gaps or w in self._asked:
+                continue
+            if not self.is_unknown(w, definitions, concept_keywords, props_rows,
+                                   has_edges=has_edges):
+                continue
+            g = Gap(concept=w, score=1.0, first_seen=time.time())
+            self.gaps[w] = g
+            new.append(g)
+        return new
+
+    # ── asking ─────────────────────────────────────────────────────────
+    def should_ask(self, turn: int) -> Optional[Gap]:
+        """The single gap worth asking about this turn, or None."""
+        if not self.gaps:
+            return None
+        if turn - self._last_ask_turn < self.COOLDOWN_TURNS:
+            return None
+        best = max(self.gaps.values(), key=lambda g: (g.score, g.first_seen))
+        if best.score < 0.3:
+            return None
+        return best
+
+    def ask_text(self, gap: Gap, statement: bool = True) -> str:
+        tpl = _ASK_STATEMENT if statement else _ASK_QUERY
+        return tpl.format(x=gap.concept)
+
+    def mark_asked(self, concept: str, turn: int) -> None:
+        c = (concept or "").lower()
+        self._asked.add(c)
+        self._last_ask_turn = turn
+        # A probed gap leaves the queue: `_asked` is the memory that keeps it
+        # from being probed again. Keeping it in `pending` (halved) made the
+        # queue grow forever and offered the same concept back on every cycle.
+        g = self.gaps.get(c)
+        if g is not None:
+            g.asked += 1
+        self.gaps.pop(c, None)
+        self._save()
+
+    def resolve(self, concept: str) -> None:
+        """The system learned the term: the gap is closed."""
+        c = (concept or "").lower()
+        self.gaps.pop(c, None)
+        self._save()
+
+    def pending(self) -> List[str]:
+        return [g.concept for g in
+                sorted(self.gaps.values(), key=lambda g: -g.score)]
+
+    # ── persistence ────────────────────────────────────────────────────
+    def _save(self) -> None:
+        if not self.path:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(self.path, "w", encoding="utf-8") as fh:
+                json.dump({"asked": sorted(self._asked),
+                           "gaps": {k: {"score": g.score,
+                                        "asked": g.asked,
+                                        "first_seen": g.first_seen}
+                                    for k, g in self.gaps.items()}}, fh)
+        except Exception:
+            pass
+
+    def _load(self) -> None:
+        if not self.path:
+            return
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            self._asked = set(data.get("asked", []))
+            for k, v in (data.get("gaps", {}) or {}).items():
+                self.gaps[k] = Gap(concept=k, score=float(v.get("score", 1.0)),
+                                   first_seen=float(v.get("first_seen", 0.0)),
+                                   asked=int(v.get("asked", 0)))
+        except Exception:
+            pass

@@ -63,6 +63,53 @@ def _clean(target: str) -> Optional[str]:
     return t
 
 
+#: A hypernym is a NOUN PHRASE. Measured junk stored as is_a targets:
+#: "zorblat causes rust when it touches iron" (the whole clause), "small metal
+#: tool used for cutting rope" (a fragment of someone else's definition). Both
+#: were rendered as identity claims ("zorblat is a small metal tool").
+_HYPERNYM_MAX_WORDS = 5
+_HYPERNYM_CLAUSE_CUES = (" causes ", " when ", " that ", " which ", " if ",
+                         " because ", " while ", " then ", " is ", " are ")
+
+
+def _norm_surface(text: str) -> str:
+    """Fold orthographic variation before a containment test (see composer)."""
+    t = (text or "").lower()
+    t = re.sub(r"[\u2010-\u2015/\u2019'\u201c\u201d]", " ", t)
+    t = re.sub(r"[^a-z0-9 ]+", " ", t)
+    return " ".join(t.split())
+
+
+def evidence_names_subject(subject: str, evidence: str) -> bool:
+    """Does the evidence actually name the subject it is filed under?
+
+    WRITE-TIME INVARIANT. Measured: en.wikipedia rows had 6.9% subject support
+    and corpus rows 0%, because a page-summary pipeline extracted the subject
+    from one part of the page and stored a 120-char snippet from another. Such a
+    row can never be verified, so it can never be spoken -- storing it only
+    guarantees it will be filtered again on every read.
+    """
+    s = _norm_surface(subject)
+    e = _norm_surface(evidence)
+    if not s or not e:
+        return False
+    return s in e
+
+
+def plausible_hypernym(target: str) -> bool:
+    t = " " + (target or "").strip().lower() + " "
+    words = [w for w in t.split() if w]
+    if not words or len(words) > _HYPERNYM_MAX_WORDS:
+        return False
+    if any(cue in t for cue in _HYPERNYM_CLAUSE_CUES):
+        return False
+    # A clause boundary inside the phrase means it was never a noun phrase.
+    if any(w in {"causes", "cause", "leads", "makes", "becomes", "touches"}
+           for w in words):
+        return False
+    return True
+
+
 def extract(subject: str, definition: str) -> List[Tuple[str, str]]:
     """(relation, target) pairs for a definition. Narrow frames only."""
     low = " " + definition.lower().strip() + " "
@@ -75,9 +122,20 @@ def extract(subject: str, definition: str) -> List[Tuple[str, str]]:
         # small metal tool used for cutting rope", with no copula at all.
         m = re.match(r"\s*(?:a|an|the)\s+([^.;,]+)", low)
     if m:
-        head = re.split(r"\b(?:that|which|who|with|used|found|made|of)\b", m.group(1))[0]
+        # is_a is a HYPERNYM edge, so the target is the head noun plus its
+        # modifiers, cut before complements and relative clauses. Measured
+        # trade-off (14,344 rows, 6,327 is_a): 2,595 rows would keep their full
+        # complement ("luminous sphere of plasma held together by gravity").
+        # The full phrase reads fine in a sentence but never links to another
+        # node -- "of plasma ..." is not a concept, "sphere" is -- and the
+        # connectedness of the graph is what makes it usable for analogy and
+        # inference. The full text is NOT lost: `_definitions` keeps the
+        # original definition string, which is what definition answers render.
+        head = re.split(r"\b(?:that|which|who|with|used|found|made|of)\b",
+                        m.group(1))[0]
+        head = head[:60].strip()
         h = _clean(head)
-        if h:
+        if h and plausible_hypernym(h):
             out.append(("is_a", h))
             seen.add(("is_a", h))
     for pattern, rel, gi in _FRAMES:
@@ -97,7 +155,13 @@ _REL_KEYWORDS: Tuple[Tuple[str, str], ...] = (
     (" leads to ", "causes"), (" results in ", "causes"),
     (" is used for ", "used_for"), (" are used for ", "used_for"),
     (" is used to ", "used_for"), (" are used to ", "used_for"),
-    (" uses ", "used_for"), (" use ", "used_for"),
+    # VOICE MATTERS. "is used for" is passive (the subject is the instrument);
+    # "X uses Y" is active (the subject is the user). Mapping both to used_for
+    # inverted the argument order, and the composer then asserted
+    # "It is used for <user>" -- a false proposition manufactured by the cue
+    # table. Active voice maps to `use`, which _GENERIC already renders as
+    # "X uses Y".
+    (" uses ", "use"), (" use ", "use"),
     (" is made of ", "made_of"), (" are made of ", "made_of"),
     (" is made from ", "made_of"), (" are made from ", "made_of"),
     (" contains ", "has_part"), (" contain ", "has_part"),
@@ -262,6 +326,39 @@ def extract_sentence(
     return out
 
 
+
+# NOTE the `\s+` after the optional determiner: without it the pattern matched
+# the leading "A" of a NAME ("Aristotle is ..." -> det="a", np="ristotle") and
+# turned a proper noun into a two-letter fragment. Measured by the repair
+# dry-run, which proposed "aristotle is_a ristotle".
+_CLAUSE_NP_RE = re.compile(
+    r"^(?:(?P<det>a|an|the)\s+)?"
+    r"(?P<np>[A-Za-z][\w\-']*(?:\s+[A-Za-z][\w\-']*){0,4})"
+    r"\s+(?:is|are|was|were)\s+\S", re.I)
+
+
+def clause_predicate(definition: str, subject: str = "") -> str:
+    """If a definition is itself a CLAUSE about another subject, return its
+    subject NP (with article); otherwise "".
+
+    "A metasyntactic variable is a specific word or set of words" describes
+    QUUX by WAY OF "metasyntactic variable" -- so the `is_a` target is
+    "a metasyntactic variable", not "a specific word or set". Storing the
+    latter inverted the relation (measured: quux is_a 'specific word or set').
+    """
+    d = (definition or "").strip()
+    m = _CLAUSE_NP_RE.match(d)
+    if not m:
+        return ""
+    np = (m.group("np") or "").strip()
+    if not np or np.lower().startswith((subject or "").lower() or "\x00"):
+        return ""
+    if np.split()[0].lower() in {"it", "this", "that", "there", "which"}:
+        return ""
+    det = (m.group("det") or "").strip().lower()
+    return f"{det} {np}".strip()
+
+
 class LearnedProps:
     """Append-only store of runtime propositions, deduped by (subject, rel, target)."""
 
@@ -280,6 +377,7 @@ class LearnedProps:
         self.root = root
         self.path = os.path.join(root, "data", STORE)
         self._keys = set()
+        self._evidence: Dict[Tuple[str, str, str], str] = {}
         self._load_keys()
 
     def _load_keys(self) -> None:
@@ -299,24 +397,77 @@ class LearnedProps:
                     # like it worked and quietly undo itself.
                     if e.get("retracted"):
                         self._keys.discard(key)
+                        self._evidence.pop(key, None)
                         continue
                     self._keys.add(key)
+                    # Keep the evidential sentence beside the key: consumers
+                    # that want to say "sources disagree" must be able to check
+                    # that each competing target is actually grounded in the
+                    # sentence it came from.
+                    if isinstance(e.get("evidence"), str) and e["evidence"].strip():
+                        self._evidence.setdefault(key, e["evidence"])
         except OSError:
             pass
+
+    def _sense_conflict(self, subject: str, target: str) -> list:
+        """Existing is_a targets that share NOTHING with this one.
+
+        A concept usually has one sense. When a subject already carries two or
+        more hypernyms and a newly added one shares no content word with any of
+        them, it is more likely contamination than polysemy -- measured: rain
+        had "kind of precipitation" and then acquired "leading all-in-one
+        financial health platform" from a web snippet about a fintech company
+        called Rain. The row is kept (history is not deleted) but flagged, and
+        the composer will not speak a minority sense.
+        """
+        s2 = (subject or "").strip().lower()
+        t = (target or "").strip().lower()
+        if not s2 or not t:
+            return []
+        toks = set(re.findall(r"[a-z]{3,}", t))
+        existing = []
+        for (k_s, k_r, k_t) in self._keys:
+            if k_s != s2 or k_r != "is_a":
+                continue
+            if k_t and k_t != t:
+                existing.append(k_t)
+        if len(existing) < 2:
+            return []
+        for e in existing:
+            if toks & set(re.findall(r"[a-z]{3,}", e)):
+                return []
+        return existing
 
     def add(self, subject: str, definition: str) -> int:
         """Harvest one definition. Returns how many NEW propositions were stored."""
         s = (subject or "").strip().lower()
         if not s or not definition:
             return 0
+        # Relation direction: a clause definition predicates the subject via its
+        # OWN subject ("A metasyntactic variable is ..." -> is_a that NP).
+        _cp = clause_predicate(definition, s)
+        if _cp:
+            definition = _cp
         rows = []
         for rel, target in extract(s, definition):
             key = (s, rel, target.lower())
             if key in self._keys:
                 continue
             self._keys.add(key)
-            rows.append({"subject": s, "relation": rel, "target": target,
-                         "evidence": definition[:100], "source": "runtime"})
+            # The evidence for a proposition is the CLAUSE that asserts it, not
+            # the bare definition fragment: a fragment like "a small green bird"
+            # names no subject, so any provenance check ("is this sentence about
+            # X?") fails for every row learned this way. Reconstructed from the
+            # stored fields only -- no new content.
+            _ev = f"{s} {str(rel).replace('_', ' ')} {target}"[:300]
+            self._evidence.setdefault(key, _ev)
+            _row = {"subject": s, "relation": rel, "target": target,
+                    "evidence": _ev, "source": "runtime"}
+            if rel == "is_a":
+                _conf = self._sense_conflict(s, target)
+                if _conf:
+                    _row["conflicts_with"] = _conf[:3]
+            rows.append(_row)
         if not rows:
             return 0
         try:
@@ -341,9 +492,26 @@ class LearnedProps:
             key = (subj, rel, target.lower())
             if key in self._keys:
                 continue
+            # A row whose own evidence does not name its subject can never be
+            # verified and therefore never be spoken. Storing it guarantees it
+            # is re-filtered on every read.
+            if not evidence_names_subject(subj, text):
+                continue
             self._keys.add(key)
-            rows.append({"subject": subj, "relation": rel, "target": target,
-                         "evidence": text[:120], "source": source})
+            _row = {"subject": subj, "relation": rel, "target": target,
+                    "evidence": text[:300], "source": source}
+            if rel == "is_a":
+                _conf = self._sense_conflict(subj, target)
+                if _conf:
+                    _row["conflicts_with"] = _conf[:3]
+            rows.append(_row)
+            # 300 chars, not 120: the read-time evidence gates
+            # (relation cue / subject / target) can only judge a
+            # row when the sentence that produced it is intact.
+            # At 120 the target often sat past the cut and the gate
+            # had to fail open, so a junk row could never be
+            # rejected. Existing rows keep their 120-char evidence
+            # and stay unjudgeable until re-ingested.
         if not rows:
             return 0
         try:
@@ -396,6 +564,12 @@ class LearnedProps:
                 out.append(t)
         return out
 
+    def evidence_for(self, subject: str, relation: str, target: str) -> str:
+        """The sentence a stored proposition came from ("" when unknown)."""
+        key = (subject, relation, (target or "").lower())
+        return self._evidence.get(key, "") or self._evidence.get(
+            (subject, relation, target), "")
+
     def conflicts(self) -> Dict[str, List[str]]:
         """(subject|relation) -> targets, for every pair with more than one.
 
@@ -413,7 +587,8 @@ class LearnedProps:
         return {k: v for k, v in by.items() if len(v) > 1}
 
     def retract(self, subject: str, relation: Optional[str] = None,
-                target: Optional[str] = None, reason: str = "") -> int:
+                target: Optional[str] = None, reason: str = "",
+                contains: bool = False) -> int:
         """Append a tombstone. Facts are never deleted, only withdrawn.
 
         Provenance is the point of the store: a fact that is wrong must be
@@ -431,10 +606,15 @@ class LearnedProps:
                             if w not in ("a", "an", "the"))
 
         want = _norm(target) if target is not None else None
+        # `contains` is for a user correction, which names the wrong VALUE
+        # ("no, it's not blue") rather than a stored target ("blue bird"): an
+        # exact match would find nothing and the correction would be lost.
+        _match = ((lambda tt: want in _norm(tt)) if contains
+                  else (lambda tt: _norm(tt) == want))
         victims = [(ss, rr, tt) for ss, rr, tt in list(self._keys)
                    if ss == s
                    and (relation is None or rr == relation)
-                   and (want is None or _norm(tt) == want)]
+                   and (want is None or _match(tt))]
         if not victims:
             return 0
         # A tombstone must carry the SOURCE it withdraws, or the source's
