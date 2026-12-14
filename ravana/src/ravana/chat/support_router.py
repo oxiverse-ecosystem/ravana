@@ -145,10 +145,27 @@ class SupportRouter:
         sim = float(np.dot(qv, self._anchor) / (na * nb))
         return sim >= self._threshold
 
+    @staticmethod
+    def _has_support_topic(low: str) -> bool:
+        """Is a wellbeing TOPIC actually present?
+
+        Requesting help is not the same as disclosing distress. Measured,
+        "can you help me with this?" routed to a health web search and was
+        answered with scraped navigation links ("from what i've read, English
+        Edition English Edition हिन्दी ..."), because the advice-request pattern
+        matched the phrase "help me with" and the embedding centroid matched
+        generic coping seeds. Support routing now requires a lexical topic.
+        """
+        if any(w in low for w in _SUPPORT_AFFECT):
+            return True
+        return any(re.search(rx, low) for rx, _t in _TOPIC_TEMPLATES)
+
     # ── Public: detect support intent ─────────────────────────
     def is_support(self, user_input: str) -> bool:
         low = (user_input or "").lower().strip()
         if not low:
+            return False
+        if not self._has_support_topic(low):
             return False
         return self._heuristic_hit(low) or self._centroid_hit(low)
 

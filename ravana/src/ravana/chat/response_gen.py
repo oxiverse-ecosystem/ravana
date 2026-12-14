@@ -3797,12 +3797,35 @@ class ResponseGenMixin(ChainWalkerMixin):
             idx = text.lower().split().index(action_verb) + 1
             rest = " ".join(text.lower().split()[idx:]).strip(" .,!")
             # strip common polite/helper words
-            rest = re.sub(r"^(me|us|my|a|an|the|for|to|some|please)\s+", "", rest)
+            # Strip leading filler REPEATEDLY: a single anchored substitution
+            # removes one token, so "me with this" became "with this" and the
+            # reply was "i can't physically help a with this" (measured).
+            _filler = re.compile(r"^(?:me|us|my|a|an|the|for|to|some|please|"
+                                 r"with|on|in|about|at|that|this)\s+")
+            for _ in range(4):
+                _new = _filler.sub("", rest)
+                if _new == rest:
+                    break
+                rest = _new
+            rest = rest.strip(" .,!?")
+            if rest in ("this", "that", "it", "these", "those"):
+                rest = ""          # a deictic names no object to act on
             obj = rest
         except Exception:
             obj = ""
         obj_disp = f" a {obj}" if obj and not obj.startswith(("a ", "an ", "the ")) else (f" {obj}" if obj else "")
 
+        if action_verb == "help" and not obj:
+            # "can you help me with this?" names no task. Ask for it instead of
+            # narrating a capability limit: measured, the old branch answered
+            # "i can't physically help a with this?" (the object extractor kept
+            # "a with this?"), which is both ungrammatical and unhelpful.
+            return random.choice([
+                "i can't act on your machine, but i can think it through with "
+                "you — what are you stuck on?",
+                "probably, if it's thinking rather than doing. what's the bit "
+                "that isn't working?",
+            ])
         leads = [
             f"i can't actually {action_verb} that for you directly",
             f"i wish i could {action_verb} that, but i don't have a way to act on your system",
