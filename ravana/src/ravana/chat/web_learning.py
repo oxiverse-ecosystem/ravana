@@ -960,6 +960,194 @@ class WebLearningMixin(ResponseGenMixin):
 
 
 
+    #: Page chrome that survives sentence splitting on real articles.
+    #: Relations the composer can actually realise into a sentence. A row outside
+    #: this vocabulary is stored knowledge that can never be said, so the web
+    #: path does not store it.
+    _SPEAKABLE_RELATIONS = frozenset({
+        "is_a", "subclass_of", "instance_of", "kind_of", "type_of",
+        "causes", "used_for", "has_part", "part_of", "located_in",
+        "made_of", "has_property", "produces", "requires", "eats",
+        "lives_in", "border_to", "grows_in", "composed_of",
+    })
+
+    #: Surface cue -> relation, mirroring what the composer can realise. Order
+    #: matters: more specific cues first ("is made of" before "is").
+    _REL_CUES = (
+        (r"\bis (?:made|composed) of\b|\bconsists of\b", "made_of"),
+        (r"\bis used (?:for|to|as)\b|\bused for\b", "used_for"),
+        (r"\bcauses?\b|\bleads to\b|\bresults in\b", "causes"),
+        (r"\bgrows? (?:in|on)\b", "grows_in"),
+        (r"\blives? in\b|\binhabits\b", "lives_in"),
+        (r"\bis (?:a|an)\b|\bare (?:a|an)?\b", "is_a"),
+        (r"\bhas\b|\bhave\b|\bcontains?\b", "has_part"),
+        (r"\bis (?:located|found) in\b|\blies in\b", "located_in"),
+        (r"\bproduces?\b|\bgenerates?\b", "produces"),
+        (r"\bborders?\b", "border_to"),
+    )
+
+    @classmethod
+    def _cue_relation(cls, sentence: str):
+        """The simplest relation this sentence actually realises, or None."""
+        low = (sentence or "").lower()
+        for pat, rel in cls._REL_CUES:
+            if rel in cls._SPEAKABLE_RELATIONS and re.search(pat, low):
+                return rel
+        return None
+
+    _NAV_NOISE = ("click here", "read more", "cookie", "privacy policy",
+                  "terms of use", "all rights reserved", "subscribe",
+                  "sign up", "log in", "advertisement", "share this",
+                  "follow us", "download", "skip to", "copyright",
+                  "javascript", "browser", "wikipedia", "wiktionary")
+
+    def _learn_propositions_from_text(self, text: str, source_url: str = "",
+                                      max_sentences: int = 15,
+                                      topic: str = "") -> int:
+        """Feed declarative sentences from a fetched page into the prop store.
+
+        Written through `LearnedProps.add_sentence`, so every invariant that
+        governs chat knowledge governs web knowledge too: subject must be named
+        in the sentence's own evidence, targets must be noun phrases, and
+        duplicate (subject, relation, target) keys are dropped.
+
+        Returns the number of NEW rows stored (used as a yield signal, so a page
+        that teaches nothing is not treated as a success).
+        """
+        store = getattr(self, "_learned_props", None)
+        if store is None:
+            try:
+                from ravana.language.learned_props import LearnedProps
+                store = LearnedProps()
+                self._learned_props = store
+            except Exception:
+                return 0
+
+        text = re.sub(r"\s+", " ", text or "")
+        # Sentence split that survives abbreviations well enough for prose.
+        sents = re.split(r"(?<=[.!?])\s+", text)
+        src = f"web:{source_url}" if source_url else "web"
+        added = 0
+        looked = 0
+        for sent in sents:
+            if looked >= max_sentences or added >= 25:
+                break
+            sent = sent.strip()
+            if not (20 <= len(sent) <= 400):
+                continue
+            low = sent.lower()
+            if "?" in sent or low in self._NAV_NOISE:
+                continue
+            if any(n in low for n in self._NAV_NOISE):
+                continue
+            # DISAMBIGUATION / SEE-ALSO pages are navigation, not knowledge.
+            if any(n in low for n in ("disambiguation", "may refer to",
+                                      "see also", "redirects here",
+                                      "commonly refers to")):
+                continue
+            # ENGLISH ONLY. Measured: a French page produced
+            # "bob | marley | commence sa carrière musicale en 1962" and
+            # "les | gneiss | appartiennent généralement aux faciès".
+            if any(ord(ch) > 127 for ch in sent):
+                continue
+            _eng = sum(1 for w in ("the", "of", "is", "are", "was", "were",
+                                   "in", "on", "by", "from", "with", "and")
+                       if f" {w} " in f" {low} ")
+            if _eng < 2:
+                continue
+
+            # First/second person belongs to the page's voice, not to a fact
+            # about the world ("you can also use..." is marketing, not knowledge).
+            if re.search(r"\b(i|we|you|your|our)\b", low):
+                continue
+            words = sent.split()
+            if not (5 <= len(words) <= 40):
+                continue
+            # Subject must not open with a preposition/conjunction: that is a
+            # clause fragment ("for | other | uses see Savannah (disambiguation)").
+            if words[0].lower() in ("for", "and", "or", "but", "with", "by",
+                                    "from", "in", "on", "at", "to", "as", "if",
+                                    "when", "while", "les", "des", "der", "la"):
+                continue
+            # A real declarative sentence starts with a capital and contains a
+            # finite verb; page fragments ("has various uses and forms",
+            # "Formation Textures & Identification") do not.
+            if not sent[0].isupper():
+                continue
+            try:
+                _is_v = getattr(getattr(self, "comprehender", None), "_is_verb", None)
+                if _is_v is not None and not any(_is_v(w.lower()) for w in words[1:12]):
+                    continue
+            except Exception:
+                pass
+            # Headings and table rows: two or more capitalised words in a row
+            # that are not the sentence start.
+            caps_run = 0
+            for w in words[1:8]:
+                if w[:1].isupper():
+                    caps_run += 1
+                    if caps_run >= 2:
+                        break
+                else:
+                    caps_run = 0
+            if caps_run >= 2:
+                continue
+            # SUBJECT PROVENANCE: a page about X mostly states things about X.
+            # Measured, without this the store gained "has various | use | and
+            # forms" and "planets, and | has_part | various uses and forms" --
+            # fragments whose "subject" is whatever the splitter left in front.
+            if topic:
+                _t = topic.lower()
+                for _suf in (" definition meaning explained", " definition meaning",
+                             " explained"):
+                    if _t.endswith(_suf):
+                        _t = _t[:-len(_suf)].strip()
+                        break
+                _head = _t.split()[-1] if _t else ""
+                _lead = " ".join(w.lower() for w in words[:3])
+                if _head and _head not in _lead:
+                    continue
+            # SPEAKABLE RELATIONS ONLY. `extract_sentence` on web prose invents
+            # relations freely (measured: "Clastic rocks are composed of
+            # fragments" stored as subject=clastic, relation=rocks), and a row
+            # whose relation has no composer cue can never be spoken. Keep the
+            # canonical relation vocabulary as the single source of truth.
+            # CUE-BASED ADMISSION. `extract_sentence` is the store's own
+            # parser, but on web prose it both misses simple copulas ("Basalt is
+            # a volcanic rock" -> []) and invents relations ("Clastic rocks are
+            # composed of fragments" -> relation "rocks"). Admission is decided
+            # here by the relation CUES the composer uses to speak a row, so a
+            # sentence is stored only if it contains a realizable relation.
+            _rel = self._cue_relation(sent)
+            if _rel is None:
+                continue
+            _rows = [("", _rel, "")]
+            # TARGET SANITY: the object of a relation is a noun phrase. Measured
+            # junk: "wetlands | has_part | unique characteristics: they are
+            # generally d...". A colon, a semicolon, a bracket or a clause
+            # pronoun means the splitter grabbed a clause, not an object.
+            def _clean_target(t: str) -> bool:
+                if not t:
+                    return True     # cue-based admission carries no target yet
+                if len(t.split()) > 6:
+                    return False
+                if any(c in t for c in (":", ";", "(", ")", '"')):
+                    return False
+                if t.split()[0].lower() in ("they", "it", "which", "that", "this",
+                                            "these", "those", "are", "is", "was"):
+                    return False
+                return True
+            if not all(_clean_target(r[2]) for r in _rows):
+                continue
+            looked += 1
+            try:
+                n = store.add_sentence(sent, source=src)
+            except Exception:
+                continue
+            if isinstance(n, int) and n > 0:
+                added += n
+        return added
+
     def _learn_from_text(self, text: str, topic: str, source_url: str = "",
                          train_decoder: bool = False) -> int:
         """Extract important keywords from text, add them as concepts, form connections.
@@ -980,6 +1168,19 @@ class WebLearningMixin(ResponseGenMixin):
         # Sort by frequency, take top 30
         sorted_words = sorted(word_counts.items(), key=lambda x: x[1], reverse=True)
         important_words = [w for w, c in sorted_words[:30]]
+
+        # ── PROPOSITIONS from the page ────────────────────────────────
+        # This is the half that was missing: the web path added CONCEPTS (graph
+        # nodes/edges) and definitions, but never propositions, so nothing it
+        # read could be COMPOSED into an answer. Measured over a 4-minute burst:
+        # nodes 1550 -> 1812, props rows +0. Facts read from a page have to
+        # reach the same store chat writes to, through the same write-time
+        # invariant (a row whose evidence does not name its subject is refused).
+        try:
+            self._learn_propositions_from_text(text, source_url,
+                                               topic=topic)
+        except Exception:
+            pass
 
         # Always add the topic word
         topic_lower = topic.lower().strip()
