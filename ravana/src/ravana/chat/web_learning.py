@@ -106,6 +106,21 @@ _GAP_BASE_CONF = 0.7       # Gerstenberg 2024: one source = provisional strength
 _GAP_CONF_PER_SOURCE = 0.15  # Gerstenberg 2024: +strength per converging source
 
 
+
+def _recency_penalty(step: int, stamp: int) -> float:
+    """Multiplicative penalty for a topic selected `step - stamp` cycles ago.
+
+    The penalty must never exceed 1: a stamp from another turn domain can be
+    LATER than the current step, and ``0.2 ** -11`` is ~49 million -- that
+    turned the diversity penalty into a reward and made the curiosity selector
+    re-pick the same four concepts on every cycle.
+    """
+    recency = max(0, step - stamp)
+    # +1 so that a topic picked in THIS cycle is already discouraged (0.2) and
+    # the curve stays strictly decreasing.
+    return 0.2 ** (recency + 1)
+
+
 class _null_ctx:
     """No-op context manager for when _graph_lock is absent."""
     def __enter__(self): return self
@@ -636,6 +651,28 @@ class WebLearningMixin(ResponseGenMixin):
                                                        train_decoder=train_decoder)
             if combined_text:
                 self._extract_definitions(combined_text, query)
+
+            # Falsification memory: a topic that yields nothing twice is not
+            # worth a third cycle. Without this the drive re-researched "rain"
+            # and "media" on every single cycle for the whole burst.
+            try:
+                _subj = query
+                for _suf in (" definition meaning explained", " definition meaning",
+                             " explained overview", " explained"):
+                    if _subj.endswith(_suf):
+                        _subj = _subj[:-len(_suf)].strip()
+                        break
+                _subj = (_subj or "").lower().strip()
+                if _subj:
+                    if not hasattr(self, "_barren_topics"):
+                        self._barren_topics = {}
+                    if new_concepts_added > 0:
+                        self._barren_topics.pop(_subj, None)
+                    else:
+                        self._barren_topics[_subj] = int(
+                            self._barren_topics.get(_subj, 0)) + 1
+            except Exception:
+                pass
 
             if new_concepts_added > 0:
                 return f"learned {new_concepts_added} new things about {query}", combined_text
@@ -1489,6 +1526,22 @@ class WebLearningMixin(ResponseGenMixin):
             score += 0.8
             if len(definition) <= 90:
                 score += 0.4
+        # GENUS-DIFFERENTIA is the canonical shape a human would call a
+        # definition: "X is a KIND of thing". Measured: "quartz is formed by
+        # crystallizing from molten magma" (a process note) outranked "Quartz is
+        # a hard mineral composed of silica", so a re-learn replaced the better
+        # one. Reward the categorical form explicitly.
+        if re.search(r"\b(is|are)\s+(a|an)\s+[a-z]", d):
+            score += 0.6
+        # A definition PREDICATES ITS SUBJECT. Measured: "the reasons it is used
+        # to create quartz countertops, which are a man-made product" scored 1.5
+        # against a real quartz definition's 0.8, so a web-learning round
+        # overwrote the good one. It opens with an article, which the shape bonus
+        # rewards, but its copula is about "it", not about the head noun: the
+        # sentence is a fragment of a discussion of something else.
+        if re.search(r"\b(it|they|this|these|which|who|he|she)\s+"
+                     r"(is|are|was|were|has|have)\b", d[:90]):
+            score -= 1.2
         # Fragments that open with a conjunction / conjunctive adverb / pronoun
         # are run-on clauses, not self-contained definitions.
         if re.match(r"^(but|and|so|thus|therefore|hence|however|moreover|"
@@ -2189,7 +2242,7 @@ class WebLearningMixin(ResponseGenMixin):
                             if self._is_clean_concept_key(concept) and (concept not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(existing)):
                                 # M2-D: never overwrite a protected (authored/project) concept.
                                 if concept not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                    self._definitions[concept] = definition_clean[:200]
+                                    self._record_definition(concept, definition_clean[:200], source="web")
                                 if self._trace_enabled:
                                     print(f"  [definition] Regex match (coherence={coherence:.2f}): {concept} -> {definition_clean[:80]}...")
                             # Mirror to the user's actual term when the matched
@@ -2202,7 +2255,7 @@ class WebLearningMixin(ResponseGenMixin):
                                 if query_topic not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(eq):
                                     # M2-D: protect project concepts from web collisions.
                                     if query_topic not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                        self._definitions[query_topic] = definition_clean[:200]
+                                        self._record_definition(query_topic, definition_clean[:200], source="web")
                         elif self._trace_enabled:
                             print(f"  [definition] OFC rejected (coherence={coherence:.2f}): {concept} -> {definition_clean[:60]}...")
 
@@ -2284,7 +2337,7 @@ class WebLearningMixin(ResponseGenMixin):
                         if self._is_clean_concept_key(concept) and (concept not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(existing)):
                             # M2-D: never overwrite a protected (authored/project) concept.
                             if concept not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                self._definitions[concept] = definition_clean[:200]
+                                self._record_definition(concept, definition_clean[:200], source="web")
                             if self._trace_enabled:
                                 print(f"  [definition] Called pattern match (coherence={coherence:.2f}): {concept} -> {definition_clean[:80]}...")
                         if concept != query_topic and is_relevant and self._is_clean_concept_key(query_topic):
@@ -2292,7 +2345,7 @@ class WebLearningMixin(ResponseGenMixin):
                             if query_topic not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(eq):
                                 # M2-D: protect project concepts from web collisions.
                                 if query_topic not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                    self._definitions[query_topic] = definition_clean[:200]
+                                    self._record_definition(query_topic, definition_clean[:200], source="web")
                         elif self._trace_enabled:
                             print(f"  [definition] OFC rejected (coherence={coherence:.2f}): {concept} -> {definition_clean[:60]}...")
 
@@ -2324,7 +2377,7 @@ class WebLearningMixin(ResponseGenMixin):
                             print(f"  [definition] heuristic REJECTED "
                                   f"(quality 0.0): {query_topic} -> {heur_def[:60]!r}")
                     else:
-                        self._definitions[query_topic] = heur_def[:200]
+                        self._record_definition(query_topic, heur_def[:200], source="web")
 
                     if self._trace_enabled:
                         print(f"  [definition] Heuristic match (coherence={coherence:.2f}): {query_topic} -> {heur_def[:80]}...")
@@ -2819,6 +2872,89 @@ class WebLearningMixin(ResponseGenMixin):
         if not self._curiosity_drive_enabled or not self._bg_learning_active:
             return []
 
+        # ── QUALITY GATE on candidates ────────────────────────────────
+        # Measured over a 5-minute burst: 149 topics tried, and the list was
+        # dominated by scraped page chrome and foreign-language tokens
+        # ("sources", "archived", "google", "site", "guides", "zijn", "het")
+        # plus "philosophy" every single cycle. A curiosity drive that spends
+        # its budget on web boilerplate learns nothing and looks busy; this gate
+        # is what makes the choice of WHAT to learn meaningful.
+        _BOILERPLATE = frozenset("""
+            sources source archive archived google site site map access access
+            guides guide allowed require requires permits permission years year
+            events event data analysis problem problems types type people person
+            science biology philosophy psychology rules rule single utterance
+            definition definitions meaning meanings explained explanation
+            overview summary overviews search results result page pages here
+            click home menu login sign contact privacy terms cookie cookies
+            index main content article read more share print email
+        """.split())
+
+        def _worth_learning(label: str) -> bool:
+            w = (label or "").strip().lower()
+            if len(w) < 4 or w in _BOILERPLATE:
+                return False
+            if not w.isalpha():
+                return False
+            # A topic must be a word the language model of this system knows:
+            # a token outside the embedding vocabulary is page noise, not a
+            # concept ("zijn", "het" from a Dutch page).
+            try:
+                if self._glove_vector(w) is None:
+                    return False
+            except Exception:
+                return False
+            # "Already has a definition" is NOT "already known": measured, every
+            # sampled label in the graph had one, so this test rejected the whole
+            # candidate set and the selector returned nothing at all. A concept
+            # is well covered only when the description is substantial AND the
+            # node has a real typed neighbourhood; a thin one-liner plus two
+            # edges is exactly the gap worth researching.
+            try:
+                _d = ((self._definitions or {}).get(w) or "").strip()
+            except Exception:
+                _d = ""
+            # A NAMED GAP, not an unknown unknown: there must already be
+            # something to attach new knowledge to. Measured, without this the
+            # drive researched "behind", "below", "called", "including",
+            # "months" -- words with no conceptual structure at all.
+            _is_subject = False
+            try:
+                _lp = getattr(self, "_learned_props", None)
+                if _lp is not None:
+                    _is_subject = any(k[0] == w for k in getattr(_lp, "_keys", ()))
+            except Exception:
+                _is_subject = False
+            if not _is_subject:
+                _has_edge = False
+                try:
+                    for nid in (self._concept_keywords or {}).get(w, [])[:2]:
+                        if list(self.graph.get_outgoing(nid))[:1] or \
+                           list(self.graph.get_incoming(nid))[:1]:
+                            _has_edge = True
+                            break
+                except Exception:
+                    _has_edge = False
+                if not _has_edge:
+                    return False
+            # Don't keep pouring cycles into a topic that has never paid off.
+            try:
+                if int((getattr(self, "_barren_topics", {}) or {}).get(w, 0)) >= 2:
+                    return False
+            except Exception:
+                pass
+            if len(_d) >= 60:
+                _deg = 0
+                try:
+                    for nid in (self._concept_keywords or {}).get(w, [])[:2]:
+                        _deg += len(list(self.graph.get_outgoing(nid))[:20])
+                        _deg += len(list(self.graph.get_incoming(nid))[:20])
+                except Exception:
+                    _deg = 0
+                if _deg >= 3:
+                    return False
+            return True
+
         candidates: List[Tuple[str, float]] = []
         seen_topics = set()
 
@@ -2965,13 +3101,22 @@ class WebLearningMixin(ResponseGenMixin):
                 self._recent_curiosity_selections = []
 
         # ----- DIVERSITY: Penalize recently selected topics -----
-        # Use background cycle count if turn_count isn't advancing
-        current_turn = self._bg_learning_cycles if self._bg_learning_cycles > 0 else self.turn_count
+        # ONE monotonic stage counter for selections. Mixing chat turns with
+        # background cycles made `recency` NEGATIVE whenever the two domains
+        # disagreed (a stamp of 12 chat turns read against cycle 1), and
+        # 0.2 ** -11 is a multiplier of ~49 million -- the "penalty" became a
+        # reward, so the selector re-picked the same four concepts every cycle
+        # forever. Measured before the fix: 4 cycles x 4 picks returned
+        # life/substance/water/philosophy all 16 times.
+        if not hasattr(self, "_curiosity_step"):
+            self._curiosity_step = 0
+        self._curiosity_step += 1
+        current_turn = self._curiosity_step
         self._bg_learning_cycles += 1
         # Clean old entries
         self._recent_curiosity_selections = [
             (t, turn) for t, turn in self._recent_curiosity_selections
-            if current_turn - turn < self._curiosity_selection_cooldown
+            if max(0, current_turn - turn) < self._curiosity_selection_cooldown
         ]
         recently_selected = {t for t, _ in self._recent_curiosity_selections}
         
@@ -2982,22 +3127,107 @@ class WebLearningMixin(ResponseGenMixin):
                 # Decay weight exponentially based on recency
                 for t, turn in self._recent_curiosity_selections:
                     if t == topic:
-                        recency = current_turn - turn
-                        # Stronger penalty: 0.2^recency instead of 0.3^recency
-                        penalty = 0.2 ** recency  # 0.2, 0.04, 0.008...
-                        weight = weight * penalty
+                        weight = weight * _recency_penalty(current_turn, turn)
                         break
             penalized_candidates.append((topic, weight))
-        candidates = penalized_candidates
+        candidates = [(t, w) for t, w in penalized_candidates
+                      if _worth_learning(t)]
 
         # EPSILON-GREEDY: 35% chance to pick random unvisited concept (pure exploration)
         epsilon = 0.35
-        unvisited_labels = [l for l in all_labels if l not in seen_topics and len(l) >= 3]
+        # The random pick was the largest single source of junk requests; the
+        # same gate applies to it, so "explore" means explore CONCEPTS.
+        unvisited_labels = [l for l in all_labels
+                            if l not in seen_topics and len(l) >= 3
+                            and _worth_learning(l)]
         if unvisited_labels and self.rng.random() < epsilon:
             random_topic = self.rng.choice(unvisited_labels)
             candidates.append((random_topic, 0.5))  # low weight but could be picked
             if self._trace_enabled:
                 print(f"  [curiosity] epsilon-exploration: {random_topic}")
+
+        # ── NAMEABILITY BAND ──────────────────────────────────────────────
+        # A research target has to be a NAMED gap, not an unknown unknown. Both
+        # extremes waste a background cycle: a concept with no structure at all
+        # is a bare label, so whatever comes back has nothing to attach to
+        # (this is where the "no_chain" / "already knew the words" statuses came
+        # from — the selector was pointing the crawler at the least-structured
+        # nodes), and a fully-known concept has no gap to close.
+        # Lower bound = the point below which a node has essentially no edges;
+        # upper bound = the point above which nothing is unknown about it.
+        import os as _os
+        _NAME_MIN_CONF, _NAME_MAX_CONF = 0.15, 0.85
+        if _os.environ.get("RAVANA_NAMEABILITY", "1") == "0":
+            _NAME_MIN_CONF, _NAME_MAX_CONF = 0.0, 1.0
+        try:
+            # A label is only NAMEABLE if it names something. Function words and
+            # their inflections ("called", "made", "first") reached the selector
+            # as graph nodes and were researched as if they were concepts; the
+            # closed class is a legitimate constant, so it is filtered here
+            # rather than trusted to the learner.
+            try:
+                from ravana.learn.dialogue_memory import _STOPWORDS as _FUNC
+            except Exception:
+                _FUNC = frozenset()
+
+            def _lemmas(w: str):
+                yield w
+                for suf, cut in (("ing", 3), ("ed", 2), ("es", 2), ("s", 1)):
+                    if len(w) > len(suf) + 2 and w.endswith(suf):
+                        yield w[:-cut]
+                if w.endswith("ied"):
+                    yield w[:-3] + "y"
+
+            # `_STOPWORDS` covers 176 function words and stops at the
+            # prepositions: measured, the selector went on to research "often",
+            # "much", "known", "important", "three", "found", "early". Those are
+            # still closed-class (adverb / quantifier / numeral / participle),
+            # not concepts, so the class is extended here rather than trusting
+            # the learner to filter them.
+            _FUNC_EXTRA = frozenset("""
+                often much very many few several most more less least only
+                just also too even still yet again almost quite rather really
+                three four five six seven eight nine ten first second third
+                important different similar various common general specific
+                known found made given taken seen called early late long short
+                big small large little good bad best worst new old same other
+                global local general basic main whole part whole overall
+                view type kind sort form way thing things something anything
+                much little enough such what which whose when where while
+                """.split())
+
+            def _nameable_label(w: str) -> bool:
+                if not w or len(w) < 3:
+                    return False
+                if w in _FUNC_EXTRA:
+                    return False
+                if _FUNC and any(l in _FUNC for l in _lemmas(w)):
+                    return False
+                # Ordinals / determiners are closed-class too.
+                if w in {"first", "second", "third", "last", "next", "other",
+                         "same", "many", "most", "some", "such", "very",
+                         "something", "anything", "nothing", "everything",
+                         "someone", "anyone", "everyone", "thing", "stuff",
+                         "itself", "myself", "yourself", "there", "here"}:
+                    return False
+                return True
+
+            _band, _outside = [], []
+            for _topic, _w in candidates:
+                if not _nameable_label(_topic):
+                    _outside.append((_topic, _w))
+                    continue
+                _c = self._get_concept_confidence(_topic)
+                (_band if _NAME_MIN_CONF <= _c <= _NAME_MAX_CONF else _outside).append(
+                    (_topic, _w))
+            if _band:
+                candidates = _band + _outside[:max(0, max_topics - len(_band))]
+                if self._trace_enabled:
+                    print(f"  [curiosity] nameability band "
+                          f"{_NAME_MIN_CONF}-{_NAME_MAX_CONF}: "
+                          f"{len(_band)} in band, {len(_outside)} excluded")
+        except Exception:
+            pass
 
         candidates.sort(key=lambda x: -x[1])
         selected = [topic for topic, _ in candidates[:max_topics]]
