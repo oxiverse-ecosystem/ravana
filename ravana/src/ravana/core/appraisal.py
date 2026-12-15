@@ -245,9 +245,15 @@ def appraise_text(text: str,
     # exams" becomes a bereavement.
     _poss_noun = ""
     if has_own:
+        _MODS = {"dear", "old", "little", "late", "beloved", "poor",
+                 "sweet", "young", "big", "small", "best", "former"}
         for _i, _t in enumerate(toks[:-1]):
             if _t in POSSESSIVE:
-                _poss_noun = toks[_i + 1]
+                _j = _i + 1
+                while _j < len(toks) - 1 and toks[_j] in _MODS:
+                    _j += 1
+                if _j < len(toks):
+                    _poss_noun = toks[_j]
                 break
     # "Valued other" is LEARNED where possible, and only seeded where a cold
     # system has no experience at all. In order of preference:
@@ -280,7 +286,12 @@ def appraise_text(text: str,
         if not _valued and use_kin_seed and _poss_noun in KIN_AND_PETS:
             _valued = True
             basis["kin_seed"] = 1.0
-    if has_own and past and _valued:
+    _loss_cue = bool(tset & {
+        "died", "dies", "dead", "death", "lost", "losing", "grief",
+        "grieving", "bereaved", "bereavement", "funeral", "widow",
+        "widowed", "mourn", "mourning", "suicide",
+    }) or ("passed" in tset and bool(tset & {"away", "on"}))
+    if has_own and past and _valued and _loss_cue:
         congruence = congruence if abs(congruence) > 0.1 else -1.0
         basis["possessive_loss"] = -1.0
         basis["valued_entity"] = 1.0

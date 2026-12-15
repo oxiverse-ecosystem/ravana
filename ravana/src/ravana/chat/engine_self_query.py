@@ -544,7 +544,7 @@ class SelfQueryMixin:
                                 f"that resonates with me. i'm curious about it "
                                 f"too, and i'm still forming my own view.")
             _stance = (f"i'm {_lean_word} {_display_target}." if _lean_word
-                       else f"i don't have a settled stance on {_display_target} yet.")
+                       else f"i'm still figuring out where i stand on {_display_target} yet.")
             _reason = _lean_reason
             # Record the provisional stance in _agent_stances
             try:
@@ -645,7 +645,7 @@ class SelfQueryMixin:
                 _lean_word = "curious about" if _best_sim >= 0.35 else ""
             _lean_conf = min(0.6, _best_sim * 0.8)
             _stance = (f"i'm {_lean_word} {_display_target}." if _lean_word
-                       else f"i don't have a settled stance on {_display_target} yet.")
+                       else f"i'm still figuring out where i stand on {_display_target} yet.")
             # The GROUND of the lean, then a hedge ONLY if the confidence is
             # low. The old reason had three authored clauses: a restatement
             # ("so that pulls me the same way"), and an unconditional hedge

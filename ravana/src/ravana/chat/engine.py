@@ -3696,9 +3696,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # confabulated fact. It runs BEFORE branch (1d) below, which only scans
         # subject=="i" facts and would otherwise wrongly answer a
         # possession-name query with an unrelated "i"-scoped name fact.
+        _q_low_name = (q or "").strip().lower()
         _name_q = bool(re.search(
             r"\b(name|named|called)\b", q)) and bool(
             re.search(r"\?$|\b(what|who|which|tell|do|does|did|how)\b", q))
+        if _name_q and not _q_low_name.endswith("?") and re.match(
+                r"^(?:i\s+(?:have|keep|got|own)|i've\s+got|my\b)", _q_low_name):
+            _name_q = False
         if _name_q and pf is not None:
             try:
                 # candidate stored ENTITY-scoped name facts (subject != 'i').
@@ -9933,6 +9937,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._measure_turn_alignment(user_input, response)
         except Exception:
             pass
+        try:
+            self._record_own_reply(
+                user_input, response,
+                getattr(self, "_last_subject", None) or "")
+        except Exception:
+            pass
         return response
 
     def _encode_episode(self, user_input: str) -> None:
@@ -11627,6 +11637,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # acknowledge it as a rough picture pending verification.
         _cl = getattr(self, "_last_chat_learned", None)
         if _cl is not None:
+            try:
+                if self._is_self_disclosure_stmt(user_input):
+                    self._last_chat_learned = None
+                    _cl = None
+            except Exception:
+                pass
+        if _cl is not None:
             self._last_chat_learned = None
             _cl_subj, _cl_txt = _cl
             # A LOSS IS NOT A FACT TO FILE AWAY. This branch used to win the
@@ -11650,7 +11667,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     _emot = self._emotional_response(None, _disc)
                     if _emot:
                         _resp = _emot[0] if isinstance(_emot, tuple) else _emot
-                        self._last_strategy = "appraisal_loss_ack"
+                        self._last_strategy = "emotional_empathy"
                         self._last_responses.append(_resp)
                         if len(self._last_responses) > 10:
                             self._last_responses = self._last_responses[-10:]
@@ -12227,7 +12244,19 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     # definition questions.
                     _PERSONAL_ATTRS = {"name", "age", "job", "location", "likes",
                                        "is", "does", "favorite"}
-                    _personal = str(_cf_attr or "").split(":")[0].lower() in _PERSONAL_ATTRS
+                    _attr_key = str(_cf_attr or "").split(":")[0].lower()
+                    _personal = _attr_key in _PERSONAL_ATTRS
+                    if not _personal:
+                        try:
+                            _pf = getattr(self.user_model, "personal_facts", None)
+                            _facts = getattr(_pf, "facts", {}) or {}
+                            _personal = any(
+                                s == "i"
+                                and (a == _attr_key or a.startswith(_attr_key + " "))
+                                and not getattr(f, "superseded", False)
+                                for (s, a, _), f in _facts.items())
+                        except Exception:
+                            pass
                     if not _personal:
                         _world = None
                         try:

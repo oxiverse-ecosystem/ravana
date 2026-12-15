@@ -1511,6 +1511,22 @@ class WebLearningMixin(ResponseGenMixin):
         if getattr(self, "_in_compound", False):
             return None
         text = (user_input or "").strip()
+        try:
+            _sr = getattr(self, "_structured_recall", None)
+            if callable(_sr):
+                _sr_ans = _sr(user_input)
+                if _sr_ans:
+                    self._last_strategy = "structured_recall"
+                    self._last_response_strategy = "structured_recall"
+                    return _sr_ans
+        except Exception:
+            pass
+        _q_start = bool(re.match(
+            r"^(?:what|where|when|why|how|who|which|do|does|did|is|are|"
+            r"was|were|can|could|would|should|will|have|has|tell|please)\b",
+            text.lower()))
+        if not _q_start and not text.endswith("?"):
+            return None
         if "?" in text[:-1]:
             text_parts = [p.strip() for p in re.split(r"\?\s*", text) if p.strip()]
         else:
@@ -1519,8 +1535,16 @@ class WebLearningMixin(ResponseGenMixin):
         for t in text_parts:
             pieces = [x.strip(" ,;") for x in self._COMPOUND_RE.split(t) if x.strip()]
             if len(pieces) > 1:
+                for _p in pieces:
+                    if not re.match(
+                            r"^(?:what|where|when|why|how|who|which|do|does|"
+                            r"did|is|are|was|were|can|could|would|should|will|"
+                            r"have|has|tell|please)\b", _p.lower()):
+                        return None
                 questions.extend(pieces)
             else:
+                if re.match(r"^(?:i|my|our|we|the|a|an|he|she|it|they)\b", t.lower()):
+                    return None
                 questions.append(t)
         if len(questions) < 2:
             return None
@@ -1546,11 +1570,12 @@ class WebLearningMixin(ResponseGenMixin):
                 for _i in range(1, len(questions)):
                     questions[_i] = re.sub(
                         r"^\s*(?:what|where|when|why|how)\s+(?:do|does|did|is|"
-                        r"are|was|were)?\s*\b(they|them|it|these|those)\b",
+                        r"are|was|were)?\s*\b(they|them|it|these|those|she|her|he|him|his)\b",
                         lambda m: m.group(0).replace(m.group(1), _ante),
                         questions[_i], flags=re.I)
-                    questions[_i] = re.sub(r"\b(they|them|it|these|those)\b",
-                                           _ante, questions[_i], flags=re.I)
+                    questions[_i] = re.sub(
+                        r"\b(they|them|it|these|those|she|her|he|him|his)\b",
+                        _ante, questions[_i], flags=re.I)
         except Exception:
             pass
         answers = []

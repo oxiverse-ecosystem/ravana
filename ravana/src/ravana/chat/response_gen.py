@@ -522,7 +522,7 @@ def extract_construction_cue(text: str) -> str:
                  r"in what place)\b", t):
         return "LOCATIVE"
     if re.search(r"\b(?:what does .{1,40} do|what is .{1,40} for|"
-                 r"how does .{1,40} work)\b", t):
+                 r"how does .{1,40} (?:work|form|happen|occur|develop|grow))\b", t):
         return "FUNCTION"
     if re.search(r"\b(?:what is .{1,40} like|what colou?r is|how big is)\b", t):
         return "PROPERTY"
@@ -5955,10 +5955,13 @@ class ResponseGenMixin(ChainWalkerMixin):
         # extractor below reads one clean group. noun-first: g2; verb-first: g4.
         _poss_loss_pat = re.compile(
             r"\b(?:"
-            r"(my|our)\s+(\w+(?:\s+\w+){0,1})\s+" + _LOSS_VERB + r"|"
+            r"(my|our)\s+(\w+(?:\s+\w+){0,3})\s+" + _LOSS_VERB + r"|"
             r"\b" + _LOSS_VERB + r"\s+(my|our)\s+(\w+(?:\s+\w+){0,3})"
             r")\b")
         _self_possessive_loss = bool(_poss_loss_pat.search(text))
+        _self_identity_loss = bool(
+            re.search(r"\b(?:losing|lost|lose)\b", text)
+            and re.search(r"\bsense\s+of\s+self\b", text))
         if any(t in text for t in _LOSS_TERMS):
             if _has_narrative_frame and not _self_possessive_loss:
                 # Loss word lives in a story/request frame, not a self-disclosure.
@@ -6014,7 +6017,7 @@ class ResponseGenMixin(ChainWalkerMixin):
                         # call a learned death a loss while this copy refused it
                         # (or vice versa). The appraisal's own verdict wins.
                         try:
-                            if not self._is_loss_turn():
+                            if not self._is_loss_turn() and not _self_identity_loss:
                                 _lost = ""
                         except Exception:
                             pass
@@ -6059,7 +6062,8 @@ class ResponseGenMixin(ChainWalkerMixin):
                 # re-derivation three lines above -- the gate has to sit on the
                 # RETURN.)
                 try:
-                    if _self_possessive_loss and not self._is_bereavement_turn(_lost):
+                    if (_self_possessive_loss and not _self_identity_loss
+                            and not self._is_bereavement_turn(_lost)):
                         return None
                 except Exception:
                     pass

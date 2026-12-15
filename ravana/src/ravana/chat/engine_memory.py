@@ -1374,9 +1374,11 @@ class MemoryMixin:
             _winner = self._fuse_tied_candidates(q, cues, _tied, eligible)
         else:
             _winner = _tied[0]
-        # Empty means "nothing to gist" -- fall through rather than returning ""
-        # as the reply (measured: that turned a repair turn into a blank answer).
-        return self._reconstruct_gist(eligible[_winner]) or None
+        # A repair is refused above, so a genuine recall can fall back to the
+        # stored turn when it has no structured facts.  `_reconstruct_gist`
+        # stays empty for raw records (no quotation as a *gist*), while the
+        # recall entry points render the stored turn through _recall_gist.
+        return self._recall_gist(eligible[_winner]) or None
 
     def _cue_semantic_ranks(self, cues: List[str],
                             records: List[Dict[str, Any]]) -> Dict[int, int]:
@@ -1496,6 +1498,12 @@ class MemoryMixin:
         # Fail-open: an unrecognised question shape still reaches recall, so
         # genuine recollection is unaffected.
         _q = (query or "").strip().lower()
+        # A repair frame is not a recollection request either (same gate as
+        # _self_cued_episodic): fall through to the normal pipeline.
+        if re.search(r"\b(?:sorry[,\s]+)?i\s+mean\b|\bi\s+meant\b|"
+                     r"\blet\s+me\s+(?:rephrase|clarify)\b|"
+                     r"\brather[,\s]|\bwhat\s+i\s+meant\b", _q):
+            return None
         if _q and not re.search(r"\b(i|me|my|mine|we|our)\b", _q):
             if _is_definitional_question(_q):
                 return None
@@ -1922,7 +1930,7 @@ class MemoryMixin:
                 _real_cue = [c for c in _cue_tokens
                              if c not in _GENERIC_CUE and _stem(c) in _match_stems]
                 if _real_cue:
-                    _g = self._reconstruct_gist(_best_cue)
+                    _g = self._recall_gist(_best_cue)
                     if _g:
                         return _g
         # (a) fact-slot cue match — highest precision.
@@ -1931,7 +1939,7 @@ class MemoryMixin:
             for slot, val in facts.items():
                 # the query references this fact's value or slot keyword
                 if val and (val in q or slot.replace("_", " ") in q):
-                    _gist = self._reconstruct_gist(rec)
+                    _gist = self._recall_gist(rec)
                     if _gist and self._gist_matches_query(_gist, q):
                         return _gist
         # (b) semantic match over turn text / gist.
@@ -2049,7 +2057,7 @@ class MemoryMixin:
                 if _rel_score >= self._relevance_threshold.base_threshold:
                     # D1 FIX: also verify the reconstructed gist shares a
                     # content word with the query before returning it.
-                    _gist = self._reconstruct_gist(best)
+                    _gist = self._recall_gist(best)
                     if _gist and self._gist_matches_query(_gist, q):
                         return _gist
         return None
@@ -2505,13 +2513,23 @@ class MemoryMixin:
                     bits.append(f"you mentioned you like {val}")
             if bits:
                 return "you told me " + "; ".join(bits) + "."
-        # NO PARROTING. A "gist" with nothing but the raw transcript is not a gist,
-        # and replaying a stored turn verbatim is exactly what a person never does --
-        # measured: "sorry, i mean they make honey from nectar" was answered
-        # `you mentioned: "that's wrong, bees eat honey not nectar"`, the PREVIOUS
-        # turn, quoted back. Returning empty makes the caller fall through to an
-        # honest answer instead of a quotation.
+        # NO PARROTING in a gist: a record with no structured facts has no
+        # gist of its own.  Recall entry points use `_recall_gist`, which
+        # renders the stored turn only after the repair/definitional gates
+        # have already accepted the query as a genuine recollection.
         return ""
+
+    def _recall_gist(self, rec: Dict[str, Any]) -> str:
+        """Return a structured gist, else render the stored turn for a
+        genuine recall query (never for a repair frame, which is rejected
+        before recall runs)."""
+        gist = self._reconstruct_gist(rec)
+        if gist:
+            return gist
+        text = (rec.get("text", "") or "").strip()
+        if not text:
+            return ""
+        return f'you mentioned: "{text}"'
 
     def _gist_matches_query(self, gist_text: str, query: str) -> bool:
         """Check if a reconstructed gist is actually relevant to the query.
