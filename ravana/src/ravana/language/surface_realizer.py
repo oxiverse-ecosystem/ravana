@@ -54,6 +54,13 @@ class DiscourseState:
     subject_repetitions: int = 0
     free_energy: float = 0.3
     concept_free_energy: Dict[str, float] = field(default_factory=dict)
+    #: Provenance-derived precision in [0, 1] for the proposition being
+    #: realized, when the caller knows it (e.g. the user just asserted it).
+    #: Word-familiarity free energy cannot distinguish "i was told this a
+    #: second ago" from "i guessed this", so a taught fact containing an
+    #: unfamiliar word was hedged with "it seems to me that" -- the hedge was
+    #: measuring vocabulary, not evidence. None = no provenance information.
+    evidence_precision: Optional[float] = None
 
 
 class SurfaceRealizer:
@@ -349,6 +356,28 @@ class SurfaceRealizer:
 
         return _srng().choice(pool)
 
+    _CLAUSE_RE = re.compile(
+        r"^(?:(?P<det>a|an|the)\s+)?"
+        r"(?P<np>[A-Za-z][\w\-']*(?:\s+[A-Za-z][\w\-']*){0,4})"
+        r"\s+(?:is|are|was|were)\s+\S", re.I)
+
+    def _hypernym_of_clause(self, definition: str, subject: str):
+        """(NP, article) when the definition is a clause about another subject.
+
+        Returns ("", "") when the definition is already a predicate phrase.
+        """
+        try:
+            m = self._CLAUSE_RE.match((definition or "").strip())
+        except Exception:
+            return "", ""
+        if not m:
+            return "", ""
+        np = (m.group("np") or "").strip()
+        if not np or np.lower().startswith(subject):
+            return "", ""
+        det = (m.group("det") or "").strip().lower()
+        return np, (det or "a")
+
     def realize(self, frame, discourse_context: DiscourseState,
                 dopamine_tone: float = 0.5,
                 cerebellar_ngram=None,
@@ -379,6 +408,23 @@ class SurfaceRealizer:
         sl, tl = subj.lower(), obj.lower()
         variant_name = None
 
+        # A retrieved definition is sometimes a complete CLAUSE with its own
+        # subject ("A metasyntactic variable is a specific word ..."). Splicing
+        # it after the copula produced "quux is A metasyntactic variable is a
+        # specific word ...". The clause's subject is the hypernym, which is
+        # exactly what `is_a` asserts, so the predicate is its subject NP.
+        _np, _det = self._hypernym_of_clause(obj, sl)
+        if _np:
+            # Applies to every relation: the pattern (determiner + NP + copula)
+            # only matches a definition that is itself a clause, never a plain
+            # noun phrase. Measured on the live path: the definition frame is
+            # bound as "semantic", so gating on is_a alone missed it.
+            # Carry the article inside the NP: the phrase builder applies its
+            # own (POS-driven) article choice and drops a bare count noun's.
+            obj = (f"{_det} {_np}" if _det else _np).strip()
+            art_obj = ""
+            tl = _np.lower()
+
         # Guard: reject degenerate self-referential binds. Two cases:
         # 1. No object at all (empty frame from a dropped collision) -> nothing
         #    to realize; return "" so the caller falls through to the next
@@ -401,6 +447,24 @@ class SurfaceRealizer:
         free_energy = self._sensorimotor_adjusted_fe(subj, free_energy)
         free_energy = self._sensorimotor_adjusted_fe(obj, free_energy)
         concept_fe = discourse_context.concept_free_energy
+        # PRECISION, NOT VOCABULARY. A proposition whose provenance is known
+        # (testimony this turn, a stored row with evidence) is stated directly;
+        # only the unpriced case falls back to free energy.
+        _ap = getattr(discourse_context, "evidence_precision", None)
+        if _ap is None:
+            # Turn-scoped fallback: the engine knows the provenance of the
+            # subject it is answering about, and many call sites build their own
+            # DiscourseState without it.
+            _ap = getattr(self, "default_evidence_precision", None)
+        if _ap is not None:
+            try:
+                _ap = max(0.0, min(1.0, float(_ap)))
+            except Exception:
+                _ap = None
+        if _ap is not None:
+            free_energy = min(free_energy, 0.85 * (1.0 - _ap) if _ap < 0.85 else 0.05)
+            if _ap >= 0.85:
+                free_energy = 0.05
         confidence_level = self._get_confidence_level(free_energy)
 
         display_subj = self._resolve_pronoun(subj, sl, discourse_context)
@@ -1293,6 +1357,21 @@ class SurfaceRealizer:
             if not subject_lower.endswith('ss'):
                 if subject_lower not in self.SINGULAR_ENDING_IN_S:
                     is_plural = True
+
+        if not is_plural:
+            # Third-person SINGULAR. Only the plural branch used to be handled,
+            # so a bare lemma reaching the realizer stayed bare: measured,
+            # "Photosynthesis be in general outline." (store relation be_in ->
+            # verb phrase "be in"). The auxiliaries are conjugated here; other
+            # heads are left alone because the lexicon emits them pre-inflected
+            # and double-conjugating them would be worse than the original bug.
+            for _lemma, _sing in (("be", "is"), ("have", "has"), ("do", "does")):
+                if verb_phrase == _lemma:
+                    verb_phrase = _sing
+                    break
+                if verb_phrase.startswith(_lemma + " "):
+                    verb_phrase = _sing + verb_phrase[len(_lemma):]
+                    break
 
         if is_plural:
             verb_phrase = verb_phrase.replace('is ', 'are ')

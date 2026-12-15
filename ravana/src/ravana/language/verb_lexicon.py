@@ -80,6 +80,16 @@ def _default_vector_fn(word: str) -> Optional[np.ndarray]:
     return dense.astype(np.float32)
 
 
+#: Deterministic verb selection. Measured defect: the SAME fact was realized
+#: with a different verb on each turn ("relates to" -> "is connected to" ->
+#: "is opposite to") because the composition rules and the morpheme pools were
+#: sampled with `_srng().choices`. A speaker is lexically consistent about a
+#: fact; re-rolling the verb also re-rolled the MEANING for `semantic` (the
+#: adjective pool contains contrast morphemes, so "green bird" came out as
+#: "opposite to a green bird"). Set RAVANA_VERB_DETERMINISM=0 to restore sampling.
+_VERB_DETERMINISM = __import__("os").environ.get("RAVANA_VERB_DETERMINISM", "1") != "0"
+
+
 class VerbLexicon:
     """Hebbian-compositional verb lexicon.
 
@@ -410,7 +420,7 @@ class VerbLexicon:
         """Sample a morpheme from the given category, weighted by Hebbian strength.
         G3: for the 'roots' category, bias embodied roots up/down by the current
         subject's embodiment score (cls._embodiment_bias, set in select_verb)."""
-        pool = cls._get_morpheme_pool(category)
+        pool = cls._relation_pool(category, relation)
         if not pool:
             return ""
         scores = []
@@ -483,6 +493,27 @@ class VerbLexicon:
             return " ".join(parts)
         return compound
 
+    #: Morphemes that assert OPPOSITION. They are legitimate for a contrastive
+    #: relation and false for every other one: measured, "what colour is a
+    #: zorblat?" was realized as "zorblat is opposite to a green bird" because
+    #: the `semantic` adjective pool contains them. A closed lexical class, not
+    #: reply prose -- the composer may use them, just not for a neutral
+    #: relation.
+    CONTRAST_MORPHEMES = frozenset({
+        "opposite", "different", "against", "contrast", "contrasts", "differ",
+        "differs", "unlike", "versus", "contrary", "whereas",
+    })
+    CONTRAST_RELATIONS = frozenset({"contrastive", "antonym", "opposition"})
+
+    @classmethod
+    def _relation_pool(cls, category: str, relation: str):
+        """Morpheme pool for `category`, minus opposition words unless the
+        relation is itself contrastive."""
+        pool = cls._get_morpheme_pool(category)
+        if relation in cls.CONTRAST_RELATIONS:
+            return pool
+        return [m for m in pool if m.lower() not in cls.CONTRAST_MORPHEMES]
+
     @classmethod
     def _compose_phrase(cls, rule: Tuple[str, ...], relation: str,
                         dopamine_tone: float = 0.5) -> str:
@@ -497,11 +528,12 @@ class VerbLexicon:
                     if not valid_opts:
                         # This verb takes no preposition/particle
                         continue
-                    pool = [opt for opt in cls._get_morpheme_pool(cat) if opt in valid_opts]
+                    pool = [opt for opt in cls._relation_pool(cat, relation)
+                            if opt in valid_opts]
                     if not pool:
                         pool = [valid_opts[0]]
                     scores = [cls._hebbian_weight[relation].get(m, 0.5) for m in pool]
-                    if dopamine_tone <= 0.25:
+                    if _VERB_DETERMINISM or dopamine_tone <= 0.25:
                         idx = int(np.argmax(scores))
                     else:
                         probs = cls._softmax(scores, max(0.03, 0.3 - dopamine_tone * 0.3))
@@ -512,7 +544,7 @@ class VerbLexicon:
             if i > 0 and components:
                 best_m = None
                 best_w = 0.0
-                for m in cls._get_morpheme_pool(cat):
+                for m in cls._relation_pool(cat, relation):
                     candidate_key = tuple(components + [m])
                     bw = cls._hebbian_bigram[relation].get(candidate_key, 0.0)
                     if bw > best_w:
@@ -634,7 +666,7 @@ class VerbLexicon:
         for rule in rules:
             best_hebbian = 0.0
             for cat in rule:
-                pool = cls._get_morpheme_pool(cat)
+                pool = cls._relation_pool(cat, relation)
                 best_in_pool = max(
                     cls._hebbian_weight[relation].get(m, 0.5) for m in pool
                 ) if pool else 0.5
@@ -656,9 +688,12 @@ class VerbLexicon:
             return "relates to"
 
         rules_list, scores_list = zip(*rule_scores)
-        temperature = max(0.05, 0.5 - dopamine_tone * 0.45)
-        probs = cls._softmax(list(scores_list), temperature)
-        idx = _srng().choices(range(len(rules_list)), weights=probs, k=1)[0]
+        if _VERB_DETERMINISM:
+            idx = int(np.argmax(scores_list))
+        else:
+            temperature = max(0.05, 0.5 - dopamine_tone * 0.45)
+            probs = cls._softmax(list(scores_list), temperature)
+            idx = _srng().choices(range(len(rules_list)), weights=probs, k=1)[0]
         selected_rule = rules_list[idx]
 
         composed = cls._compose_phrase(selected_rule, relation, dopamine_tone)

@@ -838,13 +838,16 @@ class LearnedProps:
             # test that asserted it did not exist.
             _env_root = os.environ.get("RAVANA_DATA_DIR")
             if _env_root:
-                self.root = _env_root
-                self.path = os.path.join(_env_root, "props.jsonl")
-                self._load()
-                return
+                # Fall through to the NORMAL initialisation. The first version of
+                # this branch set self.path and called self._load(), a method that
+                # does not exist -- so constructing the store raised AttributeError
+                # inside the caller's bare except and the whole learning path became
+                # a silent no-op on a fresh data dir. Measured blocker.
+                root = _env_root
             here = os.path.dirname(os.path.abspath(__file__))
-            root = here
-            for _ in range(8):
+            if not root:
+                root = here
+            for _ in range(0 if _env_root else 8):
                 if os.path.exists(os.path.join(here, "data", "props.jsonl")):
                     root = here
                     break

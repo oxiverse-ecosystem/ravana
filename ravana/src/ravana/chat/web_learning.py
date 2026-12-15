@@ -1307,6 +1307,11 @@ class WebLearningMixin(ResponseGenMixin):
         # an is_a. add_sentence still enforces every schema invariant (subject must
         # be named in the sentence, target must be a noun phrase, duplicates drop).
         _kept = 0
+        # IMPORT LOCALLY: this module never imported extract_sentence at top level,
+        # so the call below raised NameError and the surrounding bare except turned
+        # the entire targeted path into a silent zero. Third time in this codebase
+        # that a swallowed exception hid a missing name.
+        from ravana.language.learned_props import extract_sentence as _extract
         try:
             _sents = re.split(r"(?<=[.!?])\s+", text)[:12]
             for _s in _sents:
@@ -1315,7 +1320,7 @@ class WebLearningMixin(ResponseGenMixin):
                     continue
                 _kept_here = 0
                 for _cand in self._claim_prefixes(_clean):
-                    for _row in (extract_sentence(_cand) or []):
+                    for _row in (_extract(_cand) or []):
                         _subj, _rel, _tgt = (_row[0] or "").lower(), _row[1], _row[2]
                         if _rel != "is_a" or not _tgt:
                             continue
