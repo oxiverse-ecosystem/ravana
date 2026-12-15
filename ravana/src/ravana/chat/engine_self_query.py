@@ -2551,7 +2551,7 @@ class SelfQueryMixin:
         except Exception:
             pass
         try:
-            _tr = getattr(self, "_gap_tracker", None)
+            _tr = (self._curiosity_tracker() if hasattr(self, "_curiosity_tracker") else None)
             if _tr is not None and getattr(_tr, "gaps", None):
                 _g = max(_tr.gaps.values(), key=lambda x: getattr(x, "score", 0))
                 f["curious_about"] = getattr(_g, "concept", "") or ""

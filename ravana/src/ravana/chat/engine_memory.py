@@ -852,14 +852,23 @@ class MemoryMixin:
                     tl = (tgt or "").lower()
                     if not tl:
                         continue
-                    if w == tl or w in re.findall(r"[a-z']+", tl):
+                    # MATCH ANY CONTENT WORD, NOT JUST THE HEAD. "Pangolins are
+                    # mammals of the order Pholidota" has 'pholidota' as its last
+                    # token, so a head-only test never saw 'mammal' -- and the
+                    # question was "what is my mammal called?". Number variants are
+                    # compared too, since the sentence says "mammals".
+                    _tw = set(re.findall(r"[a-z']+", tl))
+                    if w == tl or w in _tw:
+                        return True
+                    if w + "s" in _tw or (w.endswith("s") and w[:-1] in _tw):
                         return True
                     toks = [x for x in re.findall(r"[a-z']+", tl)
                             if x not in ("a", "an", "the", "small", "large", "kind",
                                          "type", "sort", "member", "group", "any",
-                                         "of", "some", "many", "several", "other")]
-                    if toks:
-                        heads.add(toks[-1])
+                                         "of", "some", "many", "several", "other",
+                                         "order", "family", "class", "genus")]
+                    # ascending too: the CLASS is usually the earlier noun
+                    heads.update(toks)
         except Exception:
             pass
         try:

@@ -6881,6 +6881,27 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         Replies to self-recall queries are NOT stored (they have no genuine
         topic of the agent's own).
         """
+        # CLOSE THE CURIOSITY LOOP. Every reply passes through here, so this is
+        # where an unfamiliar entity the user just named gets its hypernym learned
+        # ("quail" -> quail is_a bird). Without it, RAVANA asks "you mentioned
+        # quail — what is it?" and never answers its own question, so later recall
+        # by category ("what is my bird called?") has no taxonomy edge to walk.
+        try:
+            if getattr(self, "_allow_entity_learning", True):
+                _terms = []
+                try:
+                    _tr = (self._curiosity_tracker() if hasattr(self, "_curiosity_tracker") else None)
+                    _isv = getattr(getattr(self, "comprehender", None), "_is_verb", None)
+                    if _tr is not None:
+                        _terms = list(_tr.candidate_terms(user_input or "",
+                                                          is_verb=_isv))
+                except Exception:
+                    _terms = []
+                for _t in _terms[:3]:
+                    if self._learn_entity_hypernym(_t):
+                        break
+        except Exception:
+            pass
         try:
             _rt = (response or "").strip()
             if not _rt or len(_rt) < 12:
@@ -9814,7 +9835,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 # candidate_terms is a METHOD of the gap tracker, not a module
                 # function -- the import form raised ImportError on every call,
                 # which silently removed this fallback entirely.
-                _tr = getattr(self, "_gap_tracker", None)
+                _tr = (self._curiosity_tracker() if hasattr(self, "_curiosity_tracker") else None)
                 _isv = getattr(getattr(self, "comprehender", None), "_is_verb", None)
                 words = (list(_tr.candidate_terms(text, is_verb=_isv))[:4]
                          if _tr is not None else [])
@@ -10260,6 +10281,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # proactive interference (stale lookups leaking into the next turn's
         # metacognitive_uncertainty fallback).
         self._turn_closed = False
+        self._entity_learned_this_turn = 0
         self._last_web_cands = []
         self._last_web_plausibility = 0.0
         self._last_web_trust = 0.0
@@ -11478,7 +11500,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # parse, so it is the thing the sentence was ABOUT.
             _topic = ""
             try:
-                _tr2 = getattr(self, "_gap_tracker", None)
+                _tr2 = (self._curiosity_tracker() if hasattr(self, "_curiosity_tracker") else None)
                 _isv3 = getattr(getattr(self, "comprehender", None), "_is_verb", None)
                 if _tr2 is not None:
                     _cands = [w for w in _tr2.candidate_terms(_cl_txt, is_verb=_isv3)]

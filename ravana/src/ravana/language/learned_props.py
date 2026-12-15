@@ -1035,10 +1035,38 @@ class LearnedProps:
         return True
 
     def targets_for(self, subject: str, relation: str) -> List[str]:
-        """Distinct live targets for (subject, relation)."""
+        """Distinct live targets for (subject, relation).
+
+        CASE-INSENSITIVE. Measured: a sentence-initial subject is capitalised
+        ("Pangolins are mammals of the order Pholidota") and was stored as
+        "Pangolins", while every lookup asks for the lowercase concept -- so the
+        row existed and was invisible, and the taxonomy could never be walked.
+        Lowercasing the comparison repairs historical rows too, instead of only
+        fixing new writes.
+        """
+        want = (subject or "").strip().lower()
+        if not want:
+            return []
+        # NUMBER VARIANTS. A sentence about a kind says "Pangolins are mammals",
+        # so the row is keyed on the PLURAL, while callers ask about the singular
+        # concept. Measured: the row existed and was invisible to
+        # targets_for('pangolin') -- the same silent-invisibility pattern as the
+        # case bug, and just as fatal to taxonomy recall.
+        forms = {want}
+        if want.endswith("ies"):
+            forms.add(want[:-3] + "y")
+        if want.endswith("y"):
+            forms.add(want[:-1] + "ies")
+        if want.endswith(("s", "x", "z", "ch", "sh")):
+            forms.add(want + "es")
+        forms.add(want + "s")
+        if want.endswith("es"):
+            forms.add(want[:-2])
+        if want.endswith("s"):
+            forms.add(want[:-1])
         out = []
         for s, r, t in self._keys:
-            if s == subject and r == relation and t not in out:
+            if r == relation and t not in out and (s or "").strip().lower() in forms:
                 out.append(t)
         return out
 

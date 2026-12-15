@@ -1174,6 +1174,171 @@ class WebLearningMixin(ResponseGenMixin):
                     return True
         return False
 
+    _APPOSITIVE = re.compile(
+        r",\s*(?:also\s+|sometimes\s+|commonly\s+|formerly\s+|now\s+)?"
+        r"(?:called|known as|named|referred to as|or)\s+[^,.]{1,60}(?=,)", re.I)
+
+    @staticmethod
+    def _strip_appositives(sent: str) -> str:
+        """Drop "X, also called Y, are Z" appositives so the predicate survives.
+
+        Measured: the first sentence of the Pangolin article is
+            "Pangolins , also called scaly anteaters , are mammals of the order
+             Pholidota"
+        and the extractor read it as `pangolins | called | scaly anteaters are
+        mammals of the order Pholidota` -- the appositive consumed the predicate,
+        so the is_a that would have taught "pangolin is a mammal" never appeared
+        and the whole page yielded zero rows. This is a GRAMMAR rule (the English
+        appositive construction), not topic knowledge.
+        """
+        out = re.sub(r"\s+", " ", sent or "").strip()
+        # PARENTHETICALS ARE NOT PREDICATES. Measured: the Axolotl article opens
+        # "The axolotl ( / IPA / ; from Classical Nahuatl: ... ; Ambystoma
+        # mexicanum ) is a salamander ..." and nothing extracted. The bracket
+        # content is pronunciation and synonymy, not the claim.
+        out = re.sub(r"\([^()]{0,200}\)", " ", out)
+        for _ in range(2):
+            new = WebLearningMixin._APPOSITIVE.sub("", out)
+            if new == out:
+                break
+            out = new
+        # tidy the seam: a comma left immediately before a verb/auxiliary is
+        # spurious -- "Pangolins, are mammals" must read "Pangolins are mammals".
+        out = re.sub(r",\s+(?=(?:is|are|was|were|has|have|had|can|may|will|"
+                     r"includes?|contains?|consists?|lives?|grows?)\b)", " ", out)
+        out = re.sub(r"\s+([,.;:])", r"\1", out)
+        out = re.sub(r"\s{2,}", " ", out)
+        # a leading/trailing dangling comma from the removal
+        out = re.sub(r"^\s*,\s*", "", out)
+        out = re.sub(r"\s*,\s*(?=[A-Z])", ", ", out)
+        return out.strip()
+
+    def _learn_entity_hypernym(self, entity: str, max_per_turn: int = 1) -> int:
+        """When the user names something unfamiliar, learn WHAT KIND of thing it is.
+
+        Measured gap: the user says "i keep a quail named pip", RAVANA asks "you
+        mentioned quail — what is it?", and nothing ever answers its own question.
+        Later, "what is my bird called?" cannot resolve, because recall needs the
+        taxonomy edge (quail is_a bird) that was never learned -- and cosine
+        similarity cannot substitute for it (cos(quail,bird)=0.373 vs
+        cos(hamster,quail)=0.354, indistinguishable).
+
+        This closes the loop the curiosity question opens: read the entity's article
+        and keep the is_a rows. Bounded deliberately -- one entity per turn, only
+        when nothing is known about it, so the conversation is never held hostage to
+        the network.
+        """
+        ent = (entity or "").strip().lower()
+        if not ent or len(ent) < 3 or not getattr(self, "_allow_entity_learning", True):
+            return 0
+        # The per-turn budget applies to TOP-LEVEL learning; the one-hop recursion
+        # is already bounded by _hypernym_depth and must not be starved by it.
+        if (getattr(self, "_entity_learned_this_turn", 0) >= max_per_turn
+                and not getattr(self, "_hypernym_depth", 0)):
+            return 0
+        try:
+            lp = getattr(self, "_learned_props", None)
+            if lp is not None:
+                if lp.targets_for(ent, "is_a"):
+                    return 0
+                # a definite article / pronoun is not an entity
+                if ent in ("this", "that", "they", "them", "there", "what",
+                           "which", "something", "anything", "someone"):
+                    return 0
+        except Exception:
+            pass
+        try:
+            url = ("https://en.wikipedia.org/wiki/"
+                   + ent.replace(" ", "_").capitalize())
+            text = self._fetch_article_text(url, timeout=8)
+        except Exception:
+            return 0
+        if not text:
+            return 0
+        before = 0
+        try:
+            before = int(self._learned_props.count())
+        except Exception:
+            pass
+        # TARGETED: the general admission pipeline is tuned to refuse prose that
+        # might be misleading, and it refused this page entirely (0 rows). For the
+        # ONE thing this method needs -- the entity's hypernym -- read the opening
+        # sentences, strip appositives, and keep the row the extractor confirms is
+        # an is_a. add_sentence still enforces every schema invariant (subject must
+        # be named in the sentence, target must be a noun phrase, duplicates drop).
+        _kept = 0
+        try:
+            _sents = re.split(r"(?<=[.!?])\s+", text)[:12]
+            for _s in _sents:
+                _clean = self._strip_appositives(_s.strip())
+                if not (20 <= len(_clean) <= 400):
+                    continue
+                for _row in (extract_sentence(_clean) or []):
+                    _subj, _rel, _tgt = (_row[0] or "").lower(), _row[1], _row[2]
+                    if _rel != "is_a" or not _tgt:
+                        continue
+                    if ent not in _subj and _subj not in ent:
+                        continue
+                    _kept += self._learned_props.add_sentence(_clean, source="web")
+                    break
+        except Exception:
+            _kept = 0
+        # ALREADY KNOWN IS SUCCESS. add_sentence returns 0 for a duplicate key, so
+        # a store that already holds the taxonomy looked like a failure and the
+        # turn's budget was spent re-fetching the same page. What matters is
+        # whether the edge is present, not whether this call created it.
+        if not _kept:
+            try:
+                if self._learned_props.targets_for(ent, "is_a"):
+                    _kept = 1
+            except Exception:
+                pass
+        if _kept:
+            self._entity_learned_this_turn = getattr(
+                self, "_entity_learned_this_turn", 0) + 1
+            # ONE HOP FURTHER. A taxonomy that stops at the nearest parent cannot
+            # answer a question about the class above it: axolotl -> "species of
+            # mole salamander" leaves "what is my amphibian called?" unanswerable.
+            # Learning the parent's own parent (bounded: one extra fetch, depth 1)
+            # is how a hierarchy becomes walkable instead of a single edge.
+            if getattr(self, "_hypernym_depth", 0) < 1:
+                heads = []
+                try:
+                    for _t in (self._learned_props.targets_for(ent, "is_a") or []):
+                        _toks = [x for x in re.findall(r"[a-z']+", (_t or "").lower())
+                                 if x not in ("a", "an", "the", "species", "kind",
+                                              "type", "sort", "group", "member",
+                                              "of", "small", "large", "mole")]
+                        if _toks:
+                            heads.append(_toks[-1])
+                except Exception:
+                    heads = []
+                if heads:
+                    _prev = getattr(self, "_hypernym_depth", 0)
+                    self._hypernym_depth = _prev + 1
+                    try:
+                        self._learn_entity_hypernym(heads[-1])
+                    finally:
+                        self._hypernym_depth = _prev
+            return _kept
+        try:
+            self._learn_propositions_from_text(text, url, topic=ent)
+        except Exception:
+            return 0
+        try:
+            after = int(self._learned_props.count())
+        except Exception:
+            after = before
+        added = max(0, after - before)
+        # Only a page that actually TAUGHT something consumes the turn's budget.
+        # Measured: the user's pet NAME ("momo") was the first candidate, its page
+        # fetch returned nothing useful, the budget was spent, and the species
+        # ("pangolin") was never tried -- so the taxonomy never appeared.
+        if added:
+            self._entity_learned_this_turn = getattr(
+                self, "_entity_learned_this_turn", 0) + 1
+        return added
+
     def _fetch_relation_answer(self, subject: str, rel: str, cues,
                                question: str = "") -> Optional[str]:
         """Go and READ for the relation instead of admitting ignorance first.
@@ -1535,6 +1700,14 @@ class WebLearningMixin(ResponseGenMixin):
             if looked >= max_sentences or added >= 25:
                 break
             sent = sent.strip()
+            # APPOSITIVE STRIPPING before any gate runs: "Pangolins , also called
+            # scaly anteaters , are mammals" must be judged and extracted as
+            # "Pangolins are mammals". Measured: without this the page yielded 0
+            # rows and the appositive row was rejected as a bad relation.
+            try:
+                sent = self._strip_appositives(sent)
+            except Exception:
+                pass
             if _os.environ.get("RAVANA_WEB_ADMIT_DEBUG"):
                 print(f"[web-admit-sent] {_si}/{len(sents)} len={len(sent)} {sent[:44]!r}")
             if not (20 <= len(sent) <= 400):
