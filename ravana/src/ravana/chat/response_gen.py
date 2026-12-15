@@ -4024,8 +4024,30 @@ class ResponseGenMixin(ChainWalkerMixin):
             _desc = sm.describe()
         except Exception:
             _desc = "ravana"
-        return (f"i'm {_desc} — i learn from the things we talk about and "
-                f"remember what you tell me. what would you like to try?")
+        # Report the LIVE state, not a brochure. The measured problem: 15% of
+        # replies contained an authored sentence verbatim and every hit was in
+        # this self/social register. Numbers here are this instance's own
+        # counters; they change as it learns, which no authored sentence can.
+        _sf = {}
+        try:
+            _facts = getattr(self, "_self_state_facts", None)
+            if _facts is not None:
+                _sf = _facts()
+        except Exception:
+            _sf = {}
+        _holds = []
+        if _sf.get("defs"):
+            _holds.append(f"{_sf['defs']} definitions")
+        if _sf.get("props"):
+            _holds.append(f"{_sf['props']} propositions")
+        if _sf.get("concepts"):
+            _holds.append(f"{_sf['concepts']} concepts")
+        _what = ("i hold " + ", ".join(_holds)) if _holds else "i hold very little so far"
+        _cur = (f", and i'm currently trying to learn {_sf['curious_about']}"
+                if _sf.get("curious_about") else "")
+        return (f"i'm {_desc} — {_what}{_cur}. i learn from what we talk about "
+                f"and from reading, then answer out of that. what would you "
+                f"like to try?")
 
     def _compose_farewell(self, valence: float, arousal: float) -> str:
         _gen = self._compose_farewell_generative()

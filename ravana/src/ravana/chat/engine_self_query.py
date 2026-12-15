@@ -1795,6 +1795,21 @@ class SelfQueryMixin:
         # handler's is_identity_query shape exactly (no per-topic table).
         if _is_user_identity_query(t):
             return None
+        # AGENT-IDENTITY FIRST, BEFORE ANY WORLD LOOKUP. Measured: "what is your
+        # name?" was answered with the dictionary entry for "name" ("Name is a
+        # term used for identification by an external observer"), because the
+        # self router abstained and the definition path treated 'name' as a
+        # concept. An identity question is never a request for a definition.
+        if (re.search(r"\b(?:your|ur)\s+name\b", t)
+                or re.search(r"\bwho\s+are\s+you\b|\bwhat\s+are\s+you\b", t)):
+            try:
+                _cap = getattr(self, "_compose_capability", None)
+                if _cap is not None:
+                    _a = _cap()
+                    if _a:
+                        return _a
+            except Exception:
+                pass
         # BELIEF SURFACING (capability): when the user asks what RAVANA believes
         # / what they said they believe, surface the stored conviction whose
         # proposition best overlaps the query topic. Content comes from the
@@ -2441,23 +2456,109 @@ class SelfQueryMixin:
             r"\b(me|my|i'm|i\s|you|your|i've|i'll)\b", t))
         if not (_name_q or (_name_about_agent and not _has_user_pronoun)):
             return None
+    def _self_state_facts(self) -> dict:
+        """Live counters about THIS mind, for self-answers that report rather than recite.
+
+        The measured defect: "who are you?", "do you dream?" and "are you alive?"
+        were answered with authored prose ("an ai that learns by talking, not a
+        person…", "like a lamp that learns"). 15% of replies contained an authored
+        sentence verbatim and every single hit was in this self/social register —
+        the one place a person most needs to be talking about themselves.
+
+        A self-answer should state what is actually true of this instance right
+        now: how many propositions it holds, how many concepts, how many turns it
+        has taken, what it is currently trying to learn. Counters are read
+        defensively because a partial engine (tests, probes) has some and not
+        others.
+        """
+        f = {"turns": 0, "props": 0, "defs": 0, "concepts": 0,
+             "curious_about": "", "last_learned": ""}
+        try:
+            f["turns"] = int(getattr(self, "turn_count", 0) or 0)
+        except Exception:
+            pass
+        try:
+            _lp = getattr(self, "_learned_props", None)
+            if _lp is not None:
+                f["props"] = int(_lp.count() if callable(getattr(_lp, "count", None)) else 0)
+        except Exception:
+            pass
+        for _attr in ("_definition_store", "_curated_definitions", "definitions"):
+            _ds = getattr(self, _attr, None)
+            if _ds is None:
+                continue
+            try:
+                if hasattr(_ds, "count") and callable(_ds.count):
+                    f["defs"] = int(_ds.count() or 0)
+                elif isinstance(_ds, dict):
+                    f["defs"] = len(_ds)
+                if f["defs"]:
+                    break
+            except Exception:
+                continue
+        for _attr in ("_brain", "_graph", "_pmi", "brain", "_semantic_graph",
+                      "_concept_graph"):
+            g = getattr(self, _attr, None)
+            if g is None:
+                continue
+            try:
+                _n = getattr(g, "node_count", None)
+                if _n is not None:
+                    f["concepts"] = int(_n() if callable(_n) else _n)
+                if not f["concepts"]:
+                    _nodes = getattr(g, "nodes", None)
+                    f["concepts"] = len(_nodes) if _nodes is not None else 0
+                if f["concepts"]:
+                    break
+            except Exception:
+                continue
+        try:
+            _tr = getattr(self, "_gap_tracker", None)
+            if _tr is not None and getattr(_tr, "gaps", None):
+                _g = max(_tr.gaps.values(), key=lambda x: getattr(x, "score", 0))
+                f["curious_about"] = getattr(_g, "concept", "") or ""
+        except Exception:
+            pass
+        return f
+
         # Compose a stable, honest self-answer from the derived self-model.
         _answer = None
         if re.search(r"\bname\b", t):
             _answer = (f"i'm {sm.name} — {sm.describe().split(',', 1)[-1].strip()}. "
                        f"what's yours?")
         elif re.search(r"\b(what\s+are\s+you|who\s+are\s+you)\b", t):
-            _answer = (f"i'm {sm.describe()} — an ai that learns by talking, "
-                       f"not a person. what made you curious?")
+            _sf = self._self_state_facts()
+            _bits = []
+            if _sf["props"]:
+                _bits.append(f"{_sf['props']} propositions")
+            if _sf["concepts"]:
+                _bits.append(f"{_sf['concepts']} concepts")
+            if _sf["turns"]:
+                _bits.append(f"{_sf['turns']} turns so far")
+            _tail = ("right now i hold " + ", ".join(_bits)) if _bits else \
+                    "i have only just started"
+            _cur = (f", and i'm trying to learn {_sf['curious_about']}"
+                    if _sf["curious_about"] else "")
+            _answer = (f"i'm {sm.describe()} — {_tail}{_cur}. "
+                       f"everything i know i got from talking or reading. "
+                       f"what do you want to know?")
         elif re.search(r"\bwhat\s+can\s+you\s+(?:actually\s+|really\s+|even\s+)?do\b", t):
             # Derived, not authored: the self-description comes from the live
             # self-model (sm.describe()), and the only claims made are TRUE of
             # the architecture regardless of topic — it learns from conversation
             # and recalls what the user tells it (online learning + fact store).
             # No per-capability brochure RAVANA could never revise by talking.
-            _answer = (f"i'm {sm.describe()} — i learn from the things we talk "
-                       f"about and remember what you tell me. what would you "
-                       f"like to try?")
+            _sf2 = self._self_state_facts()
+            _holds = []
+            if _sf2["defs"]:
+                _holds.append(f"{_sf2['defs']} definitions")
+            if _sf2["props"]:
+                _holds.append(f"{_sf2['props']} propositions")
+            _what = ("i currently hold " + " and ".join(_holds)) if _holds else \
+                    "i hold very little so far"
+            _answer = (f"i'm {sm.describe()} — {_what}. i learn from what we "
+                       f"talk about and from reading, then i answer out of that. "
+                       f"what would you like to try?")
         else:
             # Bare self-subject ("what is ravana") -> describe from the model.
             _answer = f"that's me — {sm.describe()}."
