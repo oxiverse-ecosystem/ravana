@@ -6897,6 +6897,24 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                                                           is_verb=_isv))
                 except Exception:
                     _terms = []
+                if not _terms:
+                    # Fallback when the curiosity tracker is unavailable (a fresh
+                    # data dir, a partial engine): content words of the utterance.
+                    try:
+                        from ravana.chat.constants import FUNCTION_WORDS as _fw
+                    except Exception:
+                        _fw = set()
+                    _isv0 = getattr(getattr(self, "comprehender", None), "_is_verb", None)
+                    for _w in re.findall(r"[a-z]{4,}", (user_input or "").lower()):
+                        if _w in _fw:
+                            continue
+                        if _isv0 is not None:
+                            try:
+                                if _isv0(_w, ""):
+                                    continue
+                            except Exception:
+                                pass
+                        _terms.append(_w)
                 for _t in _terms[:3]:
                     if self._learn_entity_hypernym(_t):
                         break

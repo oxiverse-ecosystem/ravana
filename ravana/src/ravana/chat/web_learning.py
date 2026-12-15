@@ -1213,6 +1213,34 @@ class WebLearningMixin(ResponseGenMixin):
         out = re.sub(r"\s*,\s*(?=[A-Z])", ", ", out)
         return out.strip()
 
+    _CLAIM_CUTS = (",", ";", " typically ", " which ", " that ", " that are ",
+                   " often ", " usually ", " generally ", " and ", " by ")
+
+    @classmethod
+    def _claim_prefixes(cls, sent: str):
+        """Yield progressively shorter prefixes of a sentence, longest first.
+
+        Measured: "Salamanders are a group of amphibians typically characterized by
+        their lizard-like appearance" extracts NOTHING, while "Salamanders are a
+        group of amphibians." extracts `salamanders | is_a | group of amphibians`.
+        The claim is complete at the copula phrase; everything after it is a
+        modifier. Cutting at a structural boundary is grammar, not topic knowledge.
+        """
+        cur = re.sub(r"\s+", " ", (sent or "").strip())
+        yield cur
+        for _ in range(4):
+            cut = len(cur)
+            for marker in cls._CLAIM_CUTS:
+                i = cur.find(marker)
+                if i >= 12:
+                    cut = min(cut, i)
+            if cut >= len(cur):
+                break
+            cur = cur[:cut].strip().rstrip(",;")
+            if len(cur) < 15:
+                break
+            yield cur
+
     def _learn_entity_hypernym(self, entity: str, max_per_turn: int = 1) -> int:
         """When the user names something unfamiliar, learn WHAT KIND of thing it is.
 
@@ -1236,8 +1264,20 @@ class WebLearningMixin(ResponseGenMixin):
         if (getattr(self, "_entity_learned_this_turn", 0) >= max_per_turn
                 and not getattr(self, "_hypernym_depth", 0)):
             return 0
+        # A FRESH ENGINE HAS NO PROP STORE YET. Measured: on a clean data
+        # directory `_learned_props` did not exist, so every write below raised
+        # AttributeError inside a bare except and the whole learning path was a
+        # silent no-op exactly when it mattered most -- the first thing ever
+        # learned.
+        lp = getattr(self, "_learned_props", None)
+        if lp is None:
+            try:
+                from ravana.language.learned_props import LearnedProps
+                lp = LearnedProps()
+                self._learned_props = lp
+            except Exception:
+                return 0
         try:
-            lp = getattr(self, "_learned_props", None)
             if lp is not None:
                 if lp.targets_for(ent, "is_a"):
                     return 0
@@ -1273,14 +1313,20 @@ class WebLearningMixin(ResponseGenMixin):
                 _clean = self._strip_appositives(_s.strip())
                 if not (20 <= len(_clean) <= 400):
                     continue
-                for _row in (extract_sentence(_clean) or []):
-                    _subj, _rel, _tgt = (_row[0] or "").lower(), _row[1], _row[2]
-                    if _rel != "is_a" or not _tgt:
-                        continue
-                    if ent not in _subj and _subj not in ent:
-                        continue
-                    _kept += self._learned_props.add_sentence(_clean, source="web")
-                    break
+                _kept_here = 0
+                for _cand in self._claim_prefixes(_clean):
+                    for _row in (extract_sentence(_cand) or []):
+                        _subj, _rel, _tgt = (_row[0] or "").lower(), _row[1], _row[2]
+                        if _rel != "is_a" or not _tgt:
+                            continue
+                        if ent not in _subj and _subj not in ent:
+                            continue
+                        _kept_here += self._learned_props.add_sentence(
+                            _cand, source="web")
+                        break
+                    if _kept_here or self._learned_props.targets_for(ent, "is_a"):
+                        break
+                _kept += _kept_here
         except Exception:
             _kept = 0
         # ALREADY KNOWN IS SUCCESS. add_sentence returns 0 for a duplicate key, so
