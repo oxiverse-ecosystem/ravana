@@ -107,6 +107,14 @@ class InformationGapTracker:
         seen, out = set(), []
         for raw in re.findall(r"[a-zA-Z][a-zA-Z'\-]+", (text or "").lower()):
             w = raw.strip("'-")
+            # A CONTRACTION IS GRAMMAR, NOT A CONCEPT. Measured: "that's" became a
+            # curiosity gap and the self-report said "i'm currently trying to learn
+            # that's". Any internal apostrophe is an inflection of a function word
+            # or a possessive; the head noun is what could be a concept.
+            if "'" in w:
+                w = w.split("'")[0]
+                if len(w) < 4:
+                    continue
             if len(w) < 4 or w in _SKIP or w.endswith(_VERBISH):
                 continue
             if is_verb is not None:

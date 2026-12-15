@@ -2661,6 +2661,29 @@ class ResponseGenMixin(ChainWalkerMixin):
         # frame is stronger evidence than a centroid label, so it overrides
         # `greeting` too. Only farewell/gratitude keep their own frames: they
         # are different speech acts, not mislabelled wellbeing.
+        # AN OPENING SOCIAL ACT WINS OVER THE CENTROID LABEL. Measured: "thanks
+        # for talking with me" was answered "yeah, talking. what do you make of
+        # it?" -- the classifier called it topical because of the trailing
+        # content, and the gratitude regex below only runs when the classifier
+        # ABSTAINS. A sentence that OPENS with a thanking/farewell token is that
+        # speech act, whatever follows it, as long as it is short enough to be
+        # one utterance (<= 9 words) and not a question.
+        _open_gr = re.match(r"^\s*(?:thanks|thank\s+you|thx|cheers|much appreciated)\b", t)
+        _open_fw = re.match(r"^\s*(?:bye|goodbye|see\s+you|good\s+night|farewell|"
+                            r"talk\s+(?:to\s+you\s+)?later)\b", t)
+        _has_wh = bool(re.search(r"\b(?:what|why|how|where|when|who|which)\b", t))
+        # A QUESTION OUTRANKS A SOCIAL LABEL. Measured: "thanks, but what is a
+        # river?" was answered "you're welcome. what would you like to talk about?"
+        # -- the social classifier saw the opening thanks and the real question was
+        # dropped. A wh-clause or a '?' means the turn asks something.
+        if (_has_wh or t.rstrip().endswith("?")) and intent in ("gratitude", "farewell"):
+            intent = None
+        if (not t.rstrip().endswith("?") and not _has_wh and len(t.split()) <= 9
+                and (intent not in ("gratitude", "farewell"))):
+            if _open_gr:
+                intent = "gratitude"
+            elif _open_fw:
+                intent = "farewell"
         if _wellbeing_explicit and intent not in ("farewell", "gratitude"):
             intent = "wellbeing"
         if intent in (None, "ABSTAIN"):
@@ -2678,6 +2701,12 @@ class ResponseGenMixin(ChainWalkerMixin):
                 r"any\s*(?:ideas|thoughts)\s*(?:what|on)\s*to\s*talk|"
                 r"what\s*(?:do|would)\s*you\s*want\s*to\s*(?:talk|know|chat)|"
                 r"anything\s*you\s*want\s*to\s*talk\s*about)\b", t)
+            # The fallback must not re-label a QUESTION as a social act: setting
+            # intent=None above (because the turn asks something) fell straight
+            # into this line, and `_gr` matched "thanks" again -- so the guard
+            # undid itself. A wh-clause or '?' keeps the social labels off.
+            if _has_wh or t.rstrip().endswith("?"):
+                _gr = _f = None
             intent = "greeting" if _g else "wellbeing" if _w else "capability" if _c else \
                      "farewell" if _f else "gratitude" if _gr else "invite" if _inv else None
 
@@ -2702,6 +2731,9 @@ class ResponseGenMixin(ChainWalkerMixin):
             valence = getattr(self.emotion.state, 'valence', 0.5)
             arousal = getattr(self.emotion.state, 'arousal', 0.3)
 
+        # A social act is a COMPLETE turn: no source-disagreement clause or
+        # curiosity question may be bolted onto "you're welcome".
+        self._turn_closed = True
         if intent == "greeting":
             return self._compose_greeting(valence, arousal)
         elif intent == "wellbeing":

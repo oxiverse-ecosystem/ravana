@@ -10078,9 +10078,36 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         try:
             parsed = _comp.parse(user_input)
             act = getattr(parsed, "speech_act", "")
+            # AN OPENING SOCIAL TOKEN IS THE ACT. Measured: "thanks for talking
+            # with me" came back "got it — talking. tell me more about it?" because
+            # the comprehender labelled the utterance topical (the trailing "for
+            # talking with me" carries content) and this gate only knows the
+            # classifier's verdict. A sentence that OPENS with a thanks/farewell
+            # token is that act for a few more words than a bare "thanks", and
+            # never when it is a question.
+            _low_in = (user_input or "").lower().strip()
+            _social_open = False
+            # ...but never when a real question rides along: "thanks, but what is a
+            # river?" is a question that happens to open with thanks. Measured: it
+            # was answered "no problem. what are you thinking about?" and the
+            # question was lost.
+            _has_wh = bool(re.search(r"\b(?:what|why|how|where|when|who|which)\b",
+                                     _low_in))
+            if _has_wh and act in ("gratitude", "farewell"):
+                # the question owns the turn, not the social label
+                act = "statement"
+            if (not _low_in.endswith("?") and not _has_wh
+                    and act not in ("greeting", "gratitude", "farewell")):
+                if re.match(r"^\s*(?:thanks|thank\s+you|thx|cheers|"
+                            r"much appreciated)\b", _low_in):
+                    act, _social_open = "gratitude", True
+                elif re.match(r"^\s*(?:bye|goodbye|see\s+you|good\s+night|"
+                              r"farewell)\b", _low_in):
+                    act, _social_open = "farewell", True
             # The token cap keeps a greeting that OPENS a real question out of
             # this path; an affective disclosure can be a full sentence.
-            if act != "affect" and len(user_input.split()) > self._PRAGMATIC_MAX_TOKENS:
+            _cap = 9 if _social_open else self._PRAGMATIC_MAX_TOKENS
+            if act != "affect" and len(user_input.split()) > _cap:
                 return None
             if act == "affect":
                 # Downstream appraisal reads the FULL utterance from here (the
@@ -10148,6 +10175,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if not reply:
                 return None
             self._last_response_strategy = f"speech_plan_{act}"
+            # A social act is a COMPLETE turn: no source-disagreement clause, no
+            # curiosity question bolted on. Measured: "goodbye" came back "bye. see
+            # you around. sources disagree — one says natural stream, another says
+            # natural stream of fresh water."
+            self._turn_closed = True
             self._last_comprehension = parsed
             return reply
         except Exception:
