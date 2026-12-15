@@ -2150,6 +2150,8 @@ class GenerationMixin:
         # pollute the subject. "explain quantum entanglement like i am five"
         # must ground to "quantum entanglement", not "... like i am five".
         _text = self._strip_eli5_tail(text).lower()
+        # Clear stale dual-stream parse from previous turn
+        self._last_comprehension = None
         # Strategy A: Use PrefrontalWorkspace question type detection to parse semantic payload
         qtype = "general"
         query_phrase = ""
@@ -2311,6 +2313,35 @@ class GenerationMixin:
                  and w.strip(".,!?") not in self.TOPIC_SKIP_WORDS
                  and w.strip(".,!?") not in STOP_WORDS
                  and not (_fc is not None and _fc.is_function(w.strip(".,!?")))]
+        # Dual-stream comprehension is the AUTHORITATIVE reader of the turn
+        # (ventral construction chunk + dorsal argument structure).  It answers
+        # two questions the bag-of-words filter cannot: what speech act is this
+        # ("is it true that…" = verify, "are you familiar with X" = epistemic),
+        # and what is the REFERENT (Given) the turn is about.  Without this, the
+        # topic fell out of raw token filtering and produced subjects like
+        # "true", "something", "familiar" and "next".
+        _comp = getattr(self, "comprehender", None)
+        if _comp is not None:
+            try:
+                _parse_src = text if (text and len(_clauses) < 2) else _phrase_for_words
+                _parsed = _comp.parse(_parse_src)
+                _act = getattr(_parsed, "speech_act", "statement")
+                self._last_comprehension = _parsed
+                if _parsed.focus:
+                    _focus_toks = [w for w in _parsed.focus.split() if len(w) > 1]
+                    if _focus_toks:
+                        words = _focus_toks
+                elif _act in ("social", "greeting", "farewell", "gratitude",
+                              "affect", "self_query", "request",
+                              "verify", "epistemic", "imperative", "yesno"):
+                    # A speech act with no named referent ("how are you?",
+                    # "can you help me?", "is it true that…") must NOT be
+                    # given an invented topic from residual tokens.
+                    words = []
+                    return ("", 0.0, "no_referent")
+            except Exception:
+                pass
+
         # Growth path: a candidate topic RAVANA can ground (concept node,
         # embedding, or stored fact) is a real referent; one it cannot is
         # counted, and demoted to grammatical after repeated failures.
@@ -2687,6 +2718,12 @@ class GenerationMixin:
         """
         # Use the multi-strategy query grounder
         topic, confidence, method = self._ground_query(text)
+        if method == "no_referent":
+            # The comprehender classified the turn as a speech act with no
+            # named referent ("how are you?", "what do you want to learn
+            # next?").  A topic invented here from residual tokens becomes the
+            # subject of the reply ("Next 's about me"), so abstain instead.
+            return ("", text)
         if topic and confidence >= 0.5:
             return (topic, text)
         # Prefer low-confidence ground_query result over question/skip words

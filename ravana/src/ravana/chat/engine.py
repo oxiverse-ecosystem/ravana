@@ -9410,6 +9410,15 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                             _alt = _comp2.compose(_subj, user_input)
                         except Exception:
                             _alt = None
+                    if not _alt:
+                        # READ FOR THE RELATION: don't recite identity and don't
+                        # admit before trying. This is the human move.
+                        _fetch = getattr(self, "_fetch_relation_answer", None)
+                        if _fetch is not None and _subj0:
+                            try:
+                                _alt = _fetch(_subj0, _rel2, (), user_input)
+                            except Exception:
+                                _alt = None
                     if _alt:
                         response = _alt
                         self._last_response_strategy = "attributed_relation"

@@ -1269,6 +1269,17 @@ def _strip_obj_framers(obj: str) -> str:
 # "X is not Y, it's Z" where the CORRECTED value is the token after "it's"
 # (never the negation word). Handled separately because its group order is
 # (subject_attr, correct_value) which the generic 2-group branch would misread.
+#: A personal-fact extractor may only fire when the utterance actually refers to
+#: the user. Without this, any "X is not Y, it is Z" sentence in the world was
+#: mined as a fact about the user.
+_FIRST_PERSON_RE = re.compile(
+    r"\b(?:i|me|my|mine|myself|i'm|i've|i'd|our|ours)\b|\bmy\b|\bi'm\b", re.I)
+
+
+def _first_person_ref(text: str) -> bool:
+    return bool(_FIRST_PERSON_RE.search(text or ""))
+
+
 _CORRECTION_NAME_FACT_PATTERN = (
     r"(?:my\s+)?([\w'-]+?)(?:'s)?\s+(?:name\s+)?is\s+not\s+[\w'-]+"
     r"[,.]*\s+it'?s\s+([\w'-]+)"
@@ -6907,6 +6918,15 @@ class UserModel:
         E.g. \"2+2 is 4, not 5\" → (\"2+2\", \"is\", \"4\")
         """
         q_clean = query.lower().strip()
+        # PERSONAL-FACT SCOPE. This extractor writes to the USER's fact table,
+        # so it may only fire on a claim about the user. Measured: "no, a
+        # zorblat is not blue, it is a green bird" was mined as the personal
+        # fact "your zorblat is a." -- a world claim stored in the wrong table
+        # AND with the wrong value ("a", from "a green bird"). A correction
+        # with no first-person reference belongs to the proposition store,
+        # which is where world facts live.
+        if not _first_person_ref(q_clean):
+            return
         # D3 (round v3): "X's name is not Y, it's Z" / "X is not Y, it's Z".
         # The corrected value is the token after "it's" (group 2); the subject
         # attribute is group 1 (e.g. "sister's"). The negation word "not" is

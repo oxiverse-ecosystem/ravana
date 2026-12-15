@@ -1166,10 +1166,69 @@ class WebLearningMixin(ResponseGenMixin):
                     return True
                 continue
             for cue in cues:
-                i = body.find(cue)
-                if i >= 0 and (not head or body.find(head) <= i):
+                # WORD BOUNDARIES. "eat" is inside "sweat bees", which made a
+                # sentence about identifying bees pass as an answer to
+                # "what do bees eat?". A cue is a WORD.
+                m = re.search(r"\b" + re.escape(cue.strip()) + r"\b", body)
+                if m and (not head or body.find(head) <= m.start()):
                     return True
         return False
+
+    def _fetch_relation_answer(self, subject: str, rel: str, cues,
+                               question: str = "") -> Optional[str]:
+        """Go and READ for the relation instead of admitting ignorance first.
+
+        Measured: "where do bees live?" answered "bees is the only extant members
+        of the tribe Apini" (identity, not location), because nothing was stored
+        for live_in. A human does not switch to reciting the definition -- they go
+        and find where bees live. So: fetch the subject's article, keep the
+        sentence that REALISES the asked relation with the subject as its agent
+        (the same test the attribution gate uses), and learn it on the way.
+
+        Returns the answering sentence, or None. Nothing is invented: the sentence
+        comes from the page and is stored with source="web" so it can be cited and
+        later corrected.
+        """
+        subj = (subject or "").strip().lower()
+        if not subj or not getattr(self, "_allow_relation_fetch", True):
+            return None
+        try:
+            url = ("https://en.wikipedia.org/wiki/"
+                   + subj.replace(" ", "_").capitalize())
+            text = self._fetch_article_text(url, timeout=8)
+        except Exception:
+            return None
+        if not text:
+            return None
+        try:
+            sents = re.split(r"(?<=[.!?])\s+", text)
+            sents = self._resolve_pronouns(sents) if hasattr(self, "_resolve_pronouns") else sents
+        except Exception:
+            sents = re.split(r"(?<=[.!?])\s+", text)
+        head = subj.split()[-1]
+        qwords = {w for w in re.findall(r"[a-z]{4,}", (question or "").lower())
+                  if w not in ("what", "where", "when", "does", "they", "them",
+                               "about", "have", "with", "that", "this", "which")}
+        best, best_score = None, 0.0
+        for sent in sents[:80]:
+            sl = sent.lower()
+            if head not in sl or len(sent) > 240 or len(sent) < 25:
+                continue
+            if not self._answers_asked_relation(question or f"where {subj}", sent, subj):
+                continue
+            # Prefer the sentence that talks about what the question talks about.
+            hit = sum(1 for w in qwords if w[:5] in sl)
+            pos = sl.find(head) / max(1, len(sl))
+            score = hit * 2.0 - pos          # earlier subject mention is better
+            if score > best_score:
+                best, best_score = sent.strip(), score
+        if not best:
+            return None
+        try:
+            self._learned_props.add_sentence(best, source="web")
+        except Exception:
+            pass
+        return best
 
     def _compound_answer(self, user_input: str):
         """Answer every question in a conjoined question, not just the first.

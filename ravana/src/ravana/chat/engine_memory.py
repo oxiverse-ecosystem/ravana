@@ -4143,6 +4143,12 @@ class MemoryMixin:
                     or f"not sure about {gap.concept}" in low):
                 tracker.mark_asked(gap.concept, turn)
                 return response
+            # Don't ask about a concept the answer just substantively addressed:
+            # "what do penguins eat?" answered with a real feeding sentence and
+            # then appended "i don't have penguins yet."
+            if len(out) > 60 and gap.concept.lower() in out.lower():
+                tracker.mark_asked(gap.concept, turn)
+                return response
             statement = not (user_input or "").strip().endswith("?")
             q = tracker.ask_text(gap, statement=statement)
             tracker.mark_asked(gap.concept, turn)

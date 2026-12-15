@@ -543,7 +543,8 @@ class SelfQueryMixin:
                 _lean_reason = (f"you seem uncertain about {_display_target} — "
                                 f"that resonates with me. i'm curious about it "
                                 f"too, and i'm still forming my own view.")
-            _stance = f"i'm {_lean_word} {_display_target}."
+            _stance = (f"i'm {_lean_word} {_display_target}." if _lean_word
+                       else f"i don't have a settled stance on {_display_target} yet.")
             _reason = _lean_reason
             # Record the provisional stance in _agent_stances
             try:
@@ -609,12 +610,50 @@ class SelfQueryMixin:
             _vword, _vconf, _vreason = _values[_best_val]
             # Derive a lean: the topic is semantically close to a value
             # RAVANA holds, so RAVANA leans in that direction.
-            _lean_word = "drawn to" if "care" in _vword or "value" in _vword or "love" in _vword else "curious about"
+            # Polarity first: proximity alone said "i'm drawn to war" because
+            # war sits near "people" in the embedding space. A stance is
+            # directional, so the evaluative polarity of the TARGET decides the
+            # sign; the value-proximity only decides what the lean is anchored
+            # to. Unknown polarity falls back to the old proximity rule.
+            _tpol = None
+            try:
+                _epm2 = self.user_model._ensure_evaluative_polarity()
+                _sc2 = _epm2.score(_display_target.lower()) if _epm2 is not None else None
+                if _sc2:
+                    _tpol = float(_sc2.get("polarity", 0.0))
+            except Exception:
+                _tpol = None
+            if _tpol is not None and _tpol <= -0.3:
+                _lean_word = "wary of" if _tpol <= -0.55 else "unsettled by"
+            elif _tpol is not None and _tpol >= 0.3:
+                _lean_word = "drawn to" if _vword in ("care about", "value", "love") else "curious about"
+            elif _tpol is None:
+                # No polarity reading means no DIRECTION. Proximity to a value
+                # says the topic is RELATED to something RAVANA cares about; it
+                # does not say whether RAVANA is for or against it, and asserting
+                # a direction from proximity produced "i'm drawn to war" because
+                # war sits near "people". Report the relation, withhold the lean.
+                _lean_word = ""
+            else:
+                # A weak reading (|polarity| < 0.3) is not a DIRECTION.
+                # "humans" scores -0.15: claiming "i'm drawn to humans" from
+                # proximity alone is a guess dressed as a preference. What
+                # proximity DOES support is engagement, so a topic that sits
+                # clearly close to a held value earns "curious about" (an
+                # interest claim), never "drawn to" (a preference claim). Below
+                # that, withhold.
+                _lean_word = "curious about" if _best_sim >= 0.35 else ""
             _lean_conf = min(0.6, _best_sim * 0.8)
-            _stance = f"i'm {_lean_word} {_display_target}."
-            _reason = (f"it sits close to {_best_val}, which i {_vword} — "
-                       f"so that pulls me the same way. i'm still forming "
-                       f"my own view, but that's my lean so far.")
+            _stance = (f"i'm {_lean_word} {_display_target}." if _lean_word
+                       else f"i don't have a settled stance on {_display_target} yet.")
+            # The GROUND of the lean, then a hedge ONLY if the confidence is
+            # low. The old reason had three authored clauses: a restatement
+            # ("so that pulls me the same way"), and an unconditional hedge
+            # ("i'm still forming my own view") even when the evidence was
+            # strong. A hedge that is always present carries no information.
+            _reason = f"it sits close to {_best_val}, which i {_vword}"
+            if _lean_conf < 0.35:
+                _reason += " — i don't have a settled view on it yet"
             # Record the provisional stance
             try:
                 self._agent_stances[_display_target.lower().strip()] = (
@@ -1338,7 +1377,22 @@ class SelfQueryMixin:
             return (f"when something clicks, it feels like {_felt} — i get "
                     f"this small pull to keep going and see what's next. "
                     f"what makes you curious about that?")
-        # 1b) Affective/emotional state probes.
+        # 1b) Affective resonance vs. cognitive self-state reporting.
+        # Distinguish user affective self-disclosure ("i'm feeling inspired")
+        # from probes about RAVANA's own state ("do you feel curious?").
+        _is_user_affect = bool(
+            re.search(r"\b(?:i(?:'m|\s+am)?\s+feeling|i\s+feel)\b", t)
+            and not re.search(r"\b(?:how\s+do\s+you|do\s+you|are\s+you)\b", t)
+        )
+        if _is_user_affect:
+            if re.search(r"\b(sad|lonely|down|upset|tired|stressed|anxious|worried|bad)\b", t):
+                return ("i hear you — that sounds heavy. do you want to talk "
+                        "through what's weighing on you, or distract yourself with something new?")
+            if re.search(r"\b(inspired|happy|excited|great|good|fun|curious|glad|amazing|wonderful)\b", t):
+                return ("i'm really glad to hear that! it's energizing when a "
+                        "conversation sparks something — what's got you feeling that way?")
+            return ("thanks for sharing how you're feeling. what's been on your mind?")
+
         if re.search(r"\b(feeling|feel|sad|happy|lonely)\b", t) \
                 and not re.search(r"\babout\s+\w", t):
             if re.search(r"\bsad\b|\blonely\b", t):
@@ -1349,6 +1403,10 @@ class SelfQueryMixin:
                 _ans = ("i don't feel the way you do, but i register "
                         "emotion-like states in how we talk. right now i'm "
                         f"{self._self_mood_word(valence)}. what about you?")
+                _recent = getattr(self, "_last_responses", [])[-3:]
+                if _ans in _recent:
+                    _ans = (f"my state right now feels {self._self_mood_word(valence)} "
+                            "— attentive and ready to learn with you. what's on your mind?")
             return _ans
         # 2) Fears.
         if re.search(r"\b(afraid|scared|fear|fears)\b", t):
@@ -1516,18 +1574,34 @@ class SelfQueryMixin:
         if not topic:
             return None
         topic_lower = topic.lower().strip()
-        # 1. Check agent stances
+        # 1. Check agent stances (prefer a distinct related stance to avoid tautology)
         _agent_stances = getattr(self, "_agent_stances", None)
         if _agent_stances:
             for _topic_key, _stance_val in _agent_stances.items():
-                if isinstance(_topic_key, str) and topic_lower in _topic_key.lower():
+                if (isinstance(_topic_key, str)
+                        and topic_lower in _topic_key.lower()
+                        and _topic_key.lower().strip() != topic_lower):
                     return _topic_key
-        # 2. Check concept graph — exact match or close neighbor
+        # 2. Check concept graph — distinct neighbor (never self-match) or GloVe neighbor
         if hasattr(self, "graph") and self.graph is not None:
-            # Exact match
             if topic_lower in self.graph.nodes:
-                return topic_lower
-            # Close neighbor via GloVe
+                try:
+                    _best_nbr = None
+                    _best_w = -1.0
+                    _outgoing = self.graph.get_outgoing(topic_lower) or []
+                    for _tgt, _edge in _outgoing:
+                        _tgt_node = self.graph.get_node(_tgt)
+                        _lbl = (_tgt_node.label if _tgt_node else str(_tgt)).strip()
+                        if _lbl and _lbl.lower() != topic_lower:
+                            _w = float(getattr(_edge, "weight", 0.5) or 0.5)
+                            if _w > _best_w:
+                                _best_w = _w
+                                _best_nbr = _lbl
+                    if _best_nbr:
+                        return _best_nbr
+                except Exception:
+                    pass
+            # Close neighbor via GloVe (skipping exact self-match)
             if hasattr(self, "_glove_vector"):
                 try:
                     _topic_vec = self._glove_vector(topic_lower)
@@ -1535,6 +1609,8 @@ class SelfQueryMixin:
                         _best_sim = 0.0
                         _best_node = None
                         for _node in list(self.graph.nodes)[:200]:
+                            if str(_node).lower().strip() == topic_lower:
+                                continue
                             try:
                                 _node_vec = self._glove_vector(_node)
                                 if _node_vec is None:
@@ -2210,7 +2286,11 @@ class SelfQueryMixin:
                     _reason = reason.rstrip()
                     if _reason and not _reason.endswith((".", "!", "?")):
                         _reason += "."
-                    response = f"{stance}{(' ' + _reason) if _reason else ''} what about you?".replace("  ", " ")
+                    # Join through the shared clause helper: bare concatenation
+                    # produced "…which i care about what about you?" with no
+                    # boundary between the reason and the question.
+                    _parts = [stance] + ([_reason] if _reason else []) + ["what about you?"]
+                    response = self._join_clauses(*_parts, sep=". ")
                     # CASE PRESERVED (round 2026-11-10) -- see the NOTE in
                     # engine.py's _process_turn_impl. Flattening here destroyed
                     # the register signal that Phase 2 conditions on.
@@ -2735,7 +2815,23 @@ class SelfQueryMixin:
                             # Chat-taught SVO sentence already carries its own predicate.
                             pass
                         else:
-                            _focused = f"{_coherence_subj} is {_focused.strip()}"
+                            # Only a PREDICATE-LESS fragment needs a copula
+                            # frame. Deciding that with a substring test is how
+                            # "photosynthesis leads to plants" became
+                            # "photosynthesis is photosynthesis leads to plants":
+                            # the fragment has a subject and a finite verb, so it
+                            # is already a clause. Ask the canonical reader
+                            # instead of guessing.
+                            _has_pred = False
+                            try:
+                                _pc_chk = getattr(self, "comprehender", None)
+                                if _pc_chk is not None:
+                                    _pp = _pc_chk.parse(_focused)
+                                    _has_pred = bool(getattr(_pp, "predicate", ""))
+                            except Exception:
+                                _has_pred = False
+                            if not _has_pred:
+                                _focused = f"{_coherence_subj} is {_focused.strip()}"
                             try:
                                 _ok2, _why2, _ = _gate.judge(text=_focused, subject=_coherence_subj)
                                 if not _ok2:

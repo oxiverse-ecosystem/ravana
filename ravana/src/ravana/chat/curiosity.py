@@ -87,6 +87,7 @@ class InformationGapTracker:
 
     def __init__(self, path: Optional[str] = None) -> None:
         self.gaps: Dict[str, Gap] = {}
+        self._origin_turn: Dict[str, int] = {}
         self._asked: Set[str] = set()
         self._last_ask_turn = -10_000
         self.path = path
@@ -158,6 +159,8 @@ class InformationGapTracker:
                 concept_keywords=None, props_rows=None,
                 has_edges=None, is_verb=None) -> List[Gap]:
         """Register the gaps this utterance opened. Returns the new ones."""
+        if not hasattr(self, "_origin_turn"):
+            self._origin_turn = {}
         new: List[Gap] = []
         for w in self.candidate_terms(text, is_verb=is_verb):
             if w in self.gaps or w in self._asked:
@@ -168,16 +171,31 @@ class InformationGapTracker:
             g = Gap(concept=w, score=1.0, first_seen=time.time())
             self.gaps[w] = g
             new.append(g)
+            # Which turn opened this gap. A gap is only worth ASKING about while
+            # it is still what we are talking about; otherwise the queue surfaces
+            # a stale concept from an earlier topic ("what is water?" appended
+            # "i don't have penguins yet").
+            self._origin_turn.setdefault(w, turn)
         return new
 
     # ── asking ─────────────────────────────────────────────────────────
     def should_ask(self, turn: int) -> Optional[Gap]:
-        """The single gap worth asking about this turn, or None."""
+        """The single gap worth asking about THIS turn, or None.
+
+        Scoped to the turn: a gap from an earlier topic is not a question about
+        what is being discussed now. Measured defect: "what is water?" appended
+        "i don't have penguins yet. what should I know about it?" because the gap
+        queue is global while the conversation is not.
+        """
         if not self.gaps:
             return None
         if turn - self._last_ask_turn < self.COOLDOWN_TURNS:
             return None
-        best = max(self.gaps.values(), key=lambda g: (g.score, g.first_seen))
+        live = [(w, g) for w, g in self.gaps.items()
+                if self._origin_turn.get(w) == turn]
+        if not live:
+            return None
+        best = max((g for _, g in live), key=lambda g: (g.score, g.first_seen))
         if best.score < 0.3:
             return None
         return best

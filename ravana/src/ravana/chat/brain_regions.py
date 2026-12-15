@@ -591,18 +591,27 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
                 "form", "work", "make", "happen", "occur", "cause", "do", "does",
                 "did", "get", "have", "has", "be", "is", "are", "go", "come",
             }
+            # English noun phrases are RIGHT-HEADED: "quantum foam" is a kind
+            # of foam, not a kind of quantum. Only the head may supply the
+            # definition. The old loop walked leftwards until it found ANY
+            # constituent word with a definition, so an unknown phrase was
+            # answered with the definition of its modifier -- a silent
+            # misattribution ("quantum foam" -> "Quantum is a minimum amount").
+            # If the head is unknown, fail: the caller must decline or verify.
+            _head_tok = ""
             for _tok in reversed(s.split()):
                 if _tok in _verb_heads or _pm.get(_tok) == "verb":
                     continue
-                if _tok in engine._definitions:
-                    print(f"  [consult_internal] entity-head {s!r} -> {_tok!r}")
-                    s = _tok
-                    break
-                _tsing = _singularize_subject(_tok)
+                _head_tok = _tok
+                break
+            if _head_tok and _head_tok in engine._definitions:
+                print(f"  [consult_internal] entity-head {s!r} -> {_head_tok!r}")
+                s = _head_tok
+            elif _head_tok:
+                _tsing = _singularize_subject(_head_tok)
                 if _tsing and _tsing in engine._definitions:
                     print(f"  [consult_internal] entity-head {s!r} -> {_tsing!r}")
                     s = _tsing
-                    break
     # ── Attribute questions ("what is the capital of peru") ──────────────────
     # MEASURED DEFECT: three phrasings of one intent, three behaviours, and the most
     # confident one was wrong ("peru is a country. it borders north..."). The grounder

@@ -396,6 +396,23 @@ def parse_contrast(text: str, markers: Optional[set[str]] = None,
     anything is retired — parsing a contrast is cheap and easy to get wrong,
     grounding it is not.
     """
+
+    # ── REFLEXIVE REVISION: "X is not A, (it) is B" ────────────────────
+    # The negation and the replacement are predicates of the SAME subject, so
+    # the generic split (which treats the clause before the marker as
+    # 'asserted') inverts the direction and yields asserted="blue bird",
+    # rejected="a zorblat is" for "no, a zorblat is not blue, it is a green
+    # bird". This construction is the common way a person corrects a fact, so
+    # it is handled before the general grammar.
+    _m = re.match(
+        r"\s*(?:no|nope|nah|actually|wait|sorry)\b[,\s]*"
+        r"(?P<subj>[^,]+?)\s+(?:is|are|was|were)\s+not\s+(?P<rej>[^,;]+?)\s*"
+        r"[,;]\s*(?:it(?:'s| is| was)?|that(?:'s| is)?)\s+(?P<new>.+)$",
+        text.strip(), re.I)
+    if _m:
+        return (_m.group("new").strip(" .!?"),
+                _m.group("rej").strip(" .!?"), "not")
+
     raw = (text or "").strip()
     if not raw:
         return None
