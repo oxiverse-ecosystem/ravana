@@ -302,7 +302,11 @@ def run(verbose: bool = False):
         for _label, sents in senses:
             for s in sents:
                 vocab |= set(s.lower().split())
-    sv = SemanticSupport.shared(sorted(vocab))
+    # A FRESH instance, never the process-wide singleton: `shared()` caches the
+    # vocabulary of whoever called it first, so in a full test run the vectors
+    # for these sentences were missing and the accuracy collapsed. Measured:
+    # 83% standalone, 51% when sharing a foreign vocabulary.
+    sv = SemanticSupport(sorted(vocab))
 
     total = correct = base_correct = 0
     per_word = []

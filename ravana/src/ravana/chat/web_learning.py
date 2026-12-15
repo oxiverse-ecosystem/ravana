@@ -1151,6 +1151,67 @@ class WebLearningMixin(ResponseGenMixin):
                 self._definitions[concept] = text
         return None
 
+    _PRONOUNS_PL = ("they", "these", "those")
+    _PRONOUNS_SG = ("it", "this", "that")
+
+    def _resolve_pronouns(self, sentences):
+        """Replace an anaphoric subject with its antecedent before extraction.
+
+        Measured defect: "Since soil has a tremendous range of available niches
+        and habitats, it contains a prominent part of the Earth's genetic
+        diversity" was filed as `habitats | has_property | ...` -- the clause
+        after the comma opened with "it", so the splitter took whatever noun
+        preceded it as the subject and the FACT was attached to the wrong
+        concept.
+
+        Two structural cues, no knowledge: RECENCY (the most recently mentioned
+        subject) and NUMBER (they/these -> plural antecedent, it/this ->
+        singular). Within a sentence, the antecedent is the subject of the clause
+        BEFORE the pronoun.
+        """
+        from ravana.language.learned_props import extract_sentence as _ext
+
+        def _subject_of(text):
+            try:
+                rows = _ext(text)
+            except Exception:
+                return ""
+            if not rows:
+                return ""
+            cand = rows[0][0]
+            if not cand or cand.lower() in ("it", "this", "that", "they", "these"):
+                return ""
+            return cand
+
+        out = []
+        last_sg, last_pl = "", ""
+        for sent in sentences:
+            s2 = sent
+            # (a) sentence-initial pronoun -> previous sentence's subject
+            m = re.match(r"^\s*(It|This|That|These|They|Those)\b", s2)
+            if m:
+                tok = m.group(1).lower()
+                repl = last_pl if tok in self._PRONOUNS_PL else last_sg
+                if repl:
+                    s2 = repl + s2[m.end():]
+            # (b) medial pronoun after a comma -> subject of the clause before it
+            for _pron in ("it", "they", "these", "this"):
+                _pat = re.compile(r",\s*" + _pron + r"\s+", re.I)
+                if _pat.search(s2):
+                    before = _pat.split(s2, maxsplit=1)[0]
+                    ante = _subject_of(before) or (
+                        last_pl if _pron in ("they", "these") else last_sg)
+                    if ante:
+                        s2 = _pat.sub(f", {ante} ", s2, count=1)
+            out.append(s2)
+            subj = _subject_of(s2) or _subject_of(sent)
+            if subj:
+                if subj.lower().endswith("s") and not subj.lower().endswith("ss"):
+                    last_pl = subj
+                else:
+                    last_sg = subj
+        return out
+
     #: Page chrome that survives sentence splitting on real articles.
     #: Relation vocabulary that appears inside row tails: it is a predicate word,
     #: never a thing to research.
@@ -1259,6 +1320,13 @@ class WebLearningMixin(ResponseGenMixin):
         text = re.sub(r"\s+", " ", text)
         # Sentence split that survives abbreviations well enough for prose.
         sents = re.split(r"(?<=[.!?])\s+", text)
+        # RESOLVE ANAPHORA BEFORE EXTRACTION: a pronoun is not a subject, and
+        # filing a clause under whatever noun preceded the pronoun attaches the
+        # fact to the wrong concept (see _resolve_pronouns).
+        try:
+            sents = self._resolve_pronouns(sents)
+        except Exception:
+            pass
         src = f"web:{source_url}" if source_url else "web"
         added = 0
         looked = 0
