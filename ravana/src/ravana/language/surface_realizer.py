@@ -492,6 +492,23 @@ class SurfaceRealizer:
             pos_map=self._pos_lookup(),
         )
 
+        # A RELATION BETWEEN A THING AND ITSELF SAYS NOTHING. Measured: "tell me
+        # about rivers" was realized as "Rivers give rise to a river." across a
+        # number inflection -- a tautology delivered in a causal frame, with a web
+        # source tag that made it look sourced. Return empty so the caller picks
+        # something it actually knows.
+        def _head(_w: str) -> str:
+            _t = (_w or "").strip().lower()
+            for _art in ("the ", "a ", "an "):
+                if _t.startswith(_art):
+                    _t = _t[len(_art):]
+            return _t.rstrip("s") if len(_t) > 3 else _t
+
+        if _head(frame.subject_concept) and \
+                _head(frame.subject_concept) == _head(frame.object_concept):
+            return ""
+
+
         if discourse_context.discourse_type == "explain" and len(obj) > 15:
             # For definitions/explanations, always use copula (is/are)
             verb = "are" if display_subj.lower().endswith("s") and display_subj.lower() not in self.SINGULAR_ENDING_IN_S else "is"

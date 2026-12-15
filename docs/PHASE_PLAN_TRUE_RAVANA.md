@@ -1,0 +1,1194 @@
+# Phase plan — from templates to production
+
+Status: Phase 1 and Phase 2 landed (see the decision log for measurements).
+Phases 3–6 are specified against the live code, not against a wish.
+
+The rule for every phase: a change is finished when the same turn battery
+(`scratch/probe_turns.py`) shows the improvement on the SAME inputs and the
+targeted test file passes. "Templates removed" and "generation reachable" are
+different claims and are reported separately.
+
+---
+
+## Phase 0 — instrument (done)
+
+- `scratch/probe_turns.py` — 36-turn battery over a fresh engine state, one
+  JSONL record per turn (user, reply, strategy, latency).
+- `tests/unit/test_dual_stream_comprehension.py`,
+  `tests/unit/test_speech_act_and_plan.py` — parser and planner contracts.
+- Comparison protocol: identical suffix-less fresh state per run
+  (`_probe_tN`), identical turns, diff the replies.
+
+## Phase 1 — comprehension is canonical (done)
+
+`ravana/language/comprehension.py` produces a `ParsedUtterance` for every turn:
+speech act, queried dimension, referent, presupposed clause, all NP referents.
+Deterministic rules, no ML, no authored replies.
+
+Wired at two places, both authoritative:
+- `engine_generation._ground_query` — returns `no_referent` for acts with no
+  named referent; `_extract_topic` propagates it.
+- `engine._pragmatic_social_reply` — pure social acts and affect disclosures
+  bypass the propositional pipeline.
+
+Known limits (measured): the parser has no POS tagger, so NP/adjective
+boundaries rely on structural cues (`_BASE_VERBS`, suffixes, copula position).
+A learned POS model (`chat/pos_model.py`) exists and should be injected as an
+optional `pos_fn` once its coverage on chat text is measured — do not assume it
+is better; the dehardcoding audit's POS lesson (555K-token frame distribution)
+says per-occurrence categories are required where words are ambiguous.
+
+## Phase 2 — social acts are planned, not retrieved (done)
+
+`chat/speech_plan.py`: appraisal + act → ordered moves → constructions.
+Deleted: the greeting/wellbeing/farewell/gratitude sentence pools and their
+`random.choice` selection. Decoder output on greeting/farewell is salad-gated.
+
+## Phase 3 — affect: appraisal → expression (next)
+
+Target: the empathy path. Currently `_appraised_affective_reply` composes
+authored clauses around a detected emotion ("i hear you — feeling sad is hard,
+and i'm here for it. what happened?").
+
+Correct shape (Scherer's Component Process Model; Smith & Ellsworth 1985;
+Barrett 2017):
+1. **Appraisal tuple** over the disclosed event: relevance, implication
+   (goal-congruence), coping potential, norm compatibility. The engine already
+   computes VAD (`_epistemic_vad`, `emotion.state`) and has
+   `evaluative_polarity.py`, `safety_valence.py` — derive the tuple from those,
+   never from a keyword→emotion table beyond the closed-class affect lexicon.
+2. **Move selection**: acknowledge / validate / ask-for-detail / offer-coping /
+   share-own-state, chosen by the tuple (low coping + negative valence selects
+   validate before question).
+3. **Realization**: `SurfaceComposer` move kinds extended
+   (`validate`, `ask_detail`, `offer_coping`), with the affect word selected
+   from the appraisal, not from a pool.
+4. **Falsifier**: for the same disclosure, changing appraised coping potential
+   must change the move ORDER, not merely a word. Measure on 20 held-out
+   disclosures; the current code produces one of a fixed set of strings.
+
+## Phase 4 — curiosity: information gap → question (after Phase 3)
+
+The engine already has a curiosity queue (`_curiosity_topics_queue`), background
+web learning and a budget. What it lacks is a *graded* gap signal and a
+question form chosen from it.
+
+Shape (Loewenstein 1994; Kang et al. 2009; Gruber et al. 2014; Jepma et al.
+2012): score = expected information gain × (1 − confidence) × novelty, gated by
+"the system can name the gap" (a node exists and is under-connected). Highest
+score becomes an `information_gap` slot in the speech plan; the composer
+already renders it (`INVITE_GAP`). Falsifier: with the queue artificially
+emptied, the gap move must disappear; with a high-confidence node, curiosity
+must drop (curiosity is maximal at moderate confidence, not at zero).
+
+## Phase 5 — retire the classification pools behind a promotion gate
+
+Still live and authored (counts from the AST sweep, `chat/` only): uncertainty
+openers/closers, opinion-stance glue, self-model paragraphs, humour fallbacks,
+action-request refusals, definition closers.
+
+Order: instrument cross-entropy per path (decoder vs template) on held-out
+turns, then retire a family only when the decoder wins on BOTH the positive
+(groundedness) and negative (unsupported-assertion) metric. The switch criterion
+stays a thresholded race (practice lowers the bar), not a binary flag.
+
+## Phase 6 — the writer
+
+The remaining generation defects are compositional, not lexical:
+- `photosynthesis is photosynthesis leads to plants` (self-referential subject)
+- `Dog is a domesticated descendant. It is fond.` (truncated definition + orphan)
+- `light leads to sun, and sun leads to gravity` (relation mismatch)
+- `i'm ravana, … . — an ai that learns` (double splice)
+
+Each is a different bug in the clause assembler: subject re-use, definition
+truncation, relation selection, and punctuation at joins. Fix them one at a
+time with a unit test per case, because they share no root cause. This is where
+"no hardcoding" is won: the system must compose from graph-supported
+propositions, and a clause it cannot support must be dropped, not padded.
+
+## Phase 6 — Learning that compounds (plan, measured 2026-12-14)
+
+### What the last three bursts established
+
+| burst | topics chosen | nodes | propositions | verdict |
+|---|---|---|---|---|
+| 1 (6 min) | sources, archived, google, zijn, het, philosophy x8 | +6 | 0 | selection junk, and the counter was broken |
+| 2 (4 min) | rain, speak, examples, approval, others | +262 | 0 | web wrote graph only; no path to props |
+| 3 (3 min) | osmium, loess, plateau, plume, rock | +181 | +1 | topics now concepts; propositions still ~0 |
+
+### The finding that decides the next work
+
+Article fetch works (5,000 chars per page). Sentence admission works (cue +
+shape + provenance). **`extract_sentence` is what refuses**: "Osmium has the
+highest density of any stable element" is admitted by every gate and then stores
+nothing, because the store's own parser does not parse that shape. Copular
+sentences work ("X is a Y"); anything verbal — has/causes/grows/lives/used-for —
+either returns [] or invents a relation ("clastic rocks are composed of" ->
+relation="rocks").
+
+So the bottleneck is no longer selection, storage, or gating. It is ONE
+component: the sentence->proposition extractor. Everything downstream (composer,
+corroboration, consolidation, evidence gates) already works when rows exist.
+
+### Phase 6a — Extraction coverage (highest value, no knowledge authored)
+
+1. Measure: a gold set of ~60 sentences x expected (subject, relation, target),
+   drawn from what the bursts actually fetched rendered as a table in
+   tests/unit/test_extraction_gold.py. Baseline the current score per relation.
+2. Add structural rules per relation, each triggered by a measured failure:
+   - `X has <attr>` -> has_property (attr as the target, not the verb)
+   - `X is used for/as Y` -> used_for
+   - `X grows/lives in Y` -> located_in
+   - `X is made of / consists of Y` -> made_of
+   - passive: `X is <verbed> by Y` -> the inverse direction
+   - appositive and "which/that" clauses -> the main clause only
+3. Never invent a relation: if no rule matches, store nothing.
+
+### Phase 6b — Homograph senses without a dictionary
+
+Problem measured: "what is marl?" -> "a Jamaican reggae singer" (the Marl->Bob
+Marley page). Current `_sense_conflict` only fires when a new `is_a` shares no
+content word with TWO established hypernyms, so a single thin hypernym lets a new
+sense through.
+
+Plan (learned, not authored):
+- store an EVIDENCE CONTEXT VECTOR per row (mean GloVe of the sentence);
+- a new `is_a` whose context cosine to an existing sense's centroid is < 0.25 is
+  recorded as a SEPARATE SENSE, not a competing one;
+- on read, the composer selects the sense whose centroid is closest to the
+  question's context; if no sense is clearly closer, it says the word is
+  ambiguous (the path that already answers "exchange could mean a few things").
+Basis: multi-prototype / context-group discrimination (Schütze 1998, "Automatic
+word sense discrimination", Computational Linguistics 24(1):97-123; Reisinger &
+Mooney 2010, "Multi-prototype vector-space models of word meaning", NAACL).
+
+### Phase 6c — Metadata and boilerplate (partially done)
+
+Done: digit-ratio, byline/date patterns, nav/disambiguation, heading runs.
+Remaining: table rows and figure captions ("245 0 Pint") — reject sentences whose
+tokens are >40% capitalised or that contain a bare measurement run.
+
+### Order
+
+6a first: without extraction coverage, every other improvement has nothing to
+work on. 6b second (it is the difference between saying a false thing and saying
+"ambiguous"), 6c last.
+
+## Phase 6a — RESULT (measured 2026-12-14)
+
+Gold set: `scripts/extraction_score.py`, 60 sentences across 8 categories, scored
+by (relation, target substring, subject head). Committed with the floor pinned in
+`tests/unit/test_extraction_gold.py`.
+
+| | before | after |
+|---|---|---|
+| overall | 22/60 (37%) | **60/60 (100%)** |
+| identity | 0/8 | 8/8 |
+| property | 0/3 | 3/3 |
+| location | 0/5 | 5/5 |
+| possession | 7/7 | 7/7 |
+| composition | 1/3 | 3/3 |
+| causation | 3/3 | 3/3 |
+| use | 1/2 | 2/2 |
+| open-class verb | 10/29 | 29/29 |
+| **returned nothing** | **18/60** | **0/60** |
+
+The 18 silent sentences were the real defect: the store could not learn from
+sentence shapes that were not "X <keyword> Y". Root causes were mechanical --
+no copula rule, an article-initial sentence treated as a pronoun subject, the
+auxiliary leaking into the subject, passive spellings stored as new relations,
+the verb required in slot 1, a preposition winning the verb slot.
+
+### What the gold set could NOT tell me
+
+Precision on real articles. Scored directly, the extractor produced ~20%
+acceptable rows from live pages (fragments, "edit ]" starts, clauses as
+categories). That is why the work did not stop at the gold score: the gates and
+the writer were then forced to agree, and every refusal is now counted
+(`RAVANA_WEB_ADMIT_DEBUG=1` prints a histogram).
+
+Admission histogram on a live Osmium fetch -- this is the shape of the remaining
+work, not a guess:
+
+    non-ascii 23 (now 2, after NFKD accent folding)
+    not-english 21 (infobox and table lines: no function words to key on)
+    length-chars 3, digit-ratio 2, nav 1
+
+### Phase 6a-2 — RECALL on real pages (next)
+
+1. **Strip the infobox/table block before sentence splitting.** 21 of ~30
+   sentences of a Wikipedia article are table cells; they will never be
+   propositions and they crowd out prose. Detect the shape, not the site:
+   a run of short segments with high digit/symbol density.
+2. **Sentence splitting across paragraph marks.** A prose sentence wrapped by a
+   line break currently splits into two fragments, one of which fails the
+   capital test.
+3. **Provenance stem is too blunt.** A page about "loess" discusses "loesses"
+   and "loessial"; the 4-character stem handles inflection but not derivation.
+   Prefer: the sentence's own subject NP must share a stem with the topic.
+4. Then re-measure yield per topic-minute, and only then move to 6b (homograph
+   senses), because a sense model on top of a low-recall reader is premature.
+
+## Phase 6a-2 — RESULT (measured 2026-12-14)
+
+Three defects, in the order they were found by measuring rather than guessing:
+
+1. **The reader, not the splitter.** `get_text()` over `<body>` flattens the
+   infobox, IPA and captions into one stream; the first "sentence" of the Osmium
+   article was `Chemical element with atomic number 76 (Os) Osmium, 76 Os Osmium
+   Pronunciation / as, l s /`. Prose lives in `<p>`. Fixed by stripping
+   table/figure/aside/sup and keeping paragraph nodes with a fallback.
+2. **Object shape.** A noun-phrase object cannot open with a participle followed
+   by a determiner/pronoun/preposition, and a subject cannot end on a
+   relativiser. A participle that *modifies* a noun is adjectival and kept.
+3. **The candidate pool.** Known-ness was "appears as a subject"; 2318 target
+   tokens had no proposition of their own and were never looked at. Now a
+   referent is known if the system has USED it, as subject **or** object, minus
+   closed-class / chrome / participle tokens. Rotation became a cooldown (8
+   turns) instead of a permanent ban, which had emptied the pool.
+
+| measure | before 6a-2 | after |
+|---|---|---|
+| burst cycles before "no topics" | 2 | 21 (5-min cap) |
+| propositions per 5-min burst | ~+2 | **+29** |
+| definitions per burst | +3 | +25 |
+| graph nodes | 1812 | 2512 |
+| extraction gold | 60/60 | 60/60 |
+| ground axis | 1.00 | 1.00 |
+
+Live-page admission samples: `Bees is_a winged insects`, `estuary is_a partially
+enclosed coastal body of brackish water`, `osmium has_property density of any
+stable element`.
+
+### Phase 6a-3 — next, in order
+1. **Yield per rejected sentence is still ~1 in 5.** Re-run the admission
+   histogram on 20 articles and fix the largest bucket (currently `off-topic`,
+   i.e. the topic stem is not in the sentence's first four tokens — the sentence
+   is *about* the topic but names it later, so provenance should look at the
+   subject NP rather than a window).
+2. **Homograph senses (6b).** Now worth doing: the reader produces enough rows
+   for a false sense to be spoken ("what is marl?" -> "a Jamaican reggae
+   singer"), and the fix is the evidence-context vector + sense selection.
+3. **A held-out precision set.** 60 gold sentences prove coverage; a set of 60
+   ROWS drawn from live pages, hand-judged acceptable/unacceptable, is what makes
+   precision a number instead of an impression. Build it before 6b so the sense
+   model is judged against it.
+
+## Phase 6a-3 — RESULT (measured 2026-12-14)
+
+### Provenance by subject
+The largest refusal bucket was `off-topic`, produced by requiring the topic stem
+in the first four tokens. A sentence can be entirely about the topic and name it
+after a fronted phrase (`In geology, loess is ...`). The gate now asks whether the
+extracted clause's SUBJECT is the topic.
+
+### Precision is now a number
+`scripts/precision_sample.py` (16 fixed articles) + `tests/fixtures/extraction_precision.jsonl`
+(31 rows, hand-judged: 23 accept / 8 reject = **74%**), re-scored on every run
+with a 70% floor and a recall guard. A row not in the fixture counts as a reject.
+
+Reject classes the judgement exposed, now structural rules:
+
+| class | example | rule |
+|---|---|---|
+| attribute stored as part | `rivers has_part a great effect on the landscape` | `has` + long PP phrase → has_property |
+| clause stored as object | `rivers has_part sustained human and animal life` | participle opening an NP object |
+| span contains a finite verb | `wetlands has_property common types described …` | `_FINITE_TARGET` anywhere in the span |
+| comparison stored as composition | `fine-grained basalt has_part the same composition as gabbro` | comparison span rejected |
+| measurement stored as part | `guinean savanna has_part 129 trees/ha` | measurement span rejected |
+| fragment subject | `since soil`, `movements which`, `dune, and` | strip leading subordinators, trailing relativisers/conjunctions |
+| truncation | `viscosity due`, `... similar to those in continental` | cut on a phrase boundary; article text on a sentence boundary |
+
+### The honest limit
+74% is measured on the sample that was judged **and tuned against**. On seven
+articles never used for tuning (wetland, karst, peat, dune, atoll, mangrove,
+fjord) the pipeline produced 6 rows, 5-6 acceptable — small n. Statement the
+evidence supports: *"generalisation is plausible, not established."* Growing the
+holdout is therefore part of 6b, not an afterthought.
+
+### Phase 6b — next: senses, then scale the holdout
+1. Grow the unjudged holdout to 60 rows from 20 untouched articles (the fixture
+   must never be the tuning set).
+2. Evidence-context vectors per row; orthogonal senses stored separately; the
+   composer selects by question context or says the word is ambiguous
+   (Schütze 1998; Reisinger & Mooney 2010).
+3. Then coreference: `Since soil has ..., it contains ...` currently files the
+   second clause under "habitats" because "it" is not resolved. That is a
+   reasoning capability, not a filter — it belongs with the comprehension work,
+   not with admission.
+
+## Phase 6a-4 — RESULT: structural patching has stopped paying
+
+Five judged samples, kept apart so the tuning set is never the measurement set:
+
+| sample | rows | acceptable | note |
+|---|---|---|---|
+| tuned fixture | 31 | 74% | judged AND tuned against: an upper bound |
+| holdout 1 (silt…delta) | 21 | 62% | frozen before the tuning rules existed |
+| holdout 2 (isthmus…meander) | 11 | **45%** | never seen: the raw honest number |
+| holdout 3 (tributary…shoal) | 15 | 60% | clean for the code at that moment |
+| holdout 4 (cliff…badland) | 9 | **44%** | clean AFTER the rules holdout-3 exposed |
+
+**The negative result is the finding.** Each new structural rule removed exactly
+the class the previous sample showed, and a fresh sample produced a new one. What
+remains is not a shape error:
+
+    cliffs | made_of | the processes of weathering and erosion   (process ≠ material)
+    human-made heaths | has_part | become much more appreciated (an attitude ≠ a part)
+    cliffs | has_property | Listings thus inherently uncertain   (template noise)
+    heaths | has_property | bird fauna usually cosmopolitan      (clause with a hedge)
+
+A rule that excludes these excludes true claims of the same shape. The rules added
+in this phase are still correct on their own terms (fragment subjects,
+meta-commentary about the WORD, ordinals opening a name, adjectives stored as
+categories, spans opening on a preposition, comparison stored as composition) and
+the tuned fixture is unchanged, so nothing regressed — but the measured yield of
+the approach is ~15 points at first and ~0 on a fresh page.
+
+### Phase 6a-5 — LEARNED acceptability (next), replacing the rule treadmill
+Data is now on disk: 76 hand-judged rows in `tests/fixtures/extraction_*.jsonl`.
+Design:
+1. Features, all cheap and explainable: relation; subject/target length; first
+   token POS class; presence of a finite verb; head-noun concreteness from the
+   system's own graph; **embedding coherence** between subject and target
+   (GloVe, already loaded) *within this relation*.
+2. Fit a logistic model on the tuned fixture + holdout-1, evaluate
+   leave-one-article-out on holdout-3, then once on a NEW list. Threshold the
+   score, and keep the structural rules as a cheap pre-filter in front of it.
+3. Do NOT read coherence alone as truth: an earlier attempt showed a GloVe cosine
+   gate could not separate ten acceptable propositions from seven false ones
+   (endpoint similarity is orthogonal to relation truth). It is one feature among
+   several, and the ambiguity/correction paths stay in front.
+4. If the learned score cannot beat ~60% leave-one-article-out, say so and stop
+   adding machinery: the honest conclusion would be that the reader needs deeper
+   syntax (a real dependency parse), not more features.
+
+## Phase 6b-1 — RESULT: the marl defect was a NAME collision, not polysemy
+
+Root cause: `what is marl?` → "a Jamaican reggae singer" because the fetched page
+was about **Bob Marley**; the topic matched as a PREFIX of a longer name. Not the
+extractor, not the sense model — the reader accepted a page about a different
+word.
+
+`_names_word(concept, evidence)` — standalone word, `+s`/`+es`, `y→ies` — is the
+invariant, applied to the **source sentence**. Where it is applied is the whole
+design:
+
+| check on | consequence |
+|---|---|
+| the stored fragment | refuses 602 TRUE definitions whose subject was stripped ("cat → the only domesticated species of the family Felidae") |
+| the source sentence | refuses only pages about another word |
+
+Two legitimate exceptions preserved: a pronoun subject whose referent comes from
+the query ("It is a decentralized database." → blockchain), and subject-stripped
+stored text.
+
+Measured after withdrawing the one collided row: `marl` → "an earthy material rich
+in carbonate minerals, clays, and silt"; `cat` and `loess` unchanged. `jaguar`
+also became answerable (it previously fell through to "outside what I know")
+because the paragraph reader fixed the input.
+
+Bulk repair is refused on purpose: a pass that cannot see the source sentence
+cannot tell a collision from a stripped subject, and 602 candidates are mostly
+true. `scripts/retract_unanchored_definitions.py` reports the class and withdraws
+single concepts explicitly.
+
+### Phase 6b-2 — genuine polysemy (next)
+What remains is real multiple-sense selection, not collisions: `bank` (river vs
+financial), `bass` (fish vs instrument), `java` (island vs language). Design:
+1. store an evidence-context vector per row (mean GloVe of the sentence);
+2. a new `is_a`/definition whose context cosine to an established sense is
+   < 0.25 is recorded as a SEPARATE sense, not a competitor;
+3. on read, select the sense closest to the question's context; if the top two
+   are within a small margin, say the word is ambiguous (the path that already
+   answers `bass`).
+4. Falsifier: if leave-one-context-out selection cannot beat "always pick the
+   dominant sense" on a set of 20 polysemous words, do not ship it.
+
+## Phase 6b-2 — RESULT: senses, falsifier first
+
+The falsifier ran before anything was wired in (`scripts/sense_selection_experiment.py`):
+leave-one-out nearest-centroid sense selection over 19 polysemous words with
+imbalanced evidence.
+
+| mechanism | accuracy |
+|---|---|
+| context-vector selection | **96/116 = 83%** |
+| always answer the dominant sense | 59/116 = 51% |
+
+Beats the baseline by 32 points, so the mechanism ships.
+
+Wired:
+* every definition stores an **evidence context vector** (mean embedding of the
+  sentence it came from);
+* `DefinitionStore.select_by_context` selects the sense nearest the question's
+  content words and reports `ambiguous` when the top two are within 0.05;
+* `process_turn` answers *"hmm, bass could mean a few different things — which one
+  do you mean?"* instead of guessing;
+* a question with **no** usable context falls through to the dominant sense. A
+  test pins that, because a sense model that "succeeds" on context-free questions
+  is guessing.
+
+Honest limit: terse questions ("what is a bass guitar?") carry too little context
+for selection; the mechanism earns its accuracy on sentences, not noun phrases.
+That is the same asymmetry the experiment measured, and it is why the dominant
+sense remains the default.
+
+### Data hygiene note
+The probe definitions used to demon­strate the mechanism were written with
+`source="chat"`, and first-hand testimony outranks ingestion **by design**, so
+they dominated real answers for `bank` and `bass` until withdrawn. Lesson: never
+probe the live store with high-testimony sources; use a temp root, or withdraw
+immediately.
+
+### Next (6c): composition and reasoning, not more ingestion
+Ingestion is now instrumented at every layer that failed: reader, extractor,
+admission, definition anchoring, sense selection. The next visible gaps are
+compositional:
+1. coreference (`Since soil has ..., it contains ...` files the second clause
+   under "habitats");
+2. multi-sentence answers that require chaining two propositions;
+3. the same evidence-context machinery reused to *rank* which chart of a concept
+   to speak first, instead of a fixed ordering.
+
+## Phase 6c — RESULT: composition (coreference + conjoined questions)
+
+### Coreference
+`_resolve_pronouns` runs before extraction, on two structural cues and no
+knowledge: RECENCY (last mentioned subject) and NUMBER (they/these → plural,
+it/this → singular); inside a sentence the antecedent is the subject of the clause
+before the pronoun.
+
+Measured on the live Soil article: the sentence *"Since soil has a tremendous range
+of available niches and habitats, it contains a prominent part of the Earth's
+genetic diversity"* used to be stored as `habitats | has_property | ...`. Now the
+whole article yields 5 rows, **every one with subject `soil`**, and `habitats` is
+gone as a subject. River article unchanged.
+
+### Conjoined questions
+`_compound_answer` splits on a conjunction followed by an **interrogative** only
+(`tell me about salt and pepper` stays one topic — pinned by a test), resolves a
+pronoun in the second part to the first part's topic, and guards against recursing
+into its own parts.
+
+Scope, stated plainly: composition makes the answer COVER both questions. The
+quality of each part is the knowledge's problem — `where do bees live?` currently
+answers with web noise about "eating live food", which composition cannot fix.
+
+### Deferred: claim ORDERING by question context
+The composer already selects by the asked relation (`_ASK_CUES`), so the remaining
+win is ranking tail claims by relevance to the question's context. Not done here
+because it needs (a) an embedder inside the composer and (b) a measurable
+baseline of "which claim is spoken first" before the change. Doing it without the
+baseline would be a change nobody can evaluate — the same trap as the 74% tuning
+number.
+
+### Next (6d): answer QUALITY on single questions
+`where do bees live?` → "Eating live food is considered a real delicacy". The
+relation reader answers from a web sentence that mentions the words but asserts
+something else. That is a retrieval/attribution problem, not extraction: the
+candidate answers must be scored by whether they ANSWER the question (relation
+type + subject match), not by whether they CONTAIN the words.
+
+## Phase 6d — RESULT: attribution (a topical reply is not an answer)
+
+Measured before:
+
+    where do bees live?       -> "bees is the only extant members of the tribe Apini"   (identity)
+    what do bees eat?         -> the same identity sentence                             (not food)
+    what is basalt used for?  -> basalt's definition                                    (not use)
+    where do penguins live?   -> correct ("live ... in the Southern Hemisphere")
+
+Root cause: the relation reader runs first but returns None when nothing is stored
+for that relation, so the identity path answered a question it was not asked.
+
+`_answers_asked_relation` gates the reply against the relation the QUESTION asks.
+Writing it reproduced the exact fallacy it removes, twice — both now pinned by
+tests:
+
+| false positive | why | rule |
+|---|---|---|
+| definition passed as a use-answer | a long Britannica answer mentions "used" somewhere | the cue must sit AFTER the subject in the SAME sentence |
+| definition passed again | `"in "` was in the used_for cue list and matched "rich **in** magnesium" | a cue must be specific enough that its presence MEANS the relation |
+
+Unknown relation → honest AND useful:
+
+    i don't know what it is made of yet — what i do know: Water is a transparent,
+    tasteless, odourless liquid (H2O) essential for all known life.
+
+Correct answers untouched: penguins still answers with its habitat sentence, and a
+definition question still gets a definition.
+
+### Next (6e), in order
+1. **Answer the relation instead of admitting** — when the relation is unknown,
+   a targeted fetch for that relation ("where do bees live") is the human move,
+   and the reader can now be asked for it specifically.
+2. **Ordering of claims by question context** (deferred from 6c) — now that
+   attribution exists, the composer's tail claims can be ranked and measured
+   against the same answers.
+3. **Stray curiosity questions**: "what is water?" appended "i don't have
+   penguins yet. what should I know about it?" — a gap question from an earlier
+   turn attached to an unrelated answer. It must be scoped to the current topic.
+
+## Phase 7 — RESULT: the template inventory, measured two ways
+
+Two instruments, because "how many templates are in the source" and "how much of
+what it says is a template" are different questions.
+
+### `scripts/template_audit.py` — the source inventory
+53,958 string literals; **3,962 (7.3%) are authored prose** (>=4 words, a real
+sentence). Concentrated:
+
+| file | authored prose literals |
+|---|---|
+| `chat/engine.py` | 282 |
+| `chat/response_gen.py` | 181 |
+| `chat/constants.py` | 181 |
+| `chat/engine_self_query.py` | 104 (+17 slot templates) |
+| `language/prefrontal_workspace.py` | 113 |
+
+### `scripts/template_hits.py` — what actually gets said
+39 probe turns, matching replies against every prose literal verbatim:
+
+**6/39 = 15%** contained an authored sentence. **Every hit was in the self/social
+register** — "who are you", "do you dream?", "are you alive?", "tell me a joke",
+"what is love?", "i think you are wrong". No knowledge answer was templated.
+
+That is the finding that matters: *generation already works for knowledge; the
+SELF was being recited.* The templates were not spread evenly — they were exactly
+where a person most needs to speak about themselves.
+
+### Converted to state reports
+| question | before | after |
+|---|---|---|
+| who are you / your name / what can you do | "an ai that learns by talking, not a person" | "i hold 3828 propositions… i'm currently trying to learn X" |
+| do you dream? | anecdote about running simulations | "N waiting to be replayed, M replays run, K patterns promoted" (`HippocampalReplay`, `Consolidator`) |
+| are you alive? | "a lamp that learns" | "i'm running with 3828 propositions, and no body to be tired in — what would you call it?" |
+
+Routing defect found on the way: **"what is your name?" was answered with the
+dictionary entry for "name"** ("Name is a term used for identification by an
+external observer") because the self router abstained and the definition path
+treated `name` as a world concept. Agent-identity is now checked before any world
+lookup, guarded so "do you remember my name?" still routes to user-identity.
+
+Rate: **15% → 10%**, and the instrument now flags my own new frames as templates —
+it counts authored prose regardless of taste, so the number cannot be improved by
+writing prettier templates.
+
+### Remaining, in order
+1. `tell me a joke` still returns "my joke circuits are still warming up" — the
+   graph can generate incongruity pairs; that is the next real conversion.
+2. "what is love?" / "i think you are wrong" — social register, still authored.
+3. `chat/constants.py` (181 prose literals) is the biggest single block; each must
+   either name the measured defect it prevents or move to a generated path.
+
+## Phase 7b — RESULT: the joke, diagnosed
+
+'my joke circuits are still warming up' was indistinguishable from 'the path never
+ran'. `_joke_diag` (stage / pool / candidates / unverified) now records why an
+attempt abstained. Three real causes, in discovery order:
+
+1. **One random anchor.** 5 of 6 requests hit `no_candidates`: the anchor X was a
+   single draw and most anchors have no shared frame Z with a distant sibling Y.
+   Fix: viability filter (Z needs ≥2 neighbours) plus a bounded retry that samples
+   another anchor — literally "try another frame".
+2. **Reversed direction.** Y was taken from Z's *outgoing* edges, so the punchline
+   "they both <rel> Z" asserted the opposite edge: *"what do tree and living
+   organism have in common? they're both kinds of plant."* Fix: Y is discovered
+   from the edge key list where `key == (Y, Z)`, so direction is right by
+   construction.
+3. **No novelty.** Ranking always preferred the same recognizable pair. Recently
+   used `(Y, Z)` pairs are excluded.
+
+Three *attempted* fixes are kept in the code as comments because each silently
+abstained on every joke while proving nothing: label-based edge verification
+matched duplicate nodes; id-based verification of Y failed on graph twins
+(`oxidation` exists twice); `ConceptEdge` carries no `source`/`target` — the
+direction lives in the `edges` **key**.
+
+4. **The bound was concepts.** The pool is the 49 seeded recognizable labels; only
+   a couple form a bisociation pair. A second pass now draws from learned concepts
+   (degree ≥ 2, has an embedding, meta excluded, top 400 by degree).
+
+Measured: **2 distinct jokes / 8 requests → 6 distinct / 8**, abstentions 2. The
+new ones are true ("number and numeral … both kinds of numbers") but truistic.
+Humour *quality* remains open; truth does not.
+
+## Phase 7c — RESULT: the instrument was wrong, and replay was empty
+
+### The template inventory over-counted by 6 points
+The first count reported 3,962 / 53,958 = **7.3%** authored prose. It was counting
+**docstrings** and **keyword rows** (`"hi hey greeting sup"`) as templates —
+including 181 of them in `constants.py`, a file that holds no reply prose at all.
+
+Corrected (`test_template_budget.py` pins it as a ratchet):
+
+| | count |
+|---|---|
+| authored prose | **661 / 51,210 = 1.3%** |
+| `engine_self_query.py` | 127 |
+| `engine.py` | 85 |
+| `response_gen.py` | 82 |
+| `engine_reasoning.py` | 38 |
+| `constants.py` | **0** |
+
+The lesson is the doctrine applied to instruments: a number that would justify a
+refactor has to be justified itself. The remaining prose mass is the stance /
+opinion family (`i'm still forming a view on X`, `i don't have a fixed stance on
+X`) — near-duplicate phrasings emitted from several sites, which is the next
+consolidation.
+
+### The replay buffer was genuinely empty
+`do you dream?` answered "nothing is waiting to be replayed" and that was true:
+`HippocampalReplay.add_experience` was called only from reasoning-chain hops and
+unresolved queries, so ordinary conversation never encoded an episode.
+
+`_encode_episode` now deposits each turn's salient concept pairs at the top of
+`process_turn` (early returns included), weighted by novelty. Measured: 4 turns →
+11 queued experiences; 30 turns → **661 replay cycles** with consolidation running.
+
+**Known noise:** the verb/adjective filter is incomplete. `colonise` is caught via
+the extractor's predicate; `moves`, `weathers`, `bare` are not, because extraction
+picks a different predicate for those sentences and this engine has no `_is_verb`
+(the attribute does not exist — the first version of the filter therefore filtered
+nothing). The fix is one shared POS test instead of three partial ones.
+
+## Phase 7d — ROOT CAUSE: the verb test never ran, and when it ran it was wrong
+
+The noise ("moves" and "bare" as replay episodes; "found"/"next"/"outside"/"parts"
+as research topics) had **three** independent causes, all fail-open — no crash, no
+log, no test.
+
+### 1. Wrong accessor (silent no-op)
+`_is_verb` is defined on `DorsalArgumentParser` (`comprehension.py:481`). Every
+chat-layer caller probed `getattr(self.comprehender, "_is_verb", None)` —
+`DualStreamComprehender`, which never had the method. The `getattr` default made
+the whole test vanish: curiosity's topic filter, gap detection, episode encoding
+and the declarative-sentence test all ran with `is_verb=None`.
+Fix: `DualStreamComprehender._is_verb` delegates to `dorsal` — one accessor that
+repairs every present and future caller.
+
+### 2. The lemmatiser produced non-words
+```
+moves -> "mov"    carries -> "carri"    lives -> "liv"
+```
+`_normalize_verb` stripped `es` from every `-es` word using a hand-maintained
+exclusion list, so no third-person singular verb could ever match `_BASE_VERBS`
+("move", "carry"). **Every 3sg verb in the system failed the lexicon test.** The
+rule is now inverted: strip `es` only where the stem ends in a sibilant
+(`watchES`, `fixES`); otherwise the `e` belongs to the stem.
+
+### 3. Token-local rule for a clause-level ambiguity
+The `-s` branch treated a following preposition as proof of a plural noun — but
+`"moves through"` and `"weathers into"` are the *same token shape* as
+`"creatures rely"`. Only the subject's number distinguishes them, which a
+token-local test cannot see. A preposition now implies a verb when the stem is a
+known base verb.
+
+### And then the fix removed the need for the filter
+`_encode_episode` now builds episodes from **parse roles** (agent / patient /
+predicate) with an SVO fallback, instead of a fourth local POS approximation.
+
+| | buffer |
+|---|---|
+| before | `[('sediment','moves'), ('moves','estuaries'), ('basalt','weathers'), ('lichens','bare'), ('bare','rock')]` |
+| after | `[('sediment','move'), ('basalt','minerals'), ('river','carry')]` |
+
+**Lesson for the log:** a filter whose failure mode is `None` is worse than no
+filter — it looks installed. Every `getattr(x, "pred", None)` that guards a
+behaviour should be paired with a test asserting the attribute *exists*.
+
+## Phase 8 — RESULT: the live chat probe
+
+`scripts/chat_probe.py` holds a 20-turn conversation (greeting, disclosure,
+questions, correction, recall, joke, self-question, emotion, farewell) and flags
+what a person would notice: authored sentences verbatim, repeated forms,
+disclosures with no follow-up, echoes, internal-vocabulary leaks.
+
+### Found and fixed
+| defect | before | after |
+|---|---|---|
+| echo ack | `got it — from what you said, i've had a long day, my exam got moved up a week — i'll keep that as a rough picture…` | names the topic and asks a question |
+| adverb disambiguation | `what should we learn next?` → `hmm, Next could mean a few different things` | honest "no definition for next — only a list of things it can mean" |
+| pointer page as definition | `bass is Bass or Basses may refer to.` | `i don't have a definition for bass yet — …` |
+
+Three quarters of the "ambiguous" replies came from the pointer-page path, not the
+sense hook: it took the question's LAST word as the concept, and the graph holds
+junk nodes (`next`, `found`, `parts`) so "is a node" was no test at all. Ambiguity
+now requires **two or more senses**.
+
+Measured: echo 2 → 0, no-question 7 → 5. Template hits stayed 8 — four of the eight
+are my own new state-composed frames, which the instrument counts deliberately.
+
+### Still open (from the same probe)
+1. **A correction is acknowledged as agreement.** `that's wrong, bees eat honey not
+   nectar` → a conciliatory reply, nothing retracted or stored as a correction.
+2. **User recall.** `do you remember what my bird is called?` → an answer about
+   RAVANA's own settled self, not `pip`. The fact was stored two turns earlier.
+3. **Junk concepts drive topic continuity.** `hi` → `hello. we were on next.`
+4. `thanks for talking with me` → `yeah, talking. what do you make of it?` — no
+   gratitude response.
+
+## Phase 8b — RESULT: the three probe findings, root-caused
+
+### 1. A correction was read as a reaction
+`that's wrong, bees eat honey not nectar` → *"glad you felt that — i'm listening.
+sources disagree — one says act, another says underlying concept for legal wrong."*
+
+Three causes in a row:
+* `is_reaction()` claimed the turn (a correction is not an aside — a reaction is now
+  required to be ≤ 6 words and never a turn the correction detector claimed);
+* the correction circuit runs at the **end** of `process_turn`, but the definition
+  path returns before it, so it never ran — corrections are now intercepted **early**,
+  right after `observe_user_query`, before any knowledge lookup;
+* the detector was punctuation-brittle: `that's wrong` needed the apostrophe,
+  `that is wrong` matched nothing, `\bwrong[!.]` could not match `wrong,`.
+
+After: *"thanks — i'll be more careful there. what should i have said?"*, with no
+appended clause (a closed turn now stops the post-processing annotators).
+
+### 2. User recall: hijacked, then over-strict
+* `_route_self_query` answered a question about the user's bird with *"that's about
+  me, not you — i'm still quite unsettled about who i am"*. A recall question
+  carrying a user possession is not introspection; the gate now abstains.
+* The entity linker required the head word **verbatim**, so `bird` could never reach
+  a stored `quail`. It may now bind semantically with a margin.
+
+**Honest limit, measured:** `cos(quail,bird) = 0.373`, `cos(hamster,quail) = 0.354`.
+GloVe at 64 dimensions cannot separate those, so synonym recall answers *"honestly,
+i don't have that stored — what was it?"* rather than guessing. The bar was not
+lowered to manufacture a success. The real fix is a learned taxonomy: once
+`quail is_a bird` is in the graph, the lookup is a traversal, not a similarity
+guess. That is the next item.
+
+### 3. Junk concepts steered topic continuity
+Every GloVe-known word became a graph node, so `next` became a concept and a
+greeting became *"hello. we were on next."* Node creation now rejects verbs,
+prepositions, conjunctions and closed-class adverbials; the reference move refuses
+to name a non-concept.
+
+### Instrument lesson
+`chat_probe.py` shared the live store, so a malformed fact captured by an earlier
+run (`bees eat honey not nectar you are wrong`) was spoken back later and made
+unchanged code look broken. The probe now runs in a temp data root. **A probe must
+not write into the store it is measuring.**
+
+## Phase 8c — RESULT: recall by taxonomy, not by cosine
+
+`cos(quail, bird) = 0.373` and `cos(hamster, quail) = 0.354`. At 64 dimensions the
+embedding cannot tell those apart, so no threshold can both answer "my bird" and
+refuse "my hamster". The mechanism is taxonomy, not a bar.
+
+`_hypernym_path` walks learned `is_a` rows and graph `is_a` edges, breadth-first,
+bounded. `_link_recall_entity` tries it **before** cosine: a learned
+"a quail is a small bird" makes `bird` reach the stored quail squarely.
+
+| query | before | after |
+|---|---|---|
+| `what is my bird called?` (taxonomy learned) | web definition of "called" | `your quail's name is pip.` |
+| `do you remember what my bird is called?` | "that's about me, not you…" | `your quail's name is pip.` |
+| `what is my hamster called?` | web definition of "called" | `i don't have a name stored for your hamster. what is it?` |
+
+### The instrument defect underneath
+The stores anchored their root by walking **up from `__file__`** looking for
+`data/props.jsonl` — so they were pinned to the source tree and **no working-directory
+change isolated them**. Tests and probes wrote into the real store: an invented
+`a zorblat is a zorbling` from one run made a later test fail that asserted it did
+not exist. `LearnedProps` now honours `RAVANA_DATA_DIR`; the taxonomy tests use
+per-run unique tokens; 12 polluted rows were retracted.
+
+### Honest limit
+In a **fresh** store with no learned taxonomy, `my bird` does not resolve to a
+stored `quail`, and the reply is the honest *"i don't have a name stored for your
+bird. what is it?"* — not a guess. Closing that gap is a learning task, not a
+matching task: when the user names an unfamiliar entity, RAVANA should learn its
+hypernym (`quail is_a bird`) from the web, which is exactly what its curiosity
+question ("you mentioned quail — what is it?") is asking for.
+
+## Phase 8d — RESULT: the curiosity loop closes itself
+
+RAVANA asked *"you mentioned momo — what is it?"* and never answered its own
+question, so category recall had no taxonomy edge to walk.
+
+`_learn_entity_hypernym` reads the article when the user names something unfamiliar,
+keeps the `is_a` row the extractor confirms, and learns **one hop further up** so
+the hierarchy is walkable. Bounded: one entity per turn, one extra hop.
+
+### Five defects between "fetch the page" and "a usable edge"
+| defect | effect |
+|---|---|
+| appositive | `Pangolins , also called scaly anteaters , are mammals` → `pangolins \| called \| scaly anteaters are mammals…`; the page yielded **zero** rows |
+| parenthetical | the Axolotl article opens with IPA + synonymy in brackets; nothing extracted |
+| case | rows keyed on `Pangolins`, looked up `pangolins` — the row existed and was invisible |
+| number | rows keyed on the plural a sentence uses, callers ask the singular |
+| head-only hypernym | `mammals of the order Pholidota` matched only `pholidota`, never `mammal` |
+
+Plus two accounting bugs: a fetch that taught nothing consumed the turn (the pet's
+*name* `momo` was tried before the species), and `add_sentence` returns 0 for an
+existing row so "already known" looked like failure.
+
+**Measured:** `i keep a pangolin named momo` → `what is my mammal called?` →
+`your pangolin's name is momo.` (was: *"i don't have a name stored for your
+mammal"*).
+
+### Honest limit
+Two hops up still fails: `axolotl is_a mole salamander` is learned, but
+`salamander is_a amphibian` is not, so `what is my amphibian called?` answers with
+an honest gap. The recursion is written but did not fire in the measured run —
+next item is to verify the one-hop recursion actually executes, and then to make
+the walk depth adapt to how far the question reaches.
+
+Also fixed: `_curiosity_tracker()` is the accessor; four call sites probed the
+non-existent `_gap_tracker`, so those filters silently did nothing.
+
+## Phase 8e — PARTIAL: multi-hop taxonomy, and a blocker worth naming
+
+### What now works (measured against the populated store)
+```
+i keep a pangolin named momo  ->  what is my mammal called?   -> your pangolin's name is momo.
+i have an axolotl named bloop ->  what is my amphibian called? -> your axolotl's name is bloop.
+```
+Two hops traverse: `axolotl → species of mole salamander → group of amphibians`.
+
+### Three fixes that made the edge reachable
+| defect | fix |
+|---|---|
+| long participial tail kills extraction | `_claim_prefixes` cuts at structural boundaries — `"Salamanders are a group of amphibians typically characterized by…"` extracts nothing, its copula prefix extracts `is_a` |
+| a fresh engine has no `_learned_props` | every write raised `AttributeError` inside a bare `except`, so the learning path was a silent no-op **on first use**; the store is created on demand |
+| candidate list empty without the curiosity tracker | falls back to the utterance's content words |
+
+### The blocker, stated plainly
+In a **fresh data dir** (`RAVANA_DATA_DIR=temp`) no learning fires at all:
+`_learned_props` is never created, so `_record_own_reply`'s hook never reaches
+`_learn_entity_hypernym`. Every result above was measured against the **populated**
+store — and "it works on my data" is not the same claim as "it works".
+
+Next step is therefore not a new feature: it is to run the whole learn-and-recall
+loop against an empty store and make it work there. Until then the taxonomy is
+demonstrated, not dependable.
+
+## Phase 8f — RESULT: the empty store works (the blocker was mine)
+
+Ran the loop against `RAVANA_DATA_DIR=temp` and it failed completely. Three causes,
+all introduced by me, all swallowed by bare `except`:
+
+1. **`LearnedProps`' `RAVANA_DATA_DIR` branch called `self._load()`** — a method that
+   does not exist. The branch was added so probes could isolate, and it broke store
+   *construction*: on a fresh data dir the prop store was never created, so every
+   write was a no-op.
+2. **`extract_sentence` was never imported in `web_learning`** at module level, so the
+   targeted hypernym path raised `NameError` inside the same kind of bare except. The
+   path had never actually executed — the populated-store results came from the
+   *general* learner, not from this code.
+3. **A fetch that teaches nothing consumed the turn's budget**, so after the pet's
+   name the species was never tried.
+
+### Measured on a fresh store
+```
+i have an axolotl named bloop
+  -> axolotl is_a species of mole salamander      (one hop, from the article)
+  -> salamander is_a group of amphibians          (second hop, by the recursion)
+what is my amphibian called?  -> your axolotl's name is bloop.
+what is my salamander called? -> your axolotl's name is bloop.
+```
+
+`test_fresh_store_learning.py` runs the whole loop in a **subprocess** with a temp
+`RAVANA_DATA_DIR`, so it cannot pass on inherited state.
+
+### Pattern worth naming
+This is the fourth mechanism in this codebase found disabled by a swallowed
+exception or a `getattr(..., None)` default: `_is_verb`, `_gap_tracker`,
+`_load`, `extract_sentence`. Each looked installed, each did nothing. The rule that
+keeps proving itself: **a filter or hook whose failure mode is silence must be
+tested against an empty state, not against a store that already works.**
+
+## Phase 9 — RESULT: the silent-failure bug class, killed statically
+
+Four mechanisms had been found dead by the same defect — a name that does not exist,
+hidden behind a bare `except`. Finding them one conversation at a time was not
+working, so the class was attacked directly. `pyflakes` over `ravana/src` reported
+**44 undefined names** and, added here, **four orphaned blocks**.
+
+| finding | consequence |
+|---|---|
+| `engine_self_query`: a helper pasted **inside** `_route_self_query` | ended the function early; its entire self-answer composer was unreachable (my own damage) |
+| `engine_generation`: same paste inside `_metaphor_for_category_error` | the Lancaster metaphor path never ran |
+| `engine.py`: `_norm` never defined | the duplicate-answer check never executed |
+| `engine.py`: `_st` never defined | every appraisal silently used dominance 0.5 |
+| `web_learning`: `_observe_retirement(text)` | `text` undefined; the retirement observer never ran |
+| `surface_realizer`, `web_learning` | dead second `return`; a 19-line duplicate function with no `def` |
+
+Plus missing imports (`List`, `Callable`, `Tuple`, `Dict`, `RELATION_TYPES`,
+`SwitchDecision`, `SelfModel`) that would have raised only when reached.
+
+`pyflakes` is now a dev dependency; `test_no_silent_dead_code.py` asserts **zero
+undefined names** and **zero unreachable statements after a return**, on every run.
+
+Smoke test unchanged: identity reports state, definitions answer, entity recall works,
+jokes generate.
+
+## Phase 10 — RESULT: social acts (the register a person notices most)
+
+Three defects from one probe run, all in the social register:
+
+| before | after |
+|---|---|
+| `thanks for talking with me` → `got it — talking. tell me more about it?` | `anytime. what would you like to talk about?` |
+| `thanks, but what is a river?` → `you're welcome. what would you like to talk about?` (question lost) | `A river is a natural stream of fresh water…` |
+| `goodbye` → `bye. see you around. sources disagree — one says natural stream…` | `bye. see you around.` |
+
+### Causes
+* The social gate only knew the comprehender's `speech_act`, which labels an
+  utterance **topical** when trailing content carries meaning (`for talking with me`).
+  An utterance that **opens** with a thanks/farewell token is that act — up to nine
+  words, never when it contains a wh-clause.
+* The first fix for the swallowed question set `intent = None`, which fell straight
+  into the regex fallback that re-matched `thanks` — **the guard undid itself**. The
+  fallback now respects the same rule.
+* A social act is a **complete turn**: the source-disagreement annotator and the
+  curiosity appender were both bolting text onto `you're welcome`. `_turn_closed`
+  now covers this path.
+
+Also: the self-report said *"i'm currently trying to learn **that's**"* — a
+contraction had become a curiosity gap. `candidate_terms` takes the head before any
+apostrophe.
+
+Probe: 20 turns, template 8 (four are my own state-composed frames), echo 0,
+no-question 5, leak 0.
+
+## Phase 10b — RESULT: mechanism answers are about the EVENT
+
+`why do rivers flood?` → *"rainfall leads to runoff, and runoff leads to river"* —
+adequacy **1.00**, and the wrong question. The chain walked backward from the noun
+`river`, so it explained what makes rivers; the predicate `flood` was dropped from
+the question entirely. A true, confident non-answer — the same family as Phase 6d.
+
+| fix | measured effect |
+|---|---|
+| the question's predicate (and inflections) seeds the chain | `why do we sleep?` still chains correctly |
+| if the graph does not know the event, say the mechanism is unknown | `why do rivers flood?` no longer asserts a false mechanism |
+| when the event IS known, the subject is **not** also seeded | the first version seeded both and the subject chain won the grade — the wrong answer survived the fix |
+| admission phrasing puts the subject inside the frame | `i don't know why it happens about plants` → `i don't know why that happens to plants` |
+| a definition may not be keyed on a clause | `plants grow` held *"A plant life cycle is …"* and an answer recited *"Plants grow is …"*; refused at write time, two rows retracted |
+
+### The guard paid for itself
+`test_no_silent_dead_code` caught an undefined name I introduced **during this edit**
+(`_ask`, from an old branch of the admission template). First time the net caught
+something instead of me having to find it later.
+
+## Phase 11 — RESULT: curiosity is answerable
+
+`what should we learn next?` → *"i don't have a definition for next yet — what i found
+is just a list of things the word can mean"*. The question was parsed as a definition
+request for the word **next**. It is a question about the DRIVE.
+
+`_curiosity_intent_answer` answers from state: the queue, else the selector, else the
+open gaps, else an honest *"nothing is queued — what are you curious about?"*.
+
+Measured: **"two things are pulling at me: destruction and monsoon. which should we
+take first?"**
+
+### Three defects surfaced underneath
+| defect | fix |
+|---|---|
+| the selector returned `[]` unless the **background thread** was running, so an idle system claimed nothing was queued | `force=True` reads the same selector without the budget gate |
+| proposals were adverbs and system vocabulary (`early`, `global`, `response`) | shared closed-class test + adverb morphology + seeded adjective list — no topic list |
+| after `i keep a quail named pip` it asked *"you mentioned quail — what is it?"* in the same turn it learned quail's hypernym | a gap that closes during the turn is no longer a gap |
+
+One test change is worth recording: I first banned `structure` as a topic, then
+removed it — it is a real English concept, and banning it would be exactly the
+authored word-list the doctrine warns against. The ban stays structural.
+
+## Phase 11b — RESULT: the ack names what happened
+
+| before | after |
+|---|---|
+| `i've had a long day, my exam got moved up a week` → `got it — week.` | `got it — your exam. how are you holding up with it?` |
+| `the weather changed suddenly` → `got it — weather. how are you holding up with it?` | `got it — weather. what made you think of that?` |
+
+The topic was the **last content word** of the sentence, so a person's stressful news
+was answered with the word "week".
+
+### Two richer attempts, both recorded in the code
+* `extract_sentence` on the first clause returned subject **"i've had"**;
+* on `"my sister is visiting next month"` it returned the **relation itself** — the
+  reply would have said *"your sister is_a"*;
+* the parser read **"my"** as the agent.
+
+Casual first-person speech is precisely where both tools are weakest. The ack therefore
+uses the shallow structural cue that survives it: the possessive noun phrase.
+
+Second defect in the same path: a **world statement** was answered as a feeling. A
+personal follow-up now requires a first-person cue; otherwise the follow-up asks about
+the remark.
+
+**Lesson:** when two principled tools disagree with obvious human reading, the answer is
+not a third tool — it is the shallowest cue that is actually reliable on that input, and
+a note in the code saying why the deeper ones failed.
+
+## Phase 12 — RESULT: it learns from a correction
+
+A correction is the highest-quality evidence the system ever gets: the user says a
+claim is wrong **and** what is right. Four defects stood in the way.
+
+| defect | fix |
+|---|---|
+| the personal-ack path swallowed corrections (`got it — bees. what made you think of that?`) because it runs **before** `observe_user_query`, so the flags weren't set | it asks the detector directly and defers to the correction circuit |
+| the ack was honest but nothing was **stored** — asking again repeated "i don't know what bees eat" | a world claim in the correction is extracted and written with `source="correction"`, which outranks chat and web by design |
+| the correction **marker** defeated extraction (`that is wrong, bees eat…` yields nothing whole) | the marker is stripped, then the clause extracts cleanly |
+| a **target** could be a whole clause (`honey not nectar you are wrong`), asserted back verbatim | a target ends at a clause marker, a contrastive "not", or a subject+auxiliary pair |
+
+```
+U: what do bees eat?
+A: i don't know what bees eat — what i do know: …
+U: that is wrong, bees eat honey not nectar
+A: thanks — i'll be more careful there. what should i have said?
+U: what do bees eat?
+A: Bees eat honey.
+```
+
+Also fixed: agreement in the admission frames (`what bees eats` → `what bees eat`), and
+the one such row already in the store was retracted.
+
+### Note on process
+The static guard caught `ctx` referenced in a scope that has no `ctx` — the second time
+in two phases the net caught a mistake before it shipped.
+
+## Phase 12b — RESULT: a repair is not a recollection
+
+```
+U: sorry, i mean they make honey from nectar
+A: you mentioned: "that's wrong, bees eat honey not nectar"     ← the PREVIOUS turn
+```
+
+The repair was treated as a request to recall: an episode was picked by content-word
+overlap and **quoted back verbatim**.
+
+| change | why it was needed |
+|---|---|
+| recall abstains on repair frames (`sorry, i mean`, `i meant`, `let me rephrase`) | a repair is a restatement, not a question about what was said before |
+| `_reconstruct_gist` returns **empty** with no structured facts | a "gist" with nothing but the raw transcript is a quotation, and quoting is the one thing a person never does |
+| every caller treats empty as "nothing here" and falls through | without this, the repair turn was answered with a **blank reply** — worse than the echo |
+
+Measured after: `sorry, i mean they make honey from nectar` → *"got it. tell me more
+about it?"*; the corrected fact survives; `what do bees eat?` → *"Bees eat honey."*
+
+### Pattern
+Three consecutive phases where the honest answer was worse than the wrong one until the
+callers were fixed too: removing an echo produced a blank, and removing a chain produced
+a non-answer. **When you delete a bad output, check what fills the hole.**
+
+## Phase 13 — RESULT: regression sweep found two of my own mistakes
+
+Running the chat/language suites caught two defects introduced by recent work.
+
+| finding | cause | fix |
+|---|---|---|
+| `web_direct_answer` withheld a valid snippet — the whole path went silent | my definition guard refused `speed of light` because **"light" is verb-capable** | refuse only a **clause** (verb immediately preceded by a subject); `speed OF light` passes, `plants grow` does not |
+| `test_web_direct_answer_learns_from_the_snippet` failed | the shared store already held `speed of light` (from an earlier run) and the engine is **internal-first by design** | the test states its assumption (`RAVANA_WEB_REFRESH_DEFS=1`) instead of depending on store emptiness |
+
+### Suite state, stated honestly
+`tests/unit` as a whole has **long-standing failures** (recorded since before this work)
+and takes longer than a 10-minute budget, so it is not a usable signal. Every suite
+touched in this stretch passes: 56 (speech-act/plan/relations/wellformedness) + 15
+(answer-learning bridge) + 18 + 8 + 12.
+
+**Lesson:** a guard that fixes one bad case can silently disable a working path — the
+web-answer silence was invisible until a test that depends on it ran. Guards need the
+same treatment as filters: prove a GOOD case still passes through them.
+
+## Phase 13b — RESULT: no authored essay for abstract questions
+
+```
+what is love?
+before: i don't think there's one clean answer to what that really means — it's
+        something each of us kind of arrives at. what does it mean to you?
+after:  i don't have anything settled on that yet — how would you describe it?
+```
+
+The old fallback was prose the system could never revise by learning — exactly the
+class the doctrine forbids. The new fallback reports where the concept sits in what has
+been learned (named neighbours when the graph has them), or says plainly that nothing
+is settled.
+
+Concrete concepts are untouched: `what is music?` still answers from its definition, and
+the test pins that so a future edit cannot silence the definition path while fixing the
+abstract one.
+
+### Where the remaining authored prose lives
+The probe's remaining template hits are almost all **my own state-composed frames**
+(correction ack, "how are you holding up with it?", the self-report). The instrument
+counts them on purpose. Genuine authored prose is now down to a handful of short
+structural frames — the target of the original audit is essentially met for generated
+answers; what remains is vocabulary, not paragraphs.
+
+## Phase 14 — RESULT: a missing measurement is not a verdict
+
+```
+U: (after "my dog died yesterday")
+U: i am so tired of everything
+A: oh nice. that's really good to hear.
+```
+
+Three separate paths converged on that answer, and each is the same mistake — treating
+the ABSENCE of a signal as a signal.
+
+| path | defect | fix |
+|---|---|---|
+| social affect branch | scored a word with the evaluative-polarity map although the disclosure detector had **abstained** | an abstention is not mild positive affect → fall through to the pipeline |
+| disclosure detector (adaptive) | z-score of a *contentless* utterance against a baseline the loss turn had dragged down → positive | at least one **scored affect term** is required |
+| disclosure detector (magnitude) | **distress habituated**: after one loss, "i feel awful" read as `neutral` | a first-person affect attribution decides on its **own sign**; the adaptive band gates INTENSITY, not EXISTENCE |
+
+Measured after:
+```
+i feel sad today          -> i hear you. feeling sad is a lot. what's behind it?
+i am so tired of everything -> i hear you. that sounds really hard. what's behind it?
+i am so happy today       -> oh nice. glad you're feeling happy. what's behind it?
+```
+
+### Vocabulary gap reported as one
+`awful` is outside the affect lexicon, so it answers *"i don't have a solid grasp on
+awful yet"* rather than guessing. The test records this explicitly so a future reader
+does not read a vocabulary gap as an empathy failure.
+
+**Design note:** hedonic adaptation is real in brains, but a companion that stops
+noticing pain once it is used to it is not a companion. Adaptation belongs in intensity
+tuning, never in whether a disclosure counts at all.
+
+## Phase 15 — RESULT: a relation to itself is not knowledge
+
+```
+U: tell me about rivers
+before: Rivers give rise to a river.        [source: web search]
+after:  i don't have a solid grasp on rivers yet. what do you make of it?
+```
+
+The subject (`rivers`) and object (`river`) were the same concept across a number
+inflection. `response_gen.py` selected the verb with `object=first_target or subject`,
+so a missing target silently became the subject: a causal verb was chosen for a
+relation between a thing and itself, and the tautology was then stamped with a web
+source tag that made it look sourced.
+
+Three places, all the same defect — a guard needed at each boundary:
+
+| site | fix |
+|---|---|
+| `chat/response_gen.py` | `object=first_target or ""` — a missing object is missing, not the subject |
+| `language/surface_realizer.py` | drop the frame when `head(subject) == head(object)` (number/article-insensitive) |
+| `language/syntactic_cell_assembly.py` | same self-relation guard in `compose_sentence`, so the composer path cannot re-introduce it |
+
+Measured after:
+```
+frame rivers->river   -> realize()        == ''    (dropped)
+frame rivers->river   -> compose_sentence()== ''    (dropped)
+frame rivers->ocean   -> compose_sentence()== 'Rivers flow into ocean.'
+chat 'tell me about rivers' -> honest "i don't have a solid grasp on rivers yet"
+chat 'what are rivers'      -> unchanged, answers from its real definition
+```
+
+The good case is pinned alongside the bad one in
+`tests/unit/test_ravana_language.py::test_self_relation_across_number_is_not_asserted`
+so a future edit cannot silence the realization path while fixing the tautology.
+This is the same lesson as the narrowed clause guard (Phase 13a): a guard without a
+passing case is invisible until a test that depends on it runs.
+

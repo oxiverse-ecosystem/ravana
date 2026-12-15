@@ -1595,7 +1595,12 @@ class ResponseGenMixin(ChainWalkerMixin):
             relation=first_rel,
             situation_vector=situation_vec,
             subject=subject,
-            object=first_target or subject,
+            # NEVER DEFAULT THE OBJECT TO THE SUBJECT. Measured: with no target
+            # this call passed subject==object, so a causal verb was chosen for a
+            # relation between a thing and itself, and "tell me about rivers"
+            # produced "Rivers give rise to a river." A missing object is missing;
+            # it is not the subject.
+            object=first_target or "",
             dopamine_tone=dopamine_tone,
             vector_fn=vector_fn,
         )

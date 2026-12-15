@@ -649,6 +649,22 @@ class SyntacticCellAssembly:
         subj = frame.subject_concept
         obj = frame.object_concept
         verb_phrase = frame.verb_phrase
+
+        # A RELATION BETWEEN A THING AND ITSELF SAYS NOTHING. Measured: "tell me
+        # about rivers" was answered "Rivers give rise to a river." -- subject and
+        # object were the same concept across a number inflection, so the composer
+        # produced a tautology in a causal frame. Return empty and let the caller
+        # choose something it actually knows.
+        def _head(w: str) -> str:
+            _w = (w or "").strip().lower()
+            for _art in ("the ", "a ", "an "):
+                if _w.startswith(_art):
+                    _w = _w[len(_art):]
+            return _w.rstrip("s") if len(_w) > 3 else _w
+
+        _hs, _ho = _head(subj), _head(obj)
+        if _hs and _hs == _ho:
+            return ""
         art_subj = frame.article_subject
         art_obj = frame.article_object
 
