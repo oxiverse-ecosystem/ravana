@@ -9375,6 +9375,66 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # function was never called. This covers every impl path.
             # getattr-guarded: older tests duck-type engines that lack the hook
             # entirely, and CI caught exactly that (AttributeError in 8 suites).
+            # ── ATTRIBUTION: did the reply ANSWER the question asked? ───────
+            # "where do bees live?" was answered with the identity sentence, and
+            # "what is basalt used for?" with a definition: topical, but not an
+            # answer. A relation question that the relation reader could not
+            # answer must not be answered by reciting identity -- try the
+            # composer for the asked relation, and if that fails say plainly that
+            # it is not known.
+            try:
+                _chk = getattr(self, "_answers_asked_relation", None)
+                if getattr(self, "_trace_enabled", False):
+                    print(f"  [trace] attribution entry: rel_reply="
+                          f"{_rel_reply is not None} "
+                          f"answered={_chk(user_input, response) if _chk else 'n/a'}")
+                _subj0 = ""
+                try:
+                    _p0 = self.comprehender.parse(user_input)
+                    _subj0 = (getattr(_p0, "agent", "") or "").strip().lower()
+                except Exception:
+                    _subj0 = ""
+                if (_rel_reply is None and _chk is not None and response
+                        and not _chk(user_input, response, _subj0)):
+                    _rel2, _ = self._asked_relation(user_input)
+                    _subj = ""
+                    try:
+                        _p = self.comprehender.parse(user_input)
+                        _subj = (getattr(_p, "agent", "") or "").strip().lower()
+                    except Exception:
+                        _subj = ""
+                    _alt = None
+                    _comp2 = getattr(self, "_prop_composer", None)
+                    if _comp2 is not None and _subj:
+                        try:
+                            _alt = _comp2.compose(_subj, user_input)
+                        except Exception:
+                            _alt = None
+                    if _alt:
+                        response = _alt
+                        self._last_response_strategy = "attributed_relation"
+                    else:
+                        _known = ""
+                        try:
+                            _first = re.split(r"(?<=[.!?])\s+", (response or "").strip())[0]
+                            if _first and len(_first) < 200:
+                                _known = _first.strip()
+                        except Exception:
+                            _known = ""
+                        _ask = {"located": "where it is", "used_for": "what it is "
+                                "used for", "eats": "what it eats",
+                                "causes": "why it happens",
+                                "made_of": "what it is made of"}.get(_rel2, "that")
+                        _lead = (f"i don't know {_ask} about {_subj}"
+                                 if _subj else f"i don't know {_ask} yet")
+                        response = (f"{_lead} — what i do know: {_known}"
+                                    if _known else
+                                    f"i don't know {_ask} about {_subj or 'that'} yet.")
+                        self._last_response_strategy = "attribution_admission"
+            except Exception as _e2:
+                if getattr(self, "_trace_enabled", False):
+                    print(f"  [trace] attribution check failed: {_e2}")
+
             _prefer = getattr(self, "_prefer_composed", None)
             if _prefer is not None:
                 response = _prefer(response, user_input)

@@ -1107,6 +1107,70 @@ class WebLearningMixin(ResponseGenMixin):
         r"\s+(?:and|also|,)\s+(?=(?:what|where|when|why|how|who|which|do|does|"
         r"did|is|are|was|were|can|tell)\b)", re.I)
 
+    #: Which relation a question ASKS for, from its own surface form.
+    _ASKED_REL = (
+        (r"\bwhere\b.*\b(?:live|grow|found|located)\b|\bwhere\b.*\?$", "located",
+         ("live", "lives", "lived", "grow", "grows", "grew", "found", "in ",
+          "on ", "located", "habitat", "native", "range", "region")),
+        # NOTE: "in " was in this cue list and matched "rich in magnesium",
+        # which made a definition pass as a use-answer. A cue must be specific
+        # enough that its presence MEANS the relation.
+        (r"\bwhat\b.*\bused for\b|\bwhat\b.*\bfor\b$", "used_for",
+         ("used ", "used to", "used for", "made into", "employed", "consumed")),
+        (r"\bwhy\b|\bwhat causes\b", "causes",
+         ("because", "cause", "causes", "due to", "leads to", "results in",
+          "so that", "reason")),
+        (r"\bwhat\b.*\beat\b|\bfood\b", "eats",
+         ("eat", "eats", "feed", "feeds", "diet", "prey", "consume", "nectar",
+          "pollen", "food")),
+        (r"\bwhat\b.*\bmade of\b|\bwhat\b.*\bcomposed of\b", "made_of",
+         ("made", "composed", "consists", "contains", "built", "formed")),
+    )
+
+    def _asked_relation(self, question: str):
+        q = (question or "").lower()
+        for pat, rel, cues in self._ASKED_REL:
+            if re.search(pat, q):
+                return rel, cues
+        return None, ()
+
+    def _answers_asked_relation(self, question: str, answer: str,
+                                subject: str = "") -> bool:
+        """Does the reply actually address the relation the question asked?
+
+        Measured defect: "where do bees live?" and "what do bees eat?" were both
+        answered with the IDENTITY sentence ("bees is the only extant members of
+        the tribe Apini"), and "what is basalt used for?" with basalt's
+        definition. The reply was topical but not an answer: it named the subject
+        and asserted something else.
+
+        A definition ("X is a Y") is never an answer to a where/why/used-for
+        question, so the identity shape is disqualifying on its own.
+        """
+        rel, cues = self._asked_relation(question)
+        if rel is None:
+            return True
+        text = (answer or "").lower()
+        head = (subject or question or "").strip().lower().split()
+        head = head[-1] if head else ""
+        # SAME SENTENCE, SUBJECT FIRST. A long Britannica answer mentions "used"
+        # somewhere, which made a containment test report the definition as an
+        # answer -- the very fallacy this check exists to remove. The relation
+        # cue has to occur AFTER the subject, inside one sentence.
+        for sent in re.split(r"(?<=[.!?])\s+", text):
+            body = " " + sent + " "
+            if rel == "located":
+                m = re.search(r"\b(?:live|grow|found|occur|located)\w*\b"
+                              r".{0,80}\b(?:in|on|near)\b", body)
+                if m and (not head or body.find(head) <= m.start()):
+                    return True
+                continue
+            for cue in cues:
+                i = body.find(cue)
+                if i >= 0 and (not head or body.find(head) <= i):
+                    return True
+        return False
+
     def _compound_answer(self, user_input: str):
         """Answer every question in a conjoined question, not just the first.
 
