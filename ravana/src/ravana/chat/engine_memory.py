@@ -1241,6 +1241,15 @@ class MemoryMixin:
         # First-person framing is exempt: "what did i tell you about the harbour
         # radio" is a genuine RECOLLECTION request, not a world question, and
         # `tests/unit/test_recall_evidence_fusion.py` pins that it must recall.
+        # A REPAIR IS NOT A RECOLLECTION. Measured: "sorry, i mean they make honey
+        # from nectar" was answered `you mentioned: "that's wrong, bees eat honey not
+        # nectar"` -- the PREVIOUS turn, replayed verbatim. The user was restating
+        # themselves, not asking what they had said before. Repairs must fall through
+        # to the normal pipeline so the restated claim can be understood.
+        if re.search(r"\b(?:sorry[,\s]+)?i\s+mean\b|\bi\s+meant\b|"
+                     r"\blet\s+me\s+(?:rephrase|clarify)\b|"
+                     r"\brather[,\s]|\bwhat\s+i\s+meant\b", qn):
+            return None
         if not re.search(r"\b(i|me|my|mine|we|our)\b", qn):
             if _is_definitional_question(qn):
                 return None
@@ -1353,7 +1362,9 @@ class MemoryMixin:
             _winner = self._fuse_tied_candidates(q, cues, _tied, eligible)
         else:
             _winner = _tied[0]
-        return self._reconstruct_gist(eligible[_winner])
+        # Empty means "nothing to gist" -- fall through rather than returning ""
+        # as the reply (measured: that turned a repair turn into a blank answer).
+        return self._reconstruct_gist(eligible[_winner]) or None
 
     def _cue_semantic_ranks(self, cues: List[str],
                             records: List[Dict[str, Any]]) -> Dict[int, int]:
@@ -1899,7 +1910,9 @@ class MemoryMixin:
                 _real_cue = [c for c in _cue_tokens
                              if c not in _GENERIC_CUE and _stem(c) in _match_stems]
                 if _real_cue:
-                    return self._reconstruct_gist(_best_cue)
+                    _g = self._reconstruct_gist(_best_cue)
+                    if _g:
+                        return _g
         # (a) fact-slot cue match — highest precision.
         for rec in store:
             facts = rec.get("facts", {})
@@ -1907,7 +1920,7 @@ class MemoryMixin:
                 # the query references this fact's value or slot keyword
                 if val and (val in q or slot.replace("_", " ") in q):
                     _gist = self._reconstruct_gist(rec)
-                    if self._gist_matches_query(_gist, q):
+                    if _gist and self._gist_matches_query(_gist, q):
                         return _gist
         # (b) semantic match over turn text / gist.
         # SEED-backed relevance scoring (round 2026-10-13): after finding the
@@ -2025,7 +2038,7 @@ class MemoryMixin:
                     # D1 FIX: also verify the reconstructed gist shares a
                     # content word with the query before returning it.
                     _gist = self._reconstruct_gist(best)
-                    if self._gist_matches_query(_gist, q):
+                    if _gist and self._gist_matches_query(_gist, q):
                         return _gist
         return None
 
@@ -2480,7 +2493,13 @@ class MemoryMixin:
                     bits.append(f"you mentioned you like {val}")
             if bits:
                 return "you told me " + "; ".join(bits) + "."
-        return f"you mentioned: \"{rec.get('text', '')}\""
+        # NO PARROTING. A "gist" with nothing but the raw transcript is not a gist,
+        # and replaying a stored turn verbatim is exactly what a person never does --
+        # measured: "sorry, i mean they make honey from nectar" was answered
+        # `you mentioned: "that's wrong, bees eat honey not nectar"`, the PREVIOUS
+        # turn, quoted back. Returning empty makes the caller fall through to an
+        # honest answer instead of a quotation.
+        return ""
 
     def _gist_matches_query(self, gist_text: str, query: str) -> bool:
         """Check if a reconstructed gist is actually relevant to the query.

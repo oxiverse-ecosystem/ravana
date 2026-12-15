@@ -6063,6 +6063,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         return _t
 
     def _autobiographical_recall(self, user_input: str) -> Optional[str]:
+        # A REPAIR IS NOT A RECOLLECTION REQUEST. Measured: "sorry, i mean they make
+        # honey from nectar" was answered `you mentioned: "that's wrong, bees eat
+        # honey not nectar"` -- the PREVIOUS turn replayed verbatim. The user was
+        # restating themselves; the turn belongs to the normal pipeline, where the
+        # restated claim can be understood (and, if it corrects something, learned).
+        _q0 = (user_input or "").lower()
+        if re.search(r"\b(?:sorry[,\s]+)?i\s+mean\b|\bi\s+meant\b|"
+                     r"\blet\s+me\s+(?:rephrase|clarify)\b|\bwhat\s+i\s+meant\b",
+                     _q0):
+            return None
         # A cue question about a word taught in conversation asks RAVANA to
         # DEPLOY that word, not to recall the user's disclosure containing it.
         if (extract_construction_cue(user_input) != "NONE"
