@@ -10172,40 +10172,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         self._last_response_strategy = _strat
                         self._last_comprehension = parsed
                         return _resp
-                # No disclosure event (positive or mild affect): appraise the
-                # affect word itself and let the planner choose the move.
-                # Positive -> acknowledge/celebrate; negative -> validate.
-                from .speech_plan import Affect, Appraisal, compose_social
-                _pol = None
-                try:
-                    _epm = self.user_model._ensure_evaluative_polarity()
-                    for _w in re.findall(r"[a-z']+", user_input.lower()):
-                        _sc = _epm.score(_w) if _epm is not None else None
-                        if _sc:
-                            _pol = float(_sc.get("polarity", 0.0))
-                            break
-                except Exception:
-                    _pol = None
-                _v = 0.5 + (0.30 * _pol if _pol else 0.0)
-                # Appraisal decides the MOVES; VAD only sets their intensity.
-                # `_st` was undefined: every appraisal built here fell back to the
-                # 0.5 default, so the affect state never reached the move's
-                # intensity. Read it from the engine's last appraisal.
-                _st = getattr(self, "_last_appraisal", None)
-                _dom = float(getattr(_st, "dominance", 0.5)) if _st is not None else 0.5
-                _appr = Appraisal(
-                    relevance=abs(_pol) if _pol else 0.4,
-                    implication=(_pol or 0.0),
-                    coping=_dom,
-                    certainty=0.6,
-                    agency="self",
-                )
-                _reply = compose_social("affect", affect=Affect(valence=_v, arousal=0.45),
-                                        seed=user_input[:40], appraisal=_appr)
-                if _reply:
-                    self._last_response_strategy = "speech_plan_affect"
-                    self._last_comprehension = parsed
-                    return _reply
+                # NO DISCLOSURE EVENT IS NOT EVIDENCE OF MILD AFFECT. Measured:
+                # "i am so tired of everything" reached here with _disc None, the
+                # evaluative-polarity map scored a word as positive, and the reply
+                # was "oh nice. that's really good to hear." An abstention by the
+                # detector means the utterance did not register as a feeling; the
+                # turn belongs to the normal pipeline, not to a celebration frame.
                 return None
             if act not in ("greeting", "gratitude", "farewell"):
                 return None

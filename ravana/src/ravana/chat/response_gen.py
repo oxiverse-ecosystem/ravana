@@ -6408,6 +6408,44 @@ class ResponseGenMixin(ChainWalkerMixin):
         ADAPTIVE_K = 1.2
         self._update_vad_baseline(V_lex)
 
+        # NO AFFECT WORD, NO DISCLOSURE. Measured: "i am so tired of everything"
+        # was answered "oh nice. that's really good to hear." -- the utterance held
+        # no scored affect term, its aggregate sat ABOVE a baseline that a previous
+        # loss turn had dragged down, and the z-sign read as positive. A baseline
+        # that drifts must not turn a contentless sentence into good news.
+        _signed0 = getattr(self, "_tmp_signed", None) or {}
+        if not (_signed0.get("pos") or _signed0.get("neg")):
+            return None
+        # DISTRESS DOES NOT HABITUATE AWAY. Measured: after "my dog died
+        # yesterday", "i feel awful today" came back as ('neutral', 'awful') --
+        # the first loss had dragged the baseline down, so the second, equally
+        # negative self-report fell inside the adaptive band and got no empathy.
+        # A companion that stops noticing pain once it is used to it is not one.
+        # An ABSOLUTE negative floor decides before the z-test does.
+        # A FIRST-PERSON AFFECT ATTRIBUTION IS ITSELF A DISCLOSURE. "i feel awful"
+        # needs no magnitude test: the person has told you how they feel. The
+        # adaptive band gates INTENSITY, not EXISTENCE. Measured: after a loss turn
+        # this same sentence came back neutral, and the reply was "i don't have a
+        # solid grasp on awful yet".
+        _fp_affect = re.search(
+            r"\bi\s*(?:'?m|am|feel|felt|feeling|get|got|was|were)\s+"
+            r"(?:so\s+|really\s+|very\s+|pretty\s+|kind\s+of\s+|a\s+bit\s+)?"
+            r"([a-z']+)", text.lower())
+        if _fp_affect and V_lex != 0.0:
+            _w0 = _fp_affect.group(1)
+            _sgn = getattr(self, "_tmp_signed", None) or {}
+            _pick = (_sgn.get("neg") if V_lex < 0 else _sgn.get("pos")) or (None, _w0)
+            self._update_vad_baseline(V_lex)
+            self._preserved_signed = _sgn
+            self._tmp_signed = None
+            return ("negative" if V_lex < 0 else "positive", _pick[1] if _pick else _w0)
+        if V_lex <= -0.35:
+            _signed_n = getattr(self, "_tmp_signed", None) or {}
+            _w = (_signed_n.get("neg") or (None, strongest[1] if strongest else None))[1]
+            self._update_vad_baseline(V_lex)
+            self._preserved_signed = _signed_n
+            self._tmp_signed = None
+            return ("negative", _w)
         if abs(z) < ADAPTIVE_K:
             if re.search(r"\b(i\s*(feel|feeling|am|think|believe|guess|wonder))\b", text):
                 return ("neutral", None)
