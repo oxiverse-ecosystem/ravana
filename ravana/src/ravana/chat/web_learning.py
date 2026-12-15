@@ -1446,6 +1446,57 @@ class WebLearningMixin(ResponseGenMixin):
             pass
         return best
 
+    def _curiosity_intent_answer(self, user_input: str) -> Optional[str]:
+        """Answer "what should we learn next?" from the drive's own state.
+
+        Measured: this was answered "i don't have a definition for next yet — what i
+        found is just a list of things the word can mean", because the question was
+        parsed as a definition request for the word "next". It is not a definition
+        question; it is a question about the system's CURIOSITY, and the system has a
+        drive, a gap queue and a thin-knowledge pool to answer from.
+
+        Fail-open: returns None when the utterance is not that question.
+        """
+        q = (user_input or "").lower().strip()
+        if not re.search(
+                r"\bwhat\s+(?:should|shall|can|could|do)\s+(?:we|you|i)\s+"
+                r"(?:learn|study|read|look\s+into|explore)\b"
+                r"|\bwhat\s+are\s+you\s+curious\s+about\b"
+                r"|\bwhat\s+do\s+you\s+want\s+to\s+learn\b"
+                r"|\bwhat('?s| is)\s+next\s+to\s+learn\b", q):
+            return None
+        # 1) an explicit queue, if the drive has one
+        _topics = []
+        try:
+            _topics = [str(t) for t in (getattr(self, "_curiosity_topics_queue", None) or [])]
+        except Exception:
+            _topics = []
+        if not _topics:
+            try:
+                _topics = [str(t) for t in
+                           (self._auto_select_curiosity_topics(3, force=True) or [])]
+            except Exception:
+                _topics = []
+        # 2) an information gap is also something worth learning
+        if not _topics:
+            try:
+                _tr = (self._curiosity_tracker()
+                       if hasattr(self, "_curiosity_tracker") else None)
+                _gaps = list((getattr(_tr, "gaps", {}) or {}).keys())
+                _topics = _gaps[:3]
+            except Exception:
+                _topics = []
+        if _topics:
+            _first = _topics[0]
+            if len(_topics) > 1:
+                return (f"two things are pulling at me: {_first} and {_topics[1]}. "
+                        f"which should we take first?")
+            return (f"{_first} keeps coming back — i know a little and it feels "
+                    f"thin. shall we dig into that?")
+        # 3) nothing queued: say so honestly and hand the choice back
+        return ("nothing is queued right now — everything i've noticed lately is "
+                "either settled or already learned. what are you curious about?")
+
     def _compound_answer(self, user_input: str):
         """Answer every question in a conjoined question, not just the first.
 
@@ -3849,7 +3900,8 @@ class WebLearningMixin(ResponseGenMixin):
             print(f"  [curiosity] Emergency queue: '{query}' (quality={quality_score:.2f})")
 
 
-    def _auto_select_curiosity_topics(self, max_topics: int = 3) -> List[str]:
+    def _auto_select_curiosity_topics(self, max_topics: int = 3,
+                                      force: bool = False) -> List[str]:
 
         """Autonomously select topics for background research based on curiosity signals.
 
@@ -3861,7 +3913,14 @@ class WebLearningMixin(ResponseGenMixin):
         5. Random graph walk from high-degree hubs (serendipity) - weight 1x
 
         Returns list of topic strings to research."""
-        if not self._curiosity_drive_enabled or not self._bg_learning_active:
+        # `_bg_learning_active` gates SPENDING BUDGET on a research cycle, not
+        # GENERATING a candidate list. Measured: a user asking "what should we learn
+        # next?" got "nothing is queued" even though the drive had thin topics to
+        # offer, because the background thread had not started. `force=True` (an
+        # explicit question) reads the same selector without the budget gate.
+        if not self._curiosity_drive_enabled:
+            return []
+        if not self._bg_learning_active and not force:
             return []
 
         # ── QUALITY GATE on candidates ────────────────────────────────
@@ -3885,6 +3944,36 @@ class WebLearningMixin(ResponseGenMixin):
         def _worth_learning(label: str) -> bool:
             w = (label or "").strip().lower()
             if len(w) < 4 or w in _BOILERPLATE:
+                return False
+            # A TOPIC IS A THING. Measured proposals: 'early' (an adverb),
+            # 'response' and 'structure' (this system's own vocabulary). The shared
+            # closed-class test is the same one node creation uses.
+            try:
+                from ravana.language.comprehension import _ADVERBIALS
+                if w in _ADVERBIALS:
+                    return False
+            except Exception:
+                pass
+            if w.endswith("ly") and w not in ("family", "ally", "supply", "reply",
+                                              "july", "italy", "monopoly"):
+                return False
+            # Adjectives are descriptions, not things to research: measured
+            # proposals included 'global' and 'north'. Morphology plus the seeded
+            # adjective list, the same test the extraction path uses.
+            try:
+                from ravana.chat.constants import KNOWN_ADJS
+                if w in KNOWN_ADJS:
+                    return False
+            except Exception:
+                pass
+            if w.endswith(("ous", "ful", "ive", "ical", "ary", "ish", "less",
+                           "able", "ible", "al", "ic")):
+                return False
+            if w in ("response", "responses", "output", "input", "token", "tokens",
+                     "concept", "concepts", "node", "nodes", "edge", "edges",
+                     "graph", "label", "labels", "value", "values", "string",
+                     "text", "result", "results", "system", "systems", "user",
+                     "users", "thing", "things", "example", "examples"):
                 return False
             if not w.isalpha():
                 return False

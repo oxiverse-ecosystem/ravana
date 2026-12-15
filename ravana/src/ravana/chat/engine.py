@@ -9369,6 +9369,18 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if getattr(self, "_trace_enabled", False):
                 print(f"  [trace] compound answer failed: {_e}")
 
+        # CURIOSITY QUESTIONS ("what should we learn next?") are answered from the
+        # drive's own state, not from a definition lookup of the word "next".
+        try:
+            _cur = getattr(self, "_curiosity_intent_answer", None)
+            if _cur is not None:
+                _cur_reply = _cur(user_input)
+                if _cur_reply:
+                    self._last_response_strategy = "curiosity_intent"
+                    return _cur_reply
+        except Exception:
+            pass
+
         # SENSE SELECTION (2026-12-14): a definition question is answered from
         # the sense its own context matches, or with a clarifying question when
         # two senses are equally plausible. Fail-open.

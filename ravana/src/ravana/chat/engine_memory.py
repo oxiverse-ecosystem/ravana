@@ -4226,6 +4226,29 @@ class MemoryMixin:
             # a curiosity question to it.
             if getattr(self, "_turn_closed", False):
                 return response
+            # DON'T ASK ABOUT WHAT WAS JUST ANSWERED. Measured: after "i keep a
+            # quail named pip" the reply appended "you mentioned quail — what is
+            # it?" while the turn itself had just learned quail's hypernym from the
+            # web. A gap that closed during this turn is not a gap.
+            try:
+                _gap0 = tracker.should_ask(turn)
+                if _gap0 is not None:
+                    _lp0 = getattr(self, "_learned_props", None)
+                    _now_known = False
+                    if _lp0 is not None:
+                        _now_known = bool(_lp0.targets_for(_gap0.concept, "is_a"))
+                    if not _now_known:
+                        _st0 = getattr(self, "_definition_store", None)
+                        if _st0 is not None:
+                            try:
+                                _now_known = bool(_st0.best(_gap0.concept))
+                            except Exception:
+                                _now_known = False
+                    if _now_known:
+                        tracker.mark_asked(_gap0.concept, turn)
+                        return response
+            except Exception:
+                pass
             if len((user_input or "").split()) < 3:
                 return response
 
