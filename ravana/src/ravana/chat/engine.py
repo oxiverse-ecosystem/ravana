@@ -9264,8 +9264,19 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # the sense its own context matches, or with a clarifying question when
         # two senses are equally plausible. Fail-open.
         try:
+            # DEFINITION SHAPE ONLY. Measured: "what should we learn next?"
+            # answered "hmm, Next could mean a few different things — which one
+            # do you mean?" -- the sense hook took the question's last word as a
+            # concept and asked the user to disambiguate a word nobody defined.
+            # Sense selection is for questions ABOUT a concept's meaning.
+            _is_def_q = bool(re.match(
+                r"^\s*(?:what\s+(?:is|are|was|were)\s+(?:a|an|the)?\s*\S"
+                r"|what\s+does\s+\S+\s+mean"
+                r"|define\s+\S|what'?s\s+(?:a|an|the)\s+\S"
+                r"|tell\s+me\s+about\s+\S|meaning\s+of\s+\S)",
+                (user_input or "").strip(), re.I))
             _sense = getattr(self, "_sense_answer", None)
-            if _sense is not None:
+            if _sense is not None and _is_def_q:
                 _sense_reply = _sense(user_input)
                 if _sense_reply:
                     self._last_response_strategy = "sense_ambiguity"
@@ -9532,8 +9543,44 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                             # the informational focus sits at the end, not the front.
                             _subj = _content_words[-1] if _content_words else ""
                         _subj_cap = _subj[:1].upper() + _subj[1:] if _subj else "that"
-                        response = (f"hmm, {_subj_cap} could mean a few different "
-                                    f"things — which one do you mean?")
+                        # ONLY ASK WHEN THE WORD IS A CONCEPT. Measured:
+                        # "what should we learn next?" answered "hmm, Next could
+                        # mean a few different things" -- the subject was the
+                        # question's LAST word, and 'next' is an adverb, not a
+                        # concept anyone can disambiguate. A clarifying question
+                        # is only owed when there is something to clarify.
+                        # The EVIDENCE of ambiguity is two or more senses with
+                        # contexts, not "the word exists in the graph". Measured:
+                        # the graph holds junk nodes ('next', 'found', 'parts'),
+                        # so a node-existence test asked the user to disambiguate
+                        # an adverb.
+                        _askable = False
+                        try:
+                            _st2 = getattr(self, "_definition_store", None)
+                            if _st2 is not None and _subj:
+                                _senses = [c for c in _st2.alternatives(_subj)
+                                           if c.get("ctx")]
+                                _askable = len(_senses) >= 2
+                                if not _askable:
+                                    _hd = _subj.split()[-1] if _subj else ""
+                                    if _hd and _hd != _subj:
+                                        _askable = len(
+                                            [c for c in _st2.alternatives(_hd)
+                                             if c.get("ctx")]) >= 2
+                        except Exception:
+                            _askable = False
+                        if _askable:
+                            response = (f"hmm, {_subj_cap} could mean a few different "
+                                        f"things — which one do you mean?")
+                        elif re.search(r"may refer to|topics referred to by the same "
+                                       r"term|is a disambiguation", response or "", re.I):
+                            # A POINTER PAGE IS NOT A DEFINITION. Measured: with the
+                            # clarifying question suppressed, the raw page leaked
+                            # into the answer ("bass is Bass or Basses may refer
+                            # to.", "Topics referred to by the same term.").
+                            response = (f"i don't have a definition for {_subj or 'that'} "
+                                        f"yet — what i found is just a list of things "
+                                        f"the word can mean.")
                         if getattr(self, "_trace_enabled", False):
                             print("  [emit] pointer-page reply replaced with a "
                                   "clarifying question")
@@ -11353,8 +11400,34 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         self.notify_user_idle()
                         return _resp
             self._last_strategy = "chat_tentative_learn"
-            _resp = (f"got it — from what you said, {_cl_txt.rstrip('.')} — "
-                     f"i'll keep that as a rough picture until i can verify it.")
+            # DO NOT ECHO. Measured in the live probe:
+            #   U: i've had a long day, my exam got moved up a week
+            #   A: got it — from what you said, i've had a long day, my exam got
+            #      moved up a week — i'll keep that as a rough picture ...
+            # Repeating the sentence back is not acknowledgment: it adds nothing,
+            # and it leaves the speaker to do all the work. A person picks out the
+            # bit that matters and asks about it. The topic is taken from the
+            # parse, so it is the thing the sentence was ABOUT.
+            _topic = ""
+            try:
+                _tr2 = getattr(self, "_gap_tracker", None)
+                _isv3 = getattr(getattr(self, "comprehender", None), "_is_verb", None)
+                if _tr2 is not None:
+                    _cands = [w for w in _tr2.candidate_terms(_cl_txt, is_verb=_isv3)]
+                    _topic = _cands[-1] if _cands else ""
+                if not _topic:
+                    _p3 = self.comprehender.parse(_cl_txt)
+                    _toks = [t for t in re.split(r"\s+", (getattr(_p3, "agent", "") or "").lower())
+                             if t and t not in ("i", "you", "we", "it", "they", "a",
+                                                "an", "the", "my", "your", "that",
+                                                "this", "there")]
+                    _topic = _toks[-1] if _toks else ""
+            except Exception:
+                _topic = ""
+            if _topic:
+                _resp = (f"got it — {_topic}. what's it like for you right now?")
+            else:
+                _resp = "got it. tell me more about what's going on?"
             self._last_responses.append(_resp)
             if len(self._last_responses) > 10:
                 self._last_responses = self._last_responses[-10:]
