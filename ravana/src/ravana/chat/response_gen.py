@@ -2928,7 +2928,30 @@ class ResponseGenMixin(ChainWalkerMixin):
         # humor subgraph: the seeded teen vocabulary + their typed edges among
         # themselves (recognizable, fixed at boot). X is drawn from this
         # snapshot only -- never from web-learned nodes or _topic_list.
-        _humor_pool = getattr(self, "_humor_teen_pool", None)
+        # RELAXED POOL: the seeded teen vocabulary is the right FIRST pool (a joke
+        # lands with a human only if the frames are recognizable), but it holds
+        # ~49 concepts and therefore a couple of bisociation pairs. Measured: 8
+        # requests produced 2 distinct jokes and 6 honest abstentions. When the
+        # seed pool is exhausted the bound is concepts, not machinery -- so a
+        # second pass draws anchors from what the graph has LEARNED.
+        _relaxed = bool(getattr(self, "_joke_relaxed", False))
+        _humor_pool = None if _relaxed else getattr(self, "_humor_teen_pool", None)
+        if _humor_pool is None and _relaxed:
+            _humor_pool = []
+            for _n in g.nodes.values():
+                _lbl = (_n.label or "").lower()
+                if not _lbl or _lbl in _teen or _is_meta(_lbl):
+                    continue
+                if self._glove_vector(_lbl) is None:
+                    continue
+                try:
+                    _d = (len(g.get_outgoing(_n.id)) + len(g.get_incoming(_n.id)))
+                except Exception:
+                    _d = 0
+                if _d >= 2:
+                    _humor_pool.append((_lbl, _d))
+            _humor_pool.sort(key=lambda x: -x[1])
+            _humor_pool = _humor_pool[:400]
         if _humor_pool is None:
             _humor_pool = []
             for lbl in _teen:
@@ -3204,8 +3227,18 @@ class ResponseGenMixin(ChainWalkerMixin):
                 _retry = self._handle_humor(text)
                 if _retry and "warming up" not in _retry and "right now" not in _retry:
                     self._joke_try = 0
+                    self._joke_relaxed = False
                     return _retry
+            if not getattr(self, "_joke_relaxed", False):
+                # Second pass over learned concepts, once.
+                self._joke_relaxed = True
+                self._joke_try = 0
+                _retry2 = self._handle_humor(text)
+                self._joke_relaxed = False
+                if _retry2 and "warming up" not in _retry2 and "right now" not in _retry2:
+                    return _retry2
             self._joke_try = 0
+            self._joke_relaxed = False
             return "haha, my joke circuits are still warming up. ask me again later?"
 
         # 3) RESOLUTION GATE already satisfied (every candidate has a real edge).
