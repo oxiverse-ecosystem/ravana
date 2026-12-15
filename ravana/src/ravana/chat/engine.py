@@ -9631,114 +9631,92 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         return response
 
     def _encode_episode(self, user_input: str) -> None:
-        """Deposit this turn's salient concept pairs into hippocampal replay.
+        """Deposit this turn's event into hippocampal replay, from the PARSE.
 
-        A hippocampal analogue encodes what happened, whether or not it was
-        interesting enough to trigger a reasoning chain. Without this the replay
-        buffer only ever held chain hops, so most conversations left it empty and
-        the system's own report of its "dreams" was truthful but vacuous.
+        A hippocampal analogue encodes the PARTICIPANTS of what happened, not the
+        words that were said. Three substring filters had grown here trying to
+        guess which tokens were nouns, and each failed differently ("moves",
+        "weathers", "bare", "toward"). The parser answers that question
+        structurally, so the episode is built from its roles.
 
-        Salience is structural: content words (not function words), capped at four,
-        paired consecutively. Weight is higher for concepts the system does NOT
-        already know, which is what a novelty signal does -- novel material is what
-        a brain preferentially replays.
+        Order of preference:
+          1. parse roles  (agent, patient) / (agent, predicate)
+          2. extractor SVO (subject, object) -- for verbs outside the seed lexicon
+          3. salient content words  -- so a fragment still leaves a trace
         """
         _hr = getattr(self, "hippocampal_replay", None)
-        if _hr is None:
+        text = (user_input or "").strip()
+        if _hr is None or not text:
             return
-        # Use the SAME salience filter the curiosity engine uses. Measured: a
-        # hand-rolled content-word filter encoded "tell" and "moves" as episodes
-        # ("tell->sediment", "water->moves" x4), because those are words in the
-        # sentence, not concepts in it. candidate_terms already rejects verbs,
-        # adjectives and closed-class words.
-        words = []
+
+        _DROP = {"a", "an", "the", "some", "any", "this", "that", "these",
+                 "those", "his", "her", "their", "its", "my", "your", "our",
+                 # a pronoun is not a participant; it points at one already said
+                 "i", "me", "you", "we", "us", "it", "they", "them", "he", "she"}
+
+        def _head(phrase: str, first: bool = False) -> str:
+            """Head of a phrase. Adverbs are not participants ("basalt slowly")."""
+            toks = [t for t in re.split(r"\s+", (phrase or "").lower())
+                    if t and t not in _DROP]
+            toks = [t for t in toks
+                    if not (t.endswith("ly") and t not in
+                            {"family", "ally", "supply", "reply", "fly", "only",
+                             "early", "holy", "ugly", "silly", "jelly"})]
+            if not toks:
+                return ""
+            # A subject head is the FIRST content word ("basalt weathers" -> basalt);
+            # an object head is the LAST ("clay minerals" -> minerals).
+            return toks[0] if first else toks[-1]
+
+        pairs = []
         try:
-            from ravana.chat.curiosity import candidate_terms as _ct
-            _isv = getattr(getattr(self, "comprehender", None), "_is_verb", None)
-            words = list(_ct(user_input or "", is_verb=_isv))
-        except Exception:
-            words = []
-        if len(words) < 2:
-            words = [w for w in re.findall(r"[a-z]{4,}", (user_input or "").lower())]
-        if len(words) < 2:
-            return
-        _fw = getattr(self, "_STOP_FOR_EPISODE", None)
-        if _fw is None:
-            try:
-                from ravana.chat.constants import FUNCTION_WORDS as _fw
-            except Exception:
-                _fw = set()
-            self._STOP_FOR_EPISODE = _fw
-        content = []
-        # Verbs and adjectives are not what a replay re-runs: a brain replays
-        # SITUATIONS, not its own parts of speech. Measured: without this the
-        # buffer filled with "moves", "weathers", "colonise", "bare".
-        _adjs = set()
-        try:
-            from ravana.chat.constants import KNOWN_ADJS as _adjs
-        except Exception:
-            _adjs = set()
-        # The verb test comes from the EXTRACTOR, which already identifies the
-        # predicate of a sentence. There is no `_is_verb` on this engine's
-        # comprehender (measured: the attribute does not exist), so an earlier
-        # version silently filtered nothing and the buffer kept "moves",
-        # "weathers", "colonise" as if they were concepts.
-        _verbs = set()
-        try:
-            from ravana.language.learned_props import extract_sentence as _ext2
-            for _row in (_ext2(user_input or "") or []):
-                _v = (_row[1] or "").split()
-                if _v:
-                    _verbs.add(_v[0].lower())
-        except Exception:
-            _verbs = set()
-        try:
-            from ravana.chat.constants import KNOWN_VERBS as _kv
-            _verbs |= {v.lower() for v in _kv}
+            parsed = self.comprehender.parse(text)
+            agent = _head(getattr(parsed, "agent", "") or "", first=True)
+            patient = _head(getattr(parsed, "patient", "") or "")
+            pred = _head(getattr(parsed, "predicate", "") or "")
+            if agent and patient and agent != patient:
+                pairs.append((agent, patient))
+            # An auxiliary is not an event: "what is basalt used for" encodes
+            # (basalt, be), which replays as a non-event.
+            if pred in ("be", "have", "do", "is", "are", "was", "were"):
+                pred = ""
+            if agent and pred and pred not in (patient, agent):
+                pairs.append((agent, pred))
         except Exception:
             pass
-        def _isv2(w: str) -> bool:
-            """Verb-ish, including inflections the extractor did not see.
 
-            'colonise' was caught by the extractor's predicate; 'moves' and
-            'weathers' were not, because extraction had chosen a different
-            predicate. Morphology closes that gap: an -s/-ed/-ing word whose stem
-            is a known verb is still a verb, and a replay of a verb is noise.
-            """
-            wl = w.lower()
-            if wl in _verbs:
-                return True
-            if wl.endswith("ing") and len(wl) > 5:
-                return True
-            if wl.endswith("ed") and len(wl) > 4:
-                return True
-            if wl.endswith("s") and not wl.endswith("ss"):
-                stem = wl[:-1]
-                if stem in _verbs or (stem + "e") in _verbs:
-                    return True
-                if len(stem) > 4 and (stem + "e") in _verbs:
-                    return True
-            return False
-        for w in words:
-            if w in _fw or w in _adjs or w in content:
-                continue
-            if _isv2 is not None:
-                try:
-                    if _isv2(w):
-                        continue
-                except Exception:
-                    pass
-            content.append(w)
-            if len(content) >= 4:
-                break
-        if len(content) < 2:
-            return
-        for a, b in zip(content, content[1:]):
+        if not pairs:
             try:
-                _known = bool(getattr(self, "_concept_keywords", {}).get(a))
-                _hr.add_experience(pair=(a, b), context=(user_input or "")[:120],
-                                   weight=0.4 if _known else 0.9,
-                                   priority=0.3 if _known else 0.7)
+                from ravana.language.learned_props import extract_sentence as _ext
+                for row in (_ext(text) or [])[:2]:
+                    a, b = _head(row[0]), _head(row[2])
+                    if a and b and a != b:
+                        pairs.append((a, b))
+            except Exception:
+                pass
+
+        if not pairs:
+            try:
+                # candidate_terms is a METHOD of the gap tracker, not a module
+                # function -- the import form raised ImportError on every call,
+                # which silently removed this fallback entirely.
+                _tr = getattr(self, "_gap_tracker", None)
+                _isv = getattr(getattr(self, "comprehender", None), "_is_verb", None)
+                words = (list(_tr.candidate_terms(text, is_verb=_isv))[:4]
+                         if _tr is not None else [])
+            except Exception:
+                words = []
+            if len(words) >= 2:
+                pairs = list(zip(words, words[1:]))
+
+        # Novelty weighting: what the system does not already hold is what a brain
+        # preferentially replays.
+        for a, b in pairs:
+            try:
+                known = bool(getattr(self, "_concept_keywords", {}).get(a))
+                _hr.add_experience(pair=(a, b), context=text[:120],
+                                   weight=0.4 if known else 0.9,
+                                   priority=0.3 if known else 0.7)
             except Exception:
                 return
 
