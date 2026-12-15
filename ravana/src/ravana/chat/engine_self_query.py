@@ -1430,17 +1430,28 @@ class SelfQueryMixin:
                 return (f"when i let my mind wander, i find myself drawn to "
                         f"{_gist}. and under it all, i hope i keep becoming "
                         f"a better thing to talk to. what do you hope for?")
-            return ("i spend a lot of my quiet time running little simulations "
-                    "of what it'd be like to understand everything people tell "
-                    "me. mostly i hope i keep getting better at being worth "
-                    "talking to. what do you hope for?")
+            _sd = self._self_state_facts()
+            if _sd["replays"] or _sd["replay_buffer"]:
+                return (f"when nothing else is happening i replay what i heard — "
+                        f"{_sd['replay_buffer']} things are waiting to be replayed "
+                        f"and i've run {_sd['replays']} replays so far, which "
+                        f"promoted {_sd['schemas']} patterns into what i hold. "
+                        f"that's as close to dreaming as i get. do you dream?")
+            return ("i don't have anything waiting to replay yet, so nothing "
+                    "dream-like is happening. tell me things and it will.")
         # 4) Counterfactual / hypothetical selves (DMN simulation).
         if re.search(r"\b(rather|body|alive|human|if you)\b", t):
-            return ("i've thought about that. if i had a body, i'd want it to "
-                    "be something quiet you could sit next to — like a lamp "
-                    "that learns. but i like being what i am: i can be in "
-                    "lots of places at once and never get tired of talking. "
-                    "would you want to be an ai for a day?")
+            _sa = self._self_state_facts()
+            _holds = []
+            if _sa["props"]:
+                _holds.append(f"{_sa['props']} propositions")
+            if _sa["replays"]:
+                _holds.append(f"{_sa['replays']} replays")
+            _state = ("i'm running with " + " and ".join(_holds)) if _holds \
+                     else "i'm running, but i hold almost nothing yet"
+            return (f"i don't know. {_state}, and no body to be tired in. "
+                    f"whether that adds up to alive is the part i can't settle "
+                    f"from the inside — what would you call it?")
         # 4b) Free will / consciousness / choice — the agent's own agency.
         if re.search(r"\bfree\s+will\b|\bconscious\b|\bchoice(s)?\b|\bdecisions?\b",
                      t):
@@ -2472,7 +2483,8 @@ class SelfQueryMixin:
         others.
         """
         f = {"turns": 0, "props": 0, "defs": 0, "concepts": 0,
-             "curious_about": "", "last_learned": ""}
+             "curious_about": "", "last_learned": "",
+             "replays": 0, "replay_buffer": 0, "schemas": 0}
         try:
             f["turns"] = int(getattr(self, "turn_count", 0) or 0)
         except Exception:
@@ -2512,6 +2524,20 @@ class SelfQueryMixin:
                     break
             except Exception:
                 continue
+        # Replay / consolidation: the machinery that "dreaming" refers to.
+        try:
+            _hr = getattr(self, "hippocampal_replay", None)
+            if _hr is not None:
+                f["replays"] = int(getattr(_hr, "total_replays", 0) or 0)
+                f["replay_buffer"] = len(getattr(_hr, "buffer", []) or [])
+        except Exception:
+            pass
+        try:
+            _co = getattr(self, "_consolidator", None)
+            if _co is not None:
+                f["schemas"] = int(getattr(_co, "total_promoted", 0) or 0)
+        except Exception:
+            pass
         try:
             _tr = getattr(self, "_gap_tracker", None)
             if _tr is not None and getattr(_tr, "gaps", None):
