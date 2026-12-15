@@ -36,7 +36,7 @@ Design:
 """
 
 import random
-from typing import Dict, Optional, List, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 from dataclasses import dataclass, field
 import re
 from ravana.randomness import surface_rng as _srng
@@ -1238,7 +1238,6 @@ class SurfaceRealizer:
                 and _head not in ('news', 'mathematics', 'physics', 'ethics',
                                   'politics', 'economics', 'gymnastics')):
             return concept
-            return f"the {concept}" if article == "the" else concept
 
         garbage_indicators = (
             len(cl) <= 2,

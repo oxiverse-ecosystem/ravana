@@ -57,6 +57,10 @@ from ravana.core.event_schema import EventSchemaLibrary
 from ravana.ontology import DerivedOntology
 from ravana.ontology.conceptnet import ConceptNetOntology
 
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:  # annotations only -- these names are never used at runtime
+    from ravana.chat.brain_regions import SelfModel
+
 # ── Reflective acknowledgment (round 2026-08-09g, D2) ─────────────────────
 # When a disclosure stored NO extractable attribute fact this turn (a pure
 # confession/feeling), the old code fell back to the hardcoded hollow ack

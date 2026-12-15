@@ -85,3 +85,8 @@ markers = [
     "integration: marks cross-module integration tests",
     "slow: marks long-running tests",
 ]
+
+[dependency-groups]
+dev = [
+    "pyflakes>=4.0.3",
+]

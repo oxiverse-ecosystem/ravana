@@ -1071,32 +1071,6 @@ class GenerationMixin:
             except Exception:
                 enc = None
         gvec = self._glove_vector(subj) if hasattr(self, "_glove_vector") else None
-    def _prop_binder_exclude(self, prop: str) -> set:
-        """Exclusion set of binder dims for a property (Plan: learned, Item 6).
-
-        Starts from the hand-authored ``_PROP_TO_BINDER`` map (the stable seed)
-        and extends it with the DOMINANT Lancaster sensorimotor dimension of the
-        property, projected from its GloVe vector via the trained
-        LancasterEncoder (data/lancaster_encoder.npz). For any property word the
-        probe's top 11-D dim IS the binder — so the exclusion generalizes beyond
-        the ~11 hand-authored properties. Falls back to the hand map alone when
-        the probe is unavailable (day-one behavior preserved).
-        """
-        _excl = set(self._PROP_TO_BINDER.get((prop or "").lower(), ()))
-        try:
-            from ravana.ontology.attribute_encoder import LANCASTER_TO_BINDER
-            _lv = self._lancaster_vector(prop) if hasattr(self, "_lancaster_vector") else None
-            if _lv is not None and len(_lv) == len(self._LANCASTER_ORDER):
-                import numpy as np
-                _i = int(np.argmax(_lv))
-                _ldim = self._LANCASTER_ORDER[_i]
-                for _bdim in LANCASTER_TO_BINDER.get(_ldim, []):
-                    _excl.add(_bdim)
-        except Exception:
-            pass
-        return _excl
-
-
         # G3 (Lancaster): prefer the HUMAN Lancaster 11-D norms for the
         # cross-modal dimension — they discriminate strongly (hand Hand_arm=4.4
         # vs trust=0.45) where the merged 65-D probe is variance-compressed.
@@ -1184,6 +1158,32 @@ class GenerationMixin:
         except Exception:
             pass
         return None
+
+
+    def _prop_binder_exclude(self, prop: str) -> set:
+        """Exclusion set of binder dims for a property (Plan: learned, Item 6).
+
+        Starts from the hand-authored ``_PROP_TO_BINDER`` map (the stable seed)
+        and extends it with the DOMINANT Lancaster sensorimotor dimension of the
+        property, projected from its GloVe vector via the trained
+        LancasterEncoder (data/lancaster_encoder.npz). For any property word the
+        probe's top 11-D dim IS the binder — so the exclusion generalizes beyond
+        the ~11 hand-authored properties. Falls back to the hand map alone when
+        the probe is unavailable (day-one behavior preserved).
+        """
+        _excl = set(self._PROP_TO_BINDER.get((prop or "").lower(), ()))
+        try:
+            from ravana.ontology.attribute_encoder import LANCASTER_TO_BINDER
+            _lv = self._lancaster_vector(prop) if hasattr(self, "_lancaster_vector") else None
+            if _lv is not None and len(_lv) == len(self._LANCASTER_ORDER):
+                import numpy as np
+                _i = int(np.argmax(_lv))
+                _ldim = self._LANCASTER_ORDER[_i]
+                for _bdim in LANCASTER_TO_BINDER.get(_ldim, []):
+                    _excl.add(_bdim)
+        except Exception:
+            pass
+        return _excl
 
     def _top_sensorimotor_dim(self, word: str):
         """G3 (Lancaster): pick the most salient SENSORY (cross-modal) dimension

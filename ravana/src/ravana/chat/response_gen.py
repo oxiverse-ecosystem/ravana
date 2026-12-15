@@ -24,6 +24,9 @@ from .schema_induction import (
     traces_from_edges, induce_schema_hypotheses, rank_candidates_for_unseen_subject,
     slots_enabled, typed_slot_views_from_graph, slot_keyed_forced_choice,
 )
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:  # annotations only -- never used at runtime
+    from ravana.learn.retrieval_generation import SwitchDecision
 
 # Self-referential / meta tokens that should not be treated as ordinary
 # concepts in generative or humour graph walks (shared by _handle_humor and
@@ -8898,9 +8901,9 @@ class ResponseGenMixin(ChainWalkerMixin):
                 if s:
                     text = s
                 else:
-                    text = f"{subj_disp} is {defn}."
+                    text = f"{subject} is {defn}."
             except Exception:
-                text = f"{subj_disp} is {defn}."
+                text = f"{subject} is {defn}."
 
         # UPTAKE, not a coin flip. The previous `random.random() < 0.5` appended a
         # question regardless of content — the signature of emitted rather than

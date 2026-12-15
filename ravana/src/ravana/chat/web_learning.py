@@ -3762,27 +3762,6 @@ class WebLearningMixin(ResponseGenMixin):
 
 
 
-        for nid, node in list(self.graph.nodes.items()):
-            if not node.label:
-                continue
-            total = 0
-            dormant = 0
-            for tid, edge in self.graph.get_outgoing(nid):
-                total += 1
-                if (nid, tid) in self._dormant_edges:
-                    dormant += 1
-            for src, edge in self.graph.get_incoming(nid):
-                if src == nid:
-                    continue
-                pair = (src, nid)
-                total += 1
-                if pair in self._dormant_edges:
-                    dormant += 1
-            if total > 0:
-                ratios[node.label.lower()] = dormant / total
-        return ratios
-
-
 
     def _compute_dormant_edge_ratio(self) -> Dict[str, float]:
         """Compute dormant edge ratio per concept.

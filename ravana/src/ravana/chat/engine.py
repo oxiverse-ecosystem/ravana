@@ -7368,8 +7368,6 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             return True
         return False
 
-        return not self._is_user_speaker_recall(_q)
-
     def _route_agent_own_recall(self, user_input: str) -> Optional[str]:
         
         """Answer a cued recall about RAVANA's OWN prior speech from the
@@ -9290,6 +9288,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if self._contiguous_overlap(response, defn) < 0.75:
                 return response
             composed = self._composed_answer(subject, user_input)
+            # `_norm` was referenced but never defined anywhere -- a NameError
+            # inside a guarded block, so this comparison never ran and the
+            # duplicate-answer check was dead.
+            def _norm(_t):
+                return re.sub(r"\s+", " ", (_t or "").strip().lower())
             if not composed or _norm(composed) == _norm(response):
                 return response
             # The web evidence was fetched for a subject we already knew; keeping
@@ -10110,6 +10113,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     _pol = None
                 _v = 0.5 + (0.30 * _pol if _pol else 0.0)
                 # Appraisal decides the MOVES; VAD only sets their intensity.
+                # `_st` was undefined: every appraisal built here fell back to the
+                # 0.5 default, so the affect state never reached the move's
+                # intensity. Read it from the engine's last appraisal.
+                _st = getattr(self, "_last_appraisal", None)
                 _dom = float(getattr(_st, "dominance", 0.5)) if _st is not None else 0.5
                 _appr = Appraisal(
                     relevance=abs(_pol) if _pol else 0.4,
@@ -12009,7 +12016,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     if not _personal:
                         _world = None
                         try:
-                            _world = self._observe_retirement(text)
+                            _world = self._observe_retirement(user_input)
                         except Exception:
                             _world = None
                         self.user_model.reset_correction_flags()
