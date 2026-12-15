@@ -9710,8 +9710,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                                      if _subj else "i don't know why that happens")
                         else:
                             _lead = "i don't know that"
+                        _known_is_uncertain = bool(_known and re.search(
+                            r"\b(?:i'm not sure|i don't know|not sure about|don't have a clear read)\b",
+                            _known, re.I))
                         response = (f"{_lead} — what i do know: {_known}"
-                                    if _known else f"{_lead} yet.")
+                                    if (_known and not _known_is_uncertain) else f"{_lead} yet.")
                         self._last_response_strategy = "attribution_admission"
             except Exception as _e2:
                 if getattr(self, "_trace_enabled", False):

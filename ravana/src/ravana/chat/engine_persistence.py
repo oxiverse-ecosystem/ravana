@@ -655,6 +655,7 @@ If a concept has been corrected 3+ times, mark for priority web learning.
         # know what bees eat". When the correction carries a world claim (subject,
         # predicate, object) it is written with source="correction", which outranks
         # chat and web by design, so it wins the next answer.
+        _learned_claims = []
         try:
             if not getattr(correction, "corrected_fact", None):
                 from ravana.language.learned_props import extract_sentence as _ext
@@ -676,6 +677,7 @@ If a concept has been corrected 3+ times, mark for priority web learning.
                             continue
                         _lp.add_sentence(f"{_s2} {_r2.replace('_', ' ')} {_t2}.",
                                          source="correction")
+                        _learned_claims.append(f"{_s2} {_r2.replace('_', ' ')} {_t2}")
         except Exception:
             pass
 
@@ -700,14 +702,13 @@ If a concept has been corrected 3+ times, mark for priority web learning.
                 "location": f"you live in {fact_val}",
                 "favorite": f"your favorite {fact_val}",
             }.get(fact_rel, f"your {fact_rel} is {fact_val}")
-            ack = f"thanks for correcting me — i'll remember {_rel_phrase}."
+            ack = f"got it — {_rel_phrase}."
+        elif _learned_claims:
+            ack = f"got it — {_learned_claims[0]}."
         elif severity > 0.6:
-            ack = "thanks for the correction. i'm still learning and appreciate your feedback."
+            ack = "noted — i'll revise my read on that."
         else:
-            # No specific fact extracted but the user signalled a correction.
-            # Honest, non-degenerate ack — we acknowledge without pretending to
-            # know what was wrong (no hollow "got it, thanks for the feedback").
-            ack = "thanks — i'll be more careful there. what should i have said?"
+            ack = "got it — i'll reconsider that."
 
         # Reset user model correction flags for next turn
         self.user_model.reset_correction_flags()

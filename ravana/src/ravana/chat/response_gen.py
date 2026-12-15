@@ -4247,11 +4247,9 @@ class ResponseGenMixin(ChainWalkerMixin):
         if _sf.get("concepts"):
             _holds.append(f"{_sf['concepts']} concepts")
         _what = ("i hold " + ", ".join(_holds)) if _holds else "i hold very little so far"
-        _cur = (f", and i'm currently trying to learn {_sf['curious_about']}"
+        _cur = (f", currently curious about {_sf['curious_about']}"
                 if _sf.get("curious_about") else "")
-        return (f"i'm {_desc} — {_what}{_cur}. i learn from what we talk about "
-                f"and from reading, then answer out of that. what would you "
-                f"like to try?")
+        return f"i'm {_desc} — {_what}{_cur}."
 
     def _compose_farewell(self, valence: float, arousal: float) -> str:
         _gen = self._compose_farewell_generative()
@@ -5880,7 +5878,7 @@ class ResponseGenMixin(ChainWalkerMixin):
             (r"\b(don'?t|do not|never)\s+(talk|speak)\s+to\s+me\b", "hurt"),
             (r"\b(ignored|neglected|forgotten)\s+by\b", "hurt"),
             # Anxiety / worry
-            (r"\b(worried|anxious|nervous|scared|afraid)\s+about\b", "anxious"),
+            (r"\b(?:worried|anxious|nervous|scared|afraid)\s+(?:about|because)\b", "anxious"),
             (r"\b(can'?t|cannot)\s+sleep\b", "anxious"),
             (r"\b(overwhelmed|burned?\s+out|exhausted)\b", "overwhelmed"),
             # Shame / guilt
@@ -6255,11 +6253,40 @@ class ResponseGenMixin(ChainWalkerMixin):
         strongest = None
         for i, w in enumerate(tokens):
             entry = _det._lookup_word(w)
-            if entry is None:
-                continue
             if not _is_feeling_frame(i):
                 # A noun-modifier affect word is not a self-report; skip it so
                 # it cannot flip the utterance's polarity or trigger empathy.
+                continue
+            if entry is None:
+                # Distributed affect generalization (Barrett 2017): when an OOV
+                # state word sits in a feeling frame ("i feel awful"), project
+                # its embedding against positive/negative affect anchors.
+                _gfn = getattr(self, "_glove_vector", None)
+                if _gfn is not None and len(w) >= 3 and w not in (
+                        "here", "there", "fine", "okay", "sure", "ready",
+                        "home", "back", "done", "late", "early", "new", "old"):
+                    try:
+                        _wv = _gfn(w)
+                        if _wv is not None:
+                            _wn = float(np.linalg.norm(_wv))
+                            if _wn > 0:
+                                def _mean_cos(anchors):
+                                    cs = []
+                                    for _a in anchors:
+                                        _av = _gfn(_a)
+                                        if _av is not None:
+                                            _an = float(np.linalg.norm(_av))
+                                            if _an > 0:
+                                                cs.append(float(np.dot(_wv, _av)) / (_wn * _an))
+                                    return sum(cs) / len(cs) if cs else 0.0
+                                _cp = _mean_cos(("happy", "joy", "excited", "grateful"))
+                                _cn = _mean_cos(("sad", "terrible", "miserable", "anxious", "nervous"))
+                                _diff = _cp - _cn
+                                if abs(_diff) >= 0.05:
+                                    entry = np.array([max(-0.85, min(0.85, _diff * 3.0)), 0.65, 0.4])
+                    except Exception:
+                        entry = None
+            if entry is None:
                 continue
             # HEDGE-GOVERNED FELT-WORD REJECTION (round 2026-08-20T1229Z, FIX A).
             # "i'm kind of wary" / "sort of scared" / "a bit creeped out" is a
@@ -9021,6 +9048,10 @@ class ResponseGenMixin(ChainWalkerMixin):
             _conv = _composed or self._converse_definition(subject, defn)
             text = _conv if _conv else (defn.rstrip(".!?") + ".")
         else:
+            _head_w = (subject.strip().lower().split() or [""])[-1]
+            _is_plural = (_head_w.endswith("s")
+                          and not _head_w.endswith(("ss", "us", "is", "ics", "ness", "sis")))
+            _cop = "are" if _is_plural else "is"
             try:
                 s = self._try_surface_realize(
                     subject=subject, target=defn,
@@ -9028,9 +9059,10 @@ class ResponseGenMixin(ChainWalkerMixin):
                 if s:
                     text = s
                 else:
-                    text = f"{subject} is {defn}."
+                    text = f"{subject} {_cop} {defn}."
             except Exception:
-                text = f"{subject} is {defn}."
+                text = f"{subject} {_cop} {defn}."
+        text = re.sub(r"\s+([,.;:!?])", r"\1", text)
 
         # UPTAKE, not a coin flip. The previous `random.random() < 0.5` appended a
         # question regardless of content — the signature of emitted rather than
