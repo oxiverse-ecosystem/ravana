@@ -640,6 +640,29 @@ class GraphMixin:
                 pass
         return updated
 
+    def _record_definition(self, concept: str, text: str, source: str,
+                           ctx=None) -> None:
+        """Write a definition candidate with provenance, append-only.
+
+        Falls back to a plain dict write when the store is absent (bare engine
+        in unit tests). Every web/corpus path should call this rather than
+        assigning into `_definitions`, so the selection rule sees where a value
+        came from.
+        """
+        if not concept or not isinstance(text, str) or not text.strip():
+            return
+        st = getattr(self, "_definition_store", None)
+        if st is None:
+            self._definitions[concept] = text.strip()
+            return
+        st.add(concept, text.strip(), source=source, ctx=ctx)
+        best = st.best(concept)
+        if best:
+            try:
+                dict.__setitem__(self._definitions, concept, best)
+            except Exception:
+                self._definitions[concept] = best
+
     def _glove_vector(self, label: str) -> Optional[np.ndarray]:
         """Look up a label in GloVe, project to self.dim, return unit vector.
 
@@ -1658,12 +1681,12 @@ class GraphMixin:
                 try:
                     if (self._definition_quality(v)
                             > self._definition_quality(self._definitions[k]) + 0.01):
-                        self._definitions[k] = v
+                        self._record_definition(k, v, source="web")
                         repaired += 1
                 except Exception:
                     pass
                 continue
-            self._definitions[k] = v
+            self._record_definition(k, v, source="web")
             if k in saved_curated:
                 self._curated_definitions.add(k)
             added += 1

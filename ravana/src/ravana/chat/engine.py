@@ -9246,6 +9246,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if getattr(self, "_trace_enabled", False):
                 print(f"  [trace] appraisal failed: {_e}")
 
+        # SENSE SELECTION (2026-12-14): a definition question is answered from
+        # the sense its own context matches, or with a clarifying question when
+        # two senses are equally plausible. Fail-open.
+        try:
+            _sense = getattr(self, "_sense_answer", None)
+            if _sense is not None:
+                _sense_reply = _sense(user_input)
+                if _sense_reply:
+                    self._last_response_strategy = "sense_ambiguity"
+                    return _sense_reply
+        except Exception as _e:
+            if getattr(self, "_trace_enabled", False):
+                print(f"  [trace] sense selection failed: {_e}")
+
         # Task 5 consumer step (flagged, default OFF): observe the turn in
         # the stream ConceptLearner and materialize graph nodes BEFORE any
         # early-return path, so earned concepts are available to this same
