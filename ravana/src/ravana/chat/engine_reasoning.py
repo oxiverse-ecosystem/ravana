@@ -541,9 +541,20 @@ class ReasoningMixin:
                 return resp
         except Exception:
             pass
-        return (f"i don't think there's one clean answer to what {concept} really "
-                f"means — it's something each of us kind of arrives at. what does "
-                f"it mean to you?")
+        # NO AUTHORED ESSAY AS A FALLBACK. This used to return a fixed paragraph
+        # about "each of us kind of arrives at" it -- prose the system could never
+        # revise by learning. What it CAN say honestly is where the concept sits in
+        # what it has learned: its own associations, named.
+        _near = [str(l) for l, _sc in filtered
+                 if str(l).lower() not in (concept.lower(), "that")][:3]
+        if _near:
+            _list = (_near[0] if len(_near) == 1 else
+                     ", ".join(_near[:-1]) + " and " + _near[-1])
+            return (f"i don't have a settled definition for {concept} — what i have "
+                    f"is that it keeps coming up around {_list}. does that match "
+                    f"how you'd put it?")
+        return (f"i don't have anything settled on {concept} yet — how would you "
+                f"describe it?")
 
     def _snippet_topic_max_coherence(self, topic: str, snippet: str) -> float:
         """Max single-word GloVe cosine between `topic` and any content word in
