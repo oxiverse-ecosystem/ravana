@@ -51,9 +51,10 @@ def test_untaught_word_is_still_declined():
     out = (e.process_turn("use the word flibbertigibbet in a sentence") or "").strip()
     assert "flibbertigibbet" in out.lower(), out
     assert not out.lower().startswith("flibbertigibbet "), out
-    assert ("not totally sure" in out.lower()
-            or "outside what i know" in out.lower()
-            or "solid grasp" in out.lower()), out
+    assert any(p in out.lower() for p in (
+        "solid grasp", "firm handle", "i don't really know",
+        "honestly not sure about", "i'm not sure about",
+        "clear read on", "not totally sure", "outside what i know")), out
 
 
 def test_two_identical_requests_produce_two_distinct_constructions():

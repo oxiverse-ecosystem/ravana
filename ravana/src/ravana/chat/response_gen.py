@@ -5867,6 +5867,7 @@ class ResponseGenMixin(ChainWalkerMixin):
             (r"\b(chronic|terminal|serious)\s+(illness|disease|condition)\b", "concerned"),
             (r"\b(cancer|tumor|stroke|heart\s+attack)\b", "concerned"),
             (r"\b(my|our)\s+\w+\s+(is|has|been)\s+sick\b", "concerned"),
+            (r"\b(my|our)\s+\w+\s+(?:is|are|was|were)\s+(?:hurting|suffering|in\s+pain|in\s+trouble)\b", "hurt"),
             # Rejection / failure
             (r"\b(rejected|refused|denied|turned\s+down)\b", "hurt"),
             (r"\b(failed|failure|flunked)\b", "disappointed"),
@@ -8697,6 +8698,12 @@ class ResponseGenMixin(ChainWalkerMixin):
         # planning (ctx.subject may be empty on this path; the canonical parse
         # carries it). Order: parse focus, then ctx.subject, then "that".
         _decl_ref = (getattr(_pc, "focus", "") or subject or "").strip()
+        if len(_decl_ref.split()) > 2:
+            _uword = self._use_word_target(getattr(ctx, "raw_input", "") or "")
+            if _uword:
+                _decl_ref = _uword
+            elif subject and len(subject.split()) <= 2:
+                _decl_ref = subject
         # Gap strength comes from REAL retrieved support (FOK), not a topic flag:
         # total unknown -> strong stance; a little corroboration -> softer one.
         # A lookup that succeeded but fell below the answer threshold is partial
@@ -10446,9 +10453,11 @@ class ResponseGenMixin(ChainWalkerMixin):
         # part of" -> 'part', "where is X" -> ''), so resolve the taught
         # term directly from the query before the definition lookup.
         _sl = (ctx.subject or "").lower().strip()
-        if extract_construction_cue(getattr(ctx, "raw_input", "") or "") != "NONE":
+        _raw_in = getattr(ctx, "raw_input", "") or ""
+        if (extract_construction_cue(_raw_in) != "NONE"
+                or is_productive_use_request(_raw_in)):
             _taught = find_taught_term(
-                getattr(ctx, "raw_input", "") or "",
+                _raw_in,
                 getattr(self, "_term_exposures", None) or {})
             if _taught:
                 _sl = _taught

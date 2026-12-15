@@ -1536,7 +1536,13 @@ class WebLearningMixin(ResponseGenMixin):
                                        "is", "was", "were", "tell", "about")]
                 _first = _words[-1] if _words else ""
             if _first:
-                _ante = _first.split()[-1]
+                _ftoks = _first.split()
+                _drop = {"called", "named", "known", "name", "do", "does",
+                         "did", "like", "for", "part", "of", "made", "used"}
+                while _ftoks and _ftoks[-1].lower().strip("?.,") in _drop:
+                    _ftoks.pop()
+                _ante = " ".join(_ftoks[-2:]) if len(_ftoks) >= 2 else (
+                    _ftoks[-1] if _ftoks else _first.split()[-1])
                 for _i in range(1, len(questions)):
                     questions[_i] = re.sub(
                         r"^\s*(?:what|where|when|why|how)\s+(?:do|does|did|is|"

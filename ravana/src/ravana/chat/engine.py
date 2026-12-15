@@ -8491,6 +8491,27 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         _t_low = _t_stripped.lower()
         if _t_stripped.endswith("?"):
             return 0
+        # A request to deploy a word ("give me an example using X") is not a
+        # factual assertion to store; ingesting it made the next turn's
+        # chat_tentative_learn ack pre-empt the productive-use reply.
+        if is_productive_use_request(_t_low):
+            return 0
+        # Retraction / stance-reversal utterances are about the speaker's
+        # current position, not a new world fact. Storing them here sets
+        # _last_chat_learned and makes the early chat_tentative_learn branch
+        # swallow the turn before the stance-recode route can see it.
+        if re.search(
+            r"\b(?:misspoke|changed\s+my\s+mind|"
+            r"come\s+to\s+(?:hate|love|like|dislike|prefer)|"
+            r"take\s+it\s+(?:all\s+)?back|think\s+differently\s+now|"
+            r"don'?t\s+think\s+so\s+anymore|"
+            r"(?:don'?t|do\s+not|never)\s+(?:(?:actually|really|truly)\s+)?"
+            r"(?:love|like|enjoy|adore|prefer|hate|dislike|loathe|detest)\b|"
+            r"(?:don'?t|do\s+not|never)\s+(?:really\s+|actually\s+)?"
+            r"(?:love|like|enjoy)\s+(?:it|that|this)\s+anymore)",
+            _t_low,
+        ):
+            return 0
         if re.match(
             r"^(?:thanks|thank\s+you|thx|ty|hi|hello|hey|bye|goodbye|"
             r"see\s+you|good\s+(?:morning|afternoon|evening|night)|"
@@ -8880,6 +8901,42 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             pass
         return 0.0
+
+    def _apply_cue_frame_feedback(self, user_understood: bool) -> None:
+        """Update the previous cue-frame row from this turn's listener signal.
+
+        Extracted from the tail of ``_process_turn_impl`` so early correction
+        returns can also demote a wrongly chosen construction and clear the
+        pending frame instead of bypassing feedback entirely.
+        """
+        _last_cf = getattr(self, "_last_cue_frame", None)
+        if not _last_cf:
+            return
+        try:
+            _w, _cue, _frame = _last_cf
+            _table = self._cue_frame_table()
+            _row = _table.setdefault((str(_cue), str(_w)), {})
+            _listener = self._listener_grounding_signal(
+                getattr(self, "_last_user_input", "") or "")
+            if _listener == 0.0:
+                _delta = 0.005 if user_understood else -0.01
+            elif _listener < 0.0:
+                # Repair / correction: high-precision negative override.
+                _delta = 0.08 * _listener
+            else:
+                # Continuation: reinforce only if the internal gate passed.
+                _delta = (0.02 + 0.03 * _listener
+                          if user_understood else -0.01)
+            _row[_frame] = float(_row.get(_frame, 0.0)) + _delta
+            if _delta < 0.0:
+                for _alt in ("FUNCTION", "PART_WHOLE", "LOCATIVE",
+                             "PROPERTY", "NONE_COUNTER"):
+                    if _alt != _frame:
+                        _row[_alt] = float(_row.get(_alt, 0.0)) + (
+                            -_delta * 0.2)
+        except Exception:
+            pass
+        self._last_cue_frame = None
 
     @staticmethod
     def _topic_input_for_prompt(user_input):
@@ -9278,6 +9335,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
 
     def _prefer_composed(self, response: str, user_input: str) -> str:
         """Swap a recited definition for a composed one, when one exists."""
+        if (getattr(self, "_last_strategy", "") == "productive_use"
+                or is_productive_use_request(user_input)):
+            return response
         try:
             import os as _os
             if _os.environ.get("RAVANA_COMPOSE_ANSWERS", "1") == "0":
@@ -9367,6 +9427,19 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self.rng.random()
         except Exception:
             pass
+        # ── Retrieval practice BEFORE any early return ──────────────────────
+        # Runs here at the top of the wrapper so the schedule clock advances
+        # on every turn (including social/relation/compound short-circuits).
+        try:
+            _rp = getattr(self, "_run_retrieval_practice", None)
+            if _rp is not None:
+                _rp()
+        except Exception:
+            pass
+        # Web evidence is per-turn; clear any prior turn's payload before any
+        # wrapper/greeting/social early return can bypass the consume-time clear.
+        if hasattr(self, "_pending_web_evidence"):
+            self._pending_web_evidence = None
         # ── Phase 2: publish the style context BEFORE any early return ──────
         # _process_turn_impl has ~66 early returns (autobiographical memory,
         # "i don't know" short-circuits, web, KB, meta-commands, ...), and the
@@ -9567,6 +9640,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 except Exception:
                     _subj0 = ""
                 if (_rel_reply is None and _chk is not None and response
+                        and getattr(self, "_last_strategy", "") not in
+                        ("hedged_candidate", "metacognitive_uncertainty")
                         and not _chk(user_input, response, _subj0)):
                     _rel2, _ = self._asked_relation(user_input)
                     _subj = ""
@@ -9606,33 +9681,29 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         # clause plus "about X", which produced "i don't know why it
                         # happens about plants". The subject belongs INSIDE the
                         # frame, not stapled to the end of it.
-                        _s = _subj or ""
+                        _s = _subj or "it"
                         if _rel2 == "located":
-                            _plural0 = bool(_s) and _s.endswith("s") and not _s.endswith("ss")
-                            _lead = (f"i don't know where {_s} {'are' if _plural0 else 'is'}"
-                                     if _s else "i don't know where it is")
+                            _plural0 = bool(_subj) and _s.endswith("s") and not _s.endswith("ss")
+                            _lead = f"i don't know where {_s} {'are' if _plural0 else 'is'}"
                         elif _rel2 == "used_for":
-                            _lead = f"i don't know what {_s} is used for" if _s \
-                                else "i don't know what it is used for"
+                            _lead = f"i don't know what {_s} is used for"
                         elif _rel2 == "eats":
                             # AGREEMENT. "what bees eats" is wrong: a plural
                             # subject takes the base form. Measured on "what do
                             # bees eat?".
-                            _plural = bool(_s) and _s.endswith("s") and not _s.endswith("ss")
+                            _plural = bool(_subj) and _s.endswith("s") and not _s.endswith("ss")
                             _verb = "eat" if _plural else "eats"
-                            _lead = (f"i don't know what {_s} {_verb}" if _s
-                                     else "i don't know what it eats")
+                            _lead = f"i don't know what {_s} {_verb}"
                         elif _rel2 == "made_of":
-                            _plural2 = bool(_s) and _s.endswith("s") and not _s.endswith("ss")
+                            _plural2 = bool(_subj) and _s.endswith("s") and not _s.endswith("ss")
                             _link = "are" if _plural2 else "is"
-                            _lead = (f"i don't know what {_s} {_link} made of" if _s
-                                     else "i don't know what it is made of")
+                            _lead = f"i don't know what {_s} {_link} made of"
                         elif _rel2 == "causes":
                             # "why plants happens" is ungrammatical (plural subject,
                             # singular verb). The frame keeps the event generic and
                             # names the subject as the thing affected.
                             _lead = (f"i don't know why that happens to {_s}"
-                                     if _s else "i don't know why that happens")
+                                     if _subj else "i don't know why that happens")
                         else:
                             _lead = "i don't know that"
                         response = (f"{_lead} — what i do know: {_known}"
@@ -10191,6 +10262,17 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 # Downstream appraisal reads the FULL utterance from here (the
                 # ctx may be None on this fast path), so publish it first.
                 self._last_user_input = user_input
+                # A past-tense autobiographical memory report is a retrieved
+                # memory, not live affect: leave it to the recall path.
+                if re.search(
+                    r"^\s*(?:i\s+(?:remember|recall)\b|"
+                    r"i\s+(?:felt|was|had|used\s+to)\b.{0,60}\b"
+                    r"(?:last\s+(?:year|month|week|night|summer|winter)|"
+                    r"yesterday|years?\s+ago|back\s+then|when\s+i\b)|"
+                    r"when\s+i\s+(?:felt|was|had|used\s+to)\b)",
+                    _low_in,
+                ):
+                    return None
                 # A first-person affective disclosure is an appraisal event,
                 # not a knowledge gap: it must reach the empathic responder
                 # before any topic/definition path can see it.
@@ -10200,6 +10282,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     if _emot is not None:
                         _resp, _strat = _emot
                         self._last_response_strategy = _strat
+                        self._last_strategy = _strat
                         self._last_comprehension = parsed
                         return _resp
                 # NO DISCLOSURE EVENT IS NOT EVIDENCE OF MILD AFFECT. Measured:
@@ -10299,13 +10382,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # carries the extracted event span ("lost half the colony"). Consumed
         # by _appraised_affective_reply's copula scan as the authoritative text.
         self._last_user_input = user_input
-        # ── Retrieval practice (Karpicke & Roediger 2008) ──────────────────
-        # Runs at the TOP of the turn so the schedule clock advances on every
-        # call -- including the ~55 early-return paths that never reach the
-        # end-of-turn hook. The review is attempted against the memory as it
-        # stood at the END of the previous turn, which is exactly the spacing
-        # the effect requires.
-        self._run_retrieval_practice()
+        # Retrieval practice and spike logging run at the top of the wrapper
+        # before any early return; impl paths must not run them a second time.
         # Spike logging and turn_count advancement happen at the top of the
         # process_turn WRAPPER (before any early return); impl paths must not
         # record or increment a second time.
@@ -11578,6 +11656,25 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                             self._last_responses = self._last_responses[-10:]
                         self.notify_user_idle()
                         return _resp
+            # A short third-party distress disclosure ("my mom is sick",
+            # "my friend is hurting") is also affect first, not a fact to
+            # acknowledge as tentative world knowledge.
+            if not _is_loss:
+                try:
+                    _disc = self._detect_emotional_disclosure(ctx=None,
+                                                             text=user_input)
+                except Exception:
+                    _disc = None
+                if _disc is not None and _disc[0] == "negative":
+                    _emot = self._emotional_response(None, _disc)
+                    if _emot:
+                        _resp = _emot[0] if isinstance(_emot, tuple) else _emot
+                        self._last_strategy = "emotional_empathy"
+                        self._last_responses.append(_resp)
+                        if len(self._last_responses) > 10:
+                            self._last_responses = self._last_responses[-10:]
+                        self.notify_user_idle()
+                        return _resp
             # A PERSONAL ack is for a personal statement. "the weather changed
             # suddenly" is a remark about the world, not a disclosure, and it was
             # being answered "got it — weather. how are you holding up with it?"
@@ -11611,6 +11708,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     self._last_responses.append(_ackc)
                     if len(self._last_responses) > 10:
                         self._last_responses = self._last_responses[-10:]
+                    self._apply_cue_frame_feedback(False)
                     self.notify_user_idle()
                     return _ackc
             self._last_strategy = "chat_tentative_learn"
@@ -13574,6 +13672,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         self._record_own_reply(user_input, _ack, subject or "")
                     except Exception:
                         pass
+                    self._apply_cue_frame_feedback(False)
                     self.notify_user_idle()
                     return _ack
         except Exception:
@@ -14296,33 +14395,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # the listener. Listener grounding comes from the next user turn's
         # observable behaviour (repair, re-ask, continuation, acknowledgment).
         # Steps are small so no single biased signal dominates.
-        _last_cf = getattr(self, "_last_cue_frame", None)
-        if _last_cf:
-            try:
-                _w, _cue, _frame = _last_cf
-                _table = self._cue_frame_table()
-                _row = _table.setdefault((str(_cue), str(_w)), {})
-                _listener = self._listener_grounding_signal(
-                    getattr(self, "_last_user_input", "") or "")
-                if _listener == 0.0:
-                    _delta = 0.005 if user_understood else -0.01
-                elif _listener < 0.0:
-                    # Repair / correction: high-precision negative override.
-                    _delta = 0.08 * _listener
-                else:
-                    # Continuation: reinforce only if the internal gate passed.
-                    _delta = (0.02 + 0.03 * _listener
-                              if user_understood else -0.01)
-                _row[_frame] = float(_row.get(_frame, 0.0)) + _delta
-                if _delta < 0.0:
-                    for _alt in ("FUNCTION", "PART_WHOLE", "LOCATIVE",
-                                 "PROPERTY", "NONE_COUNTER"):
-                        if _alt != _frame:
-                            _row[_alt] = float(_row.get(_alt, 0.0)) + (
-                                -_delta * 0.2)
-            except Exception:
-                pass
-            self._last_cue_frame = None
+        self._apply_cue_frame_feedback(user_understood)
         if hasattr(self.syntactic_assembly, '_last_frame') and self.syntactic_assembly._last_frame:
             self.syntactic_assembly.learn_from_feedback(self.syntactic_assembly._last_frame, user_understood=user_understood)
             self.syntactic_assembly._last_frame = None

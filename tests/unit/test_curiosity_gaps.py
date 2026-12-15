@@ -64,7 +64,12 @@ def test_one_question_per_cooldown():
     t.mark_asked("krebs", 1)
     t.observe("tardigrades live here", 2, definitions={}, concept_keywords={})
     assert t.should_ask(2) is None                # cooldown
-    assert t.should_ask(1 + t.COOLDOWN_TURNS) is not None
+    # Gaps are turn-scoped: a stale topic is not asked later. A fresh gap
+    # observed once the cooldown has elapsed is askable again.
+    _turn = 1 + t.COOLDOWN_TURNS
+    t.observe("cephalopods live here", _turn,
+              definitions={}, concept_keywords={})
+    assert t.should_ask(_turn) is not None
 
 
 def test_a_gap_is_probed_once():

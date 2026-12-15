@@ -200,7 +200,7 @@ def ack_word(affect: Affect, variant: int = 0) -> str:
 # world content enters any slot, so nothing can be confabulated.
 _IGNORANCE_STANCE: Dict[str, Sequence[str]] = {
     "strong": ("i don't have a solid grasp on", "i don't have a firm handle on"),
-    "mid": ("i don't really know", "i'm honestly not sure about"),
+    "mid": ("i don't really have a handle on", "i'm honestly not sure about"),
     "weak": ("i'm not sure about", "i don't have a clear read on"),
 }
 _IGNORANCE_OPENER: Dict[str, Sequence[str]] = {
@@ -497,7 +497,7 @@ class SurfaceComposer:
                 # Name the user's OWN felt word instead of judging it: the word
                 # they chose is the ground truth, and repeating it back is what
                 # acknowledgement does (Heritage 1984).
-                return f"feeling {move.target} is a lot"
+                return f"feeling {move.target} is a lot — that sounds really hard"
             word = _intensity_affect_word(move.intensity, positive=(move.sign > 0))
             return f"that sounds {word}"
 
@@ -545,8 +545,8 @@ class SurfaceComposer:
             _variants = (
                 f"what made you think of {_x}?",
                 f"what's your take on {_x}?",
-                f"where did you hear about {_x}?",
-                f"what do you make of {_x}?",
+                f"what made you bring up {_x}?",
+                f"i'd like to hear your take on {_x}?",
             )
             return _variants[self._variant(seed or _x, len(_variants))]
 

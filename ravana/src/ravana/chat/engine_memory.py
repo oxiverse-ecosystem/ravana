@@ -918,9 +918,21 @@ class MemoryMixin:
         # single content word and the linker refused to look.
         if not _qwords:
             return None
-        # score each stored key phrase against the query phrase windows
+        # score each stored key phrase against the query phrase windows.
+        # Generic profile/attribute keys are not entities: fuzzy-linking to
+        # them turns a named-entity recall miss ("my cat's name") into a
+        # confident unrelated fact ("likes" -> hiking).
+        _GENERIC_KEYS = {
+            "likes", "favorite", "favourite", "book", "is", "does", "name",
+            "named", "location", "located", "lives_in", "works_as", "job",
+            "work", "age", "color", "colour", "hobby", "pet", "food", "music",
+            "movie", "friend", "family", "background", "role", "prefers",
+            "preference", "preferences", "interest", "interests", "attribute",
+        }
         _best_key, _best_score = None, -1.0
         for _key in entity_keys:
+            if _key.strip().lower() in _GENERIC_KEYS:
+                continue
             _key_words = [w for w in re.findall(r"[a-z']+", _key.lower())
                           if w not in ("i", "you", "my", "your")]
             if not _key_words:
@@ -4264,8 +4276,11 @@ class MemoryMixin:
                             except Exception:
                                 _now_known = False
                     if _now_known:
-                        tracker.mark_asked(_gap0.concept, turn)
-                        return response
+                        # Known via a store the answer path can reach: close
+                        # the gap, then let the next unknown gap be considered
+                        # this turn (do not swallow the whole turn's question
+                        # just because the most recent word was already known).
+                        tracker.resolve(_gap0.concept)
             except Exception:
                 pass
             if len((user_input or "").split()) < 3:
@@ -4285,8 +4300,18 @@ class MemoryMixin:
                 return response
             # Don't ask about a concept the answer just substantively addressed:
             # "what do penguins eat?" answered with a real feeding sentence and
-            # then appended "i don't have penguins yet."
-            if len(out) > 60 and gap.concept.lower() in out.lower():
+            # then appended "i don't have penguins yet." Mere echo/ack/conflict
+            # prose (e.g. a self-disclosure paraphrase) is NOT an answer.
+            _ack_strats = {
+                "self_disclosure", "chat_tentative_learn", "correction_early",
+                "correction_persist", "appraisal_loss_ack", "preamble_hold",
+                "chitchat", "assertion", "creative_generation", "humor",
+                "gibberish_guard", "harm_intent_gate",
+            }
+            _strat_now = str(getattr(self, "_last_strategy", "") or "")
+            if (len(out) > 60 and gap.concept.lower() in low
+                    and _strat_now not in _ack_strats
+                    and "sources disagree" not in low):
                 tracker.mark_asked(gap.concept, turn)
                 return response
             statement = not (user_input or "").strip().endswith("?")

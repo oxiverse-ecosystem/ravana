@@ -653,7 +653,7 @@ class SelfQueryMixin:
             # strong. A hedge that is always present carries no information.
             _reason = f"it sits close to {_best_val}, which i {_vword}"
             if _lean_conf < 0.35:
-                _reason += " — i don't have a settled view on it yet"
+                _reason += f" — i don't have a settled view on {_display_target} yet"
             # Record the provisional stance
             try:
                 self._agent_stances[_display_target.lower().strip()] = (
