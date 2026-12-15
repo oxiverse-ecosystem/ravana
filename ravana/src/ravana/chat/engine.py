@@ -9550,15 +9550,33 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                                 _known = _first.strip()
                         except Exception:
                             _known = ""
-                        _ask = {"located": "where it is", "used_for": "what it is "
-                                "used for", "eats": "what it eats",
-                                "causes": "why it happens",
-                                "made_of": "what it is made of"}.get(_rel2, "that")
-                        _lead = (f"i don't know {_ask} about {_subj}"
-                                 if _subj else f"i don't know {_ask} yet")
+                        # PHRASING FIX: the relation was interpolated as a bare
+                        # clause plus "about X", which produced "i don't know why it
+                        # happens about plants". The subject belongs INSIDE the
+                        # frame, not stapled to the end of it.
+                        _s = _subj or ""
+                        if _rel2 == "located":
+                            _lead = f"i don't know where {_s} is" if _s \
+                                else "i don't know where it is"
+                        elif _rel2 == "used_for":
+                            _lead = f"i don't know what {_s} is used for" if _s \
+                                else "i don't know what it is used for"
+                        elif _rel2 == "eats":
+                            _lead = f"i don't know what {_s} eats" if _s \
+                                else "i don't know what it eats"
+                        elif _rel2 == "made_of":
+                            _lead = f"i don't know what {_s} is made of" if _s \
+                                else "i don't know what it is made of"
+                        elif _rel2 == "causes":
+                            # "why plants happens" is ungrammatical (plural subject,
+                            # singular verb). The frame keeps the event generic and
+                            # names the subject as the thing affected.
+                            _lead = (f"i don't know why that happens to {_s}"
+                                     if _s else "i don't know why that happens")
+                        else:
+                            _lead = "i don't know that"
                         response = (f"{_lead} — what i do know: {_known}"
-                                    if _known else
-                                    f"i don't know {_ask} about {_subj or 'that'} yet.")
+                                    if _known else f"{_lead} yet.")
                         self._last_response_strategy = "attribution_admission"
             except Exception as _e2:
                 if getattr(self, "_trace_enabled", False):

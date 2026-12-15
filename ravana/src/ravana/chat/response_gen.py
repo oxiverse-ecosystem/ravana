@@ -9947,18 +9947,59 @@ class ResponseGenMixin(ChainWalkerMixin):
             # all seeds (explanation.py:248), and the adequacy + provenance
             # gate still decides, so a junk surface node contributes nothing
             # instead of vetoing the real chain.
-            _nids, _seen_nids = [], set()
+            # ── ANCHOR ON THE EVENT, NOT THE SUBJECT ────────────────────────
+            # Measured: "why do rivers flood?" was answered "rainfall leads to
+            # runoff, and runoff leads to river" -- adequacy 1.00, and wrong. The
+            # chain walked back from the NOUN 'river', so it explained what makes
+            # rivers, not what makes them flood; the predicate 'flood' was dropped
+            # from the question entirely.
+            #
+            # A mechanism question about "X <verb>" asks what causes the EVENT. When
+            # the graph knows the verb (or its nominalisation), that is the anchor.
+            # When it does not, the honest answer is that the mechanism is not known
+            # -- answering about the subject instead is a different question.
+            _pred = ""
+            try:
+                _p = self.comprehender.parse(ctx.raw_input)
+                _pred = (getattr(_p, "predicate", "") or "").strip().lower()
+            except Exception:
+                _pred = ""
+            _COPULA = {"", "be", "is", "are", "was", "were", "am", "have", "has",
+                       "had", "do", "does", "did", "become", "becomes", "became",
+                       "happen", "happens", "mean", "means"}
+            _verb_ids = []
+            if _pred and _pred not in _COPULA:
+                _vforms = {_pred, _pred + "s", _pred + "es", _pred + "ing",
+                           _pred + "ed"}
+                if _pred.endswith("e"):
+                    _vforms.add(_pred[:-1] + "ing")
+                if _pred.endswith("y"):
+                    _vforms.add(_pred[:-1] + "ies")
+                for _v in _vforms:
+                    for _n in (_ck.get(_v) or []):
+                        if _n not in _verb_ids:
+                            _verb_ids.append(_n)
+                if not _verb_ids:
+                    # The event is unknown here; do not silently answer about the
+                    # subject instead.
+                    return None
+            _nids, _seen_nids = list(_verb_ids), set(_verb_ids)
 
             def _add_nid(_n):
                 if _n is not None and _n not in _seen_nids:
                     _seen_nids.add(_n)
                     _nids.append(_n)
 
-            for _n in (_ck.get(ctx.subject) or []):
-                _add_nid(_n)
-            for _cand in _singular_candidates(ctx.subject):
-                for _n in (_ck.get(_cand) or []):
+            # When the EVENT is known, the subject is not a seed: adding both lets
+            # the subject chain win the grade and re-answer the wrong question
+            # (measured: "why do rivers flood?" still produced the river chain after
+            # the verb anchor was introduced, because both were seeded).
+            if not _verb_ids:
+                for _n in (_ck.get(ctx.subject) or []):
                     _add_nid(_n)
+                for _cand in _singular_candidates(ctx.subject):
+                    for _n in (_ck.get(_cand) or []):
+                        _add_nid(_n)
             # Last resort: resolve the label against the graph's OWN node
             # labels. Web learning writes nodes without refreshing
             # `_concept_keywords`, so a learned concept can exist in the

@@ -651,6 +651,21 @@ class GraphMixin:
         """
         if not concept or not isinstance(text, str) or not text.strip():
             return
+        # A CONCEPT IS A NOUN PHRASE, NOT A CLAUSE. Measured: a definition was
+        # stored under the concept "plants grow" (verb included), and an answer
+        # then recited "Plants grow is A plant life cycle is …". The last token of
+        # a concept must not be a verb; the shared detector decides, and the write
+        # is simply refused (the surrounding path falls through).
+        _toks = (concept or "").strip().lower().split()
+        if len(_toks) > 1:
+            _last = _toks[-1]
+            _isv = getattr(getattr(self, "comprehender", None), "_is_verb", None)
+            if _isv is not None:
+                try:
+                    if _isv(_last, ""):
+                        return
+                except Exception:
+                    pass
         st = getattr(self, "_definition_store", None)
         if st is None:
             self._definitions[concept] = text.strip()
