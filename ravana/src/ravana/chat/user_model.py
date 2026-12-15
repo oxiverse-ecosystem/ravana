@@ -40,14 +40,29 @@ USER_MODELS_DIR = os.path.join(_REPO_ROOT, "user_models")
 
 
 # Correction detection patterns — ACC conflict detection (Error-Related Negativity)
+# MEASURED DEFECT (2026-12-14): these patterns were PUNCTUATION- AND
+# APOSTROPHE-BRITTLE. "that's wrong" needed the apostrophe, "that is wrong" did
+# not match at all, and "\bwrong[!.]" could not match "wrong, bees eat honey not
+# nectar" -- a comma. The result: a clear correction ("that's wrong, bees eat
+# honey not nectar") was read as AGREEMENT ("glad you felt that — i'm listening"),
+# and nothing was retracted or stored. Patterns now match the WORD, with the
+# apostrophe optional and any following punctuation allowed. Questions are
+# excluded separately (a question is not a correction) unless it explicitly
+# accuses: "you're wrong about X?".
 _CORRECTION_DIRECT_PATTERNS = [
-    r"\bno[!,.]", r"that'?s wrong", r"that'?s not right", r"that'?s incorrect",
-    r"you'?re wrong", r"you are wrong", r"you'?re incorrect", r"you are incorrect",
-    r"not correct", r"actually[!,]", r"not true", r"that'?s false",
-    r"\bwrong[!.]", r"\bincorrect[!.]", r"\bmistake[!.]", r"\berror[!.]",
-    r"no[!,]\s+that", r"no[!,]\s+it", r"wait[!,]\s+",
-    r"that'?s not what", r"that is not what", r"that isn'?t what",
-    r"hold on[!,]",
+    r"\bno\b[!,.?]",
+    r"\bthat(?:'?s| is| was)\s+(?:just\s+)?(?:wrong|incorrect|not right|"
+    r"false|not true|mistaken)\b",
+    r"\byou(?:'?re| are| were)\s+(?:just\s+)?(?:wrong|incorrect|mistaken)\b",
+    r"\b(?:is|are|was|were)\s+not\s+(?:correct|right|true)\b",
+    r"\bnot\s+(?:correct|right|true)\b",
+    r"\bactually\b[!,.?]",
+    r"\b(?:wrong|incorrect|mistaken)\b(?=\s*[!,.?]|\s*$)",
+    r"\bno\b[!,]\s+(?:that|it)\b",
+    r"\bwait\b[!,.?]",
+    r"\bthat(?:'?s| is| was)\s+not\s+what\b",
+    r"\bthat(?:'?s| is)\s+not\s+what\b",
+    r"\bhold on\b[!,.]",
 ]
 
 # Patterns that explicitly supply a corrected fact
@@ -6853,6 +6868,18 @@ class UserModel:
         self.detected_correction_fact = None
 
         q_clean = query.lower().strip()
+
+        # A QUESTION IS NOT A CORRECTION. "is that wrong?" asks; it does not
+        # assert. Only an explicit accusation counts inside a question
+        # ("you're wrong about X?").
+        _is_q = (q_clean.rstrip().endswith("?")
+                 or re.match(r"^(?:is|are|was|were|do|does|did|can|could|"
+                             r"what|why|how|who|where|which)\b", q_clean) is not None)
+        _accusation = re.search(
+            r"\b(?:you'?re|you are|that'?s|that is)\s+(?:wrong|incorrect|mistaken)\b",
+            q_clean) is not None
+        if _is_q and not _accusation:
+            return None
 
         # Stream 1: Direct correction patterns
         for pattern in _CORRECTION_DIRECT_PATTERNS:

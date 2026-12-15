@@ -1811,6 +1811,18 @@ class SelfQueryMixin:
         # term used for identification by an external observer"), because the
         # self router abstained and the definition path treated 'name' as a
         # concept. An identity question is never a request for a definition.
+        # A RECALL QUESTION ABOUT THE USER IS NOT INTROSPECTION. Measured:
+        # "do you remember what my bird is called?" was answered "that's about me,
+        # not you — i'm still quite unsettled about who i am". The self-query gate
+        # saw "you" + a recall verb and took the turn, though the possessive "my
+        # bird" names something of the USER's. Abstain (fail-open) whenever the
+        # query asks about a user possession: the user-fact resolver owns it.
+        if (re.search(r"\b(?:do|did|can|could|would|will)\s+you\s+"
+                      r"(?:remember|recall|know)\b", t)
+                and re.search(r"\bmy\s+\w+", t)
+                and not re.search(r"\bmy\s+(?:name|view|stance|opinion|feelings?|"
+                                  r"thoughts?|self|mind)\b", t)):
+            return None
         if (re.search(r"\b(?:your|ur)\s+name\b", t)
                 or re.search(r"\bwho\s+are\s+you\b|\bwhat\s+are\s+you\b", t)):
             try:

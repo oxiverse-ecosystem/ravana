@@ -372,6 +372,17 @@ class SurfaceComposer:
             return f"{word}!" if move.intensity > 0.45 else f"{word}."
 
         if kind == "reference":
+            # NEVER REFER BACK TO A NON-CONCEPT. Topic continuity tracked graph
+            # nodes, and junk nodes ('next', 'outside', 'parts') exist from before
+            # node creation was gated. Saying "we were on next" is worse than
+            # saying nothing, so the reference move degrades to silence here.
+            try:
+                from ravana.language.comprehension import _ADVERBIALS
+            except Exception:
+                _ADVERBIALS = frozenset()
+            _tgt = (move.target or "").strip().lower()
+            if not _tgt or _tgt in _ADVERBIALS or len(_tgt) < 3:
+                return ""
             return f"we were on {move.target}"
 
         if kind == "state":

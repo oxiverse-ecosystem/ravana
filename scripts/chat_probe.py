@@ -69,7 +69,18 @@ def prose_literals():
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="scratch/chat_probe.txt")
+    ap.add_argument("--isolated", action="store_true",
+                    help="run in a temp data root (default: yes, see below)")
     args = ap.parse_args()
+    # ISOLATION IS THE DEFAULT. Measured: probe runs shared the live store, so a
+    # malformed fact captured by an EARLIER probe ("bees eat honey not nectar you
+    # are wrong") was spoken back as an answer in a later run, and the transcript
+    # blamed code that had not changed. A probe must not write into the store it
+    # is measuring.
+    if not getattr(args, "_keep_root", False):
+        import tempfile
+        _root = tempfile.mkdtemp(prefix="ravana_probe_")
+        os.chdir(_root)
     lits = prose_literals()
 
     from ravana.chat.engine import CognitiveChatEngine

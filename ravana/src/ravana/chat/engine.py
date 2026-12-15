@@ -3637,6 +3637,18 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # the same recall path as "what is my dog called" (round 2026-10-03T2040Z).
         if _expand_contractions is not None:
             q = _expand_contractions(q)
+        # RECALL FRAMES (measured 2026-12-14). "do you remember what my bird is
+        # called?" reached none of the resolvers below and was answered by the
+        # agent's self-model ("i have a fairly settled sense of myself"), while
+        # "what is my quail called?" answered correctly. The difference was the
+        # FRAME, not the fact: the resolvers know "what is my X called" but not
+        # the polite "do you remember …" wrapper. Strip the wrapper and re-shape
+        # "what my X is called" into the form they already handle.
+        q = re.sub(r"^\s*(?:do|did|can|could|would|will)\s+you\s+"
+                   r"(?:remember|recall|know)\s+(?:about\s+)?", "", q)
+        q = re.sub(r"^\s*(?:please\s+)?(?:remind\s+me\s+)?(?:of\s+)?", "", q)
+        q = re.sub(r"^what\s+my\s+(.+?)\s+(?:is\s+called|is\s+named|"
+                   r"do\s+i\s+call)\b", r"what is my \1 called", q)
         # (0y) SOURCE-MONITORING BOUNDARY (round 2026-10-04T0827Z). A query
         # asking about RAVANA's OWN prior speech ("what did you just tell me
         # about pantographs?") must never be answered out of the USER's
@@ -6805,7 +6817,41 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 if _turn > _best_turn:
                     _best_turn = _turn
                     _best_val = _f.value
-        return _best_val
+        if _best_val is not None:
+            return _best_val
+        # SEMANTIC FALLBACK (measured 2026-12-14): the user stores "quail" and
+        # later asks about "my bird". Exact attribute matching cannot see that
+        # they are the same referent, and answering "i don't know your bird"
+        # when a quail named pip is on file is the failure this whole store
+        # exists to prevent. Compare against the stored ENTITIES by embedding,
+        # and accept only a clear winner -- a near-tie means the store cannot
+        # tell which fact was meant, and guessing would be worse than saying so.
+        try:
+            _gv = getattr(self, "_glove_vector", None)
+            _hint_vec = _gv(attr_hint) if _gv is not None else None
+            if _hint_vec is not None:
+                _scored = []
+                for _k, _f in pf.facts.items():
+                    if not (isinstance(_k, tuple) and len(_k) == 3):
+                        continue
+                    if getattr(_f, "superseded", False):
+                        continue
+                    _ent = _k[0].lower()
+                    _ev = _gv(_ent)
+                    if _ev is None:
+                        continue
+                    _sim = float(sum(a * b for a, b in zip(_hint_vec, _ev)))
+                    _scored.append((_sim, getattr(_f, "turn_number", 0) or 0,
+                                    _f.value, _ent))
+                if _scored:
+                    _scored.sort(reverse=True)
+                    _top = _scored[0]
+                    _second = _scored[1][0] if len(_scored) > 1 else -1.0
+                    if _top[0] >= 0.45 and (_top[0] - _second) >= 0.05:
+                        return _top[2]
+        except Exception:
+            pass
+        return None
 
     def _record_own_reply(self, user_input: str, response: str, subject: str) -> None:
         """Record RAVANA's OWN emitted reply into the AgentReplyStore so a later
@@ -9126,6 +9172,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     spread = 0.0
             except Exception:
                 spread = 0.0
+            if getattr(self, "_turn_closed", False):
+                # A closed turn (correction ack / refusal) is not annotated with a
+                # source-disagreement clause. Measured: the correction ack arrived
+                # followed by "sources disagree — one says act, another says
+                # underlying concept for legal wrong", because "wrong" had been
+                # read as a relation on the previous subject.
+                return response
             low = response.lower()
             # Do not restate what the reply already says (an answer that lists both
             # targets is already honest), and do not annotate a non-answer.
@@ -9456,7 +9509,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     print(f"  [trace] attribution check failed: {_e2}")
 
             _prefer = getattr(self, "_prefer_composed", None)
-            if _prefer is not None:
+            if _prefer is not None and not getattr(self, "_turn_closed", False):
                 response = _prefer(response, user_input)
             _pro = getattr(self, "_fix_dangling_pronoun", None)
             if _pro is not None:
@@ -10192,6 +10245,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # transient web-search candidates at turn boundaries to prevent
         # proactive interference (stale lookups leaking into the next turn's
         # metacognitive_uncertainty fallback).
+        self._turn_closed = False
         self._last_web_cands = []
         self._last_web_plausibility = 0.0
         self._last_web_trust = 0.0
@@ -12047,7 +12101,19 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     return _resp
             # §7 Reaction to the prior turn ("that's hilarious", "aww") routes
             # to the affiliation/empathy frame, not concept lookup.
-            if is_reaction(user_input):
+            #
+            # A CORRECTION IS NOT A REACTION. Measured: "that is wrong, bees eat
+            # honey not nectar" was routed here and answered "glad you felt that —
+            # i'm listening", so the correction circuit at the end of the turn
+            # never ran, nothing was retracted, and the user's correction was
+            # treated as an emotional aside. Two structural guards: a turn the
+            # correction detector claimed is never a reaction, and a reaction is
+            # SHORT ("that's hilarious", "aww") -- a full sentence with a claim in
+            # it is not an aside.
+            _is_correction_turn = bool(getattr(
+                getattr(self, "user_model", None), "detected_correction", False))
+            _short_aside = len((user_input or "").split()) <= 6
+            if is_reaction(user_input) and not _is_correction_turn and _short_aside:
                 _last = self._last_responses[-1] if self._last_responses else ""
                 _low = user_input.lower()
                 if "hilarious" in _low or "funny" in _low or "haha" in _low:
@@ -13295,6 +13361,45 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # earlier at the identity gate for SAME-turn fact capture; this full
         # observe also seeds opinions, which the gate miner does not.)
         self.user_model.observe_user_query(user_input, subject, self.emotion.state.valence)
+
+        # ── EARLY CORRECTION INTERCEPT ──────────────────────────────────────
+        # MEASURED (2026-12-14): "that is wrong, bees eat honey not nectar" was
+        # answered "Wrong is an underlying concept for legal wrong." The
+        # correction circuit runs at the END of the turn, but the definition path
+        # returns before reaching it, so a correction was never processed at all --
+        # nothing retracted, nothing stored, and the reply answered the literal
+        # word "wrong". A correction is not a question: it must be handled BEFORE
+        # any knowledge lookup, because its meaning is "the last thing you said is
+        # not right", not "tell me about this word".
+        try:
+            _um = getattr(self, "user_model", None)
+            _ctype = getattr(_um, "detected_correction_type", None)
+            if (getattr(_um, "detected_correction", False)
+                    and _ctype is not None
+                    and "REASK" not in str(getattr(_ctype, "name", _ctype)).upper()):
+                _prev = self._last_responses[-1] if self._last_responses else ""
+                _ack = self._detect_and_handle_correction(
+                    user_input, subject, _prev,
+                    getattr(self, "_last_strategy", "unknown"), None)
+                if _ack:
+                    # The turn is ANSWERED. Post-processing appenders (composed
+                    # preference, gap questions) must not bolt extra text onto a
+                    # correction ack -- measured: the ack arrived followed by
+                    # "sources disagree — one says act, another says underlying
+                    # concept for legal wrong."
+                    self._turn_closed = True
+                    self._last_strategy = "correction_early"
+                    self._last_responses.append(_ack)
+                    if len(self._last_responses) > 10:
+                        self._last_responses = self._last_responses[-10:]
+                    try:
+                        self._record_own_reply(user_input, _ack, subject or "")
+                    except Exception:
+                        pass
+                    self.notify_user_idle()
+                    return _ack
+        except Exception:
+            pass  # fail open: a broken correction circuit must not kill the turn
         # ── Dialogue memory (Phase 1): re-snapshot the outcome ──────────
         # observe_user_query ran _detect_correction, which adds the direct /
         # sentiment-drop / reask streams to the flags the top-of-turn

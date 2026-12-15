@@ -292,6 +292,42 @@ class ChainWalkerMixin:
                 pass
 
 
+    _NONCONCEPT_SUFFIX_EXCEPTIONS = {"family", "ally", "supply", "reply", "fly",
+                                     "only", "early", "holy", "ugly", "silly",
+                                     "jelly", "belly", "rally", "tally", "folly",
+                                     "monopoly", "anomaly", "italy", "july"}
+
+    def _glove_word_is_nonconcept(self, word: str) -> bool:
+        """True when a word is structurally not a CONCEPT (verb, adverb, preposition).
+
+        Used at node creation. Nothing here is a topic list: the tests are the
+        shared verb detector, English adverb morphology, and the closed-class
+        preposition/conjunction sets from the parser.
+        """
+        w = (word or "").lower().strip("'")
+        if not w:
+            return True
+        try:
+            from ravana.language.comprehension import (
+                _PREPOSITIONS, _CONJUNCTIONS, _ADVERBIALS)
+        except Exception:
+            _PREPOSITIONS, _CONJUNCTIONS, _ADVERBIALS = set(), set(), set()
+        if w in _ADVERBIALS:
+            return True
+        if w in _PREPOSITIONS or w in _CONJUNCTIONS:
+            return True
+        if w.endswith("ly") and w not in self._NONCONCEPT_SUFFIX_EXCEPTIONS:
+            return True
+        _comp = getattr(self, "comprehender", None)
+        _isv = getattr(_comp, "_is_verb", None)
+        if _isv is not None:
+            try:
+                if _isv(w, ""):
+                    return True
+            except Exception:
+                pass
+        return False
+
     def _auto_expand_concepts(self, text: str) -> int:
         """Phase 1.1+1.2: Auto-expand graph from user input.
 
@@ -308,6 +344,16 @@ class ChainWalkerMixin:
         meaningful = set()
         for w in words:
             wc = w.strip("'")
+            # A CONCEPT IS A THING, NOT A PART OF SPEECH. Measured: every word
+            # with a GloVe vector became a permanent graph node, so "next" became
+            # a concept -- and then steered topic continuity ("hello. we were on
+            # next."). The verb test and the closed-class lists already know the
+            # difference, so creation uses them rather than a new stoplist.
+            try:
+                if self._glove_word_is_nonconcept(wc):
+                    continue
+            except Exception:
+                pass
             if wc not in STOP_WORDS and wc not in WEB_GARBAGE and wc not in INAPPROPRIATE_WORDS and len(wc) >= 3:
                 # Never auto-expand keyboard-mashed gibberish (e.g. 'asdf',
                 # 'qwer') into permanent graph concepts.
@@ -1379,6 +1425,16 @@ class ChainWalkerMixin:
         meaningful = []
         for w in words:
             wc = w.strip("'")
+            # A CONCEPT IS A THING, NOT A PART OF SPEECH. Measured: every word
+            # with a GloVe vector became a permanent graph node, so "next" became
+            # a concept -- and then steered topic continuity ("hello. we were on
+            # next."). The verb test and the closed-class lists already know the
+            # difference, so creation uses them rather than a new stoplist.
+            try:
+                if self._glove_word_is_nonconcept(wc):
+                    continue
+            except Exception:
+                pass
             if wc not in STOP_WORDS and wc not in WEB_GARBAGE and wc not in INAPPROPRIATE_WORDS and len(wc) >= 3:
                 meaningful.append(wc)
         return meaningful

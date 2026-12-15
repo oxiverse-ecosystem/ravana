@@ -105,6 +105,26 @@ def _tokenize(text: str) -> List[str]:
     return toks
 
 
+#: Closed-class adverbials: grammatical function words, not concepts. A concept
+#: is a THING; "next"/"soon"/"again" are not, and nothing else in the codebase
+#: knew that -- so every one of them that had a GloVe vector became a permanent
+#: graph node and then steered topic continuity ("hello. we were on next.").
+#: This is closed-class vocabulary (allowed by doctrine), not topic knowledge.
+_ADVERBIALS = frozenset("""
+about above across afterwards again ago ahead almost already also always anyway
+anywhere apart around aside away back backwards before behind below beneath
+beside besides beyond both briefly by certain close down earlier early else
+enough especially even eventually ever far fast first forever forth forward
+frequently further here however immediately instead just last late later least
+less likewise long maybe meanwhile more most mostly much nearly never next
+nowadays now often once online otherwise out outside over perhaps please
+probably quite rather really right seldom several since slowly soon still
+straight suddenly surely then thereafter therefore thus together tomorrow
+tonight too twice under up upon upstairs usually very well whatever when
+wherever whether while yet
+""".split())
+
+
 def _normalize_verb(v: str) -> str:
     """Lightweight morphological stemmer for common English verb inflections."""
     v = v.lower().strip()

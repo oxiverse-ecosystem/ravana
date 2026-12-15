@@ -845,8 +845,12 @@ class MemoryMixin:
                                 "what", "who", "where", "when", "why", "how",
                                 "it", "that", "this", "the", "a", "an", "is",
                                 "are", "was", "were", "on", "in", "of", "to",
-                                "do", "did", "name", "named")]
-        if len(_qwords) < 2:
+                                "do", "did", "name", "named", "called")]
+        # One content word is enough. This guard used to demand two, which only
+        # worked because "called" was counted as a word: dropping that frame word
+        # (correctly -- it is not content) left "what is my quail called?" with a
+        # single content word and the linker refused to look.
+        if not _qwords:
             return None
         # score each stored key phrase against the query phrase windows
         _best_key, _best_score = None, -1.0
@@ -855,15 +859,28 @@ class MemoryMixin:
                           if w not in ("i", "you", "my", "your")]
             if not _key_words:
                 continue
-            # SAFETY GATE (RAVANA confabulation bar): only consider a key whose
-            # head word appears VERBATIM in the query. This prevents binding a
-            # query that names Entity A onto a stored Entity B just because a
-            # tail word is loosely similar (e.g. "...sourdough counter" must not
-            # resolve to an unrelated 'starter' fact). The shared head word is
-            # the genuine lexical common ground; the tail word is what the
-            # cosine linker then bridges across paraphrase.
-            if not any(_kw == _qw for _kw in _key_words for _qw in _qwords):
-                continue
+            # SAFETY GATE (RAVANA confabulation bar): the query must genuinely be
+            # about this stored entity. The original rule demanded the head word
+            # appear VERBATIM, which made synonym recall impossible: the user
+            # stores "quail", later asks "what is my bird called?" and the linker
+            # never even considered the fact -- the one thing this store exists to
+            # remember. Measured fix: a head word may now bind either VERBATIM or
+            # SEMANTICALLY (cosine >= 0.45 against some query content word), and
+            # the final threshold below still has to be cleared, so a loose tail
+            # overlap still cannot drag an unrelated fact in.
+            _head_hit = any(_kw == _qw for _kw in _key_words for _qw in _qwords)
+            if not _head_hit:
+                _hv = self._glove_vector(_key_words[0])
+                if _hv is None:
+                    continue
+                _best_head = -1.0
+                for _qw in _qwords:
+                    _qv = self._glove_vector(_qw)
+                    if _qv is None:
+                        continue
+                    _best_head = max(_best_head, float(np.dot(_hv, _qv)))
+                if _best_head < 0.45:
+                    continue
             # phrase vector = mean of token vecs (handles multi-word keys too)
             _kv = self._mean_vec(_key_words)
             if _kv is None:
@@ -4127,6 +4144,10 @@ class MemoryMixin:
 
             out = (response or "").rstrip()
             if not out or out.endswith("?") or len(out) > 240:
+                return response
+            # A closed turn (correction ack, refusal) is answered; do not append
+            # a curiosity question to it.
+            if getattr(self, "_turn_closed", False):
                 return response
             if len((user_input or "").split()) < 3:
                 return response
