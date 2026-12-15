@@ -9335,6 +9335,38 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         mine_personal_facts) and refreshed after observe_user_query; see
         _record_dialogue_turn.
         """
+        # ── Turn boundary instrumentation BEFORE any early return ───────────
+        # The spike log and turn counter belong to the WRAPPER. Social replies,
+        # relation questions, compound/curiosity/sense answers and the other
+        # wrapper-level short-circuits never reach _process_turn_impl, so
+        # recording there dropped those turns from the log and left turn_count
+        # behind, breaking the determinism contract (CI: one spike per turn,
+        # turn_count == number of turns). Record first (pre-increment value,
+        # matching the historical turn numbering), then advance the counter
+        # and tick the RNG so every path sees the same turn state.
+        try:
+            _spike = getattr(self, "spike_log", None)
+            if _spike is not None:
+                _spike.record(
+                    turn=self.turn_count,
+                    kind="activation",
+                    data={
+                        "strategy": getattr(self, "_last_strategy", ""),
+                        "free_energy": round(float(getattr(
+                            self, "_free_energy", 0.0)), 8),
+                        "mean_pe": round(float(getattr(
+                            self, "_mean_prediction_error", 0.0)), 8),
+                        "pe_count": int(getattr(
+                            self, "_prediction_error_count", 0)),
+                    },
+                )
+        except Exception:
+            pass
+        self.turn_count = int(getattr(self, "turn_count", 0) or 0) + 1
+        try:
+            self.rng.random()
+        except Exception:
+            pass
         # ── Phase 2: publish the style context BEFORE any early return ──────
         # _process_turn_impl has ~66 early returns (autobiographical memory,
         # "i don't know" short-circuits, web, KB, meta-commands, ...), and the
@@ -9460,13 +9492,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # notify_user_idle's stale-reply guard (web_learning.py) can tell a
         # same-turn record from a leftover buffer entry.
         #
-        # `turn_count` is incremented INSIDE _process_turn_impl (engine.py
-        # ~7782), and notify_user_idle fires from reply-return sites within it
-        # -- after that increment. So the stamp must be derived the same way:
-        # current value + 1. Stamping the raw value leaves the guard one turn
-        # behind and it blocks every record.
+        # `turn_count` is advanced at the top of this wrapper, so the current
+        # value IS the turn that is about to produce a reply. Stamping value+1
+        # now would leave the guard one turn ahead and block every record.
         try:
-            self._last_reply_turn = int(getattr(self, "turn_count", 0) or 0) + 1
+            self._last_reply_turn = int(getattr(self, "turn_count", 0) or 0)
         except Exception:
             pass
         # Source-monitoring gate: start this turn with the STAGED context, not
@@ -10276,21 +10306,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # stood at the END of the previous turn, which is exactly the spacing
         # the effect requires.
         self._run_retrieval_practice()
-        # ── Spike log: record cognitive event at TOP of every turn ──
-        # Recording here (before any early-return path) guarantees EVERY turn
-        # is captured: meta_command, structured_recall, temporal_recall,
-        # preamble_hold, internal_knowledge, etc. all skip the end-of-turn
-        # code but still pass through here.
-        self.spike_log.record(
-            turn=self.turn_count,
-            kind="activation",
-            data={
-                "strategy": getattr(self, "_last_strategy", ""),
-                "free_energy": round(float(getattr(self, "_free_energy", 0.0)), 8),
-                "mean_pe": round(float(getattr(self, "_mean_prediction_error", 0.0)), 8),
-                "pe_count": int(getattr(self, "_prediction_error_count", 0)),
-            },
-        )
+        # Spike logging and turn_count advancement happen at the top of the
+        # process_turn WRAPPER (before any early return); impl paths must not
+        # record or increment a second time.
         self._last_subject = None  # set once grounded below
         subject = None  # ground _record_own_reply topic safely before extraction
         # ── Code pre-pass (pivot task #104) ──────────────────────────────────
@@ -10362,10 +10380,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         self._last_web_cands = []
         self._last_web_plausibility = 0.0
         self._last_web_trust = 0.0
-        # FIX (round 2026-09-14): advance turn_count and tick the RNG at the
-        # TOP of process_turn, BEFORE any early return. Otherwise short-circuit
-        # paths skip both, breaking the determinism contract.
-        self.turn_count += 1
+        # turn_count and the RNG tick are advanced at the top of the
+        # process_turn wrapper before any early return.
         # EPISODIC ENCODING (hippocampal analogue). Measured defect: the replay
         # buffer stayed EMPTY through ordinary conversation, so "do you dream?"
         # honestly answered "nothing is waiting to be replayed". Replay only ever
@@ -10374,10 +10390,6 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # replayed later. Deposited here, at the top, so early returns encode too.
         try:
             self._encode_episode(user_input)
-        except Exception:
-            pass
-        try:
-            self.rng.random()
         except Exception:
             pass
         # Reset the prior turn's stance-reversal marker so a retraction recorded
