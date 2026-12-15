@@ -295,6 +295,8 @@ _AFFECT_CUES: Set[str] = {
     "tired", "exhausted", "stressed", "overwhelmed", "excited", "grateful",
     "hurt", "upset", "depressed", "worried", "ashamed", "guilty", "proud",
     "hopeful", "frustrated", "calm", "content", "great", "good", "bad",
+    "nervous", "awful", "terrible", "horrible", "miserable", "terrified",
+    "thrilled", "relieved", "disappointed", "heartbroken",
 }
 #: Base-form verbs that carry no inflectional cue.  A closed, high-frequency
 #: grammatical inventory (like the auxiliary list), not a topic lexicon: it only
@@ -499,6 +501,10 @@ class DorsalArgumentParser:
             ("cause", ""): 3,
             ("lead", "to"): 3,
         })
+        # Usage-based CxG / Basal Ganglia procedural chunking: maps learned
+        # slang/constructions (e.g. "catch you later" -> "farewell") acquired
+        # from conversation without hardcoding slang lists.
+        self.learned_constructions: Dict[str, str] = {}
 
     @staticmethod
     def _is_function_token(tok: str) -> bool:
@@ -535,18 +541,21 @@ class DorsalArgumentParser:
             return tok not in _PREPOSITIONS
         if tok.endswith("s") and not tok.endswith(("ss", "us", "is")):
             # Third-person -s is a WEAK cue: a plural noun is followed by the
-            # verb it agrees with ("creatures rely on X").  Only promote when
-            # the stem is an actually known verb.
-            # MEASURED DEFECT: the preposition case returned False, so "sediment
-            # moves through estuaries" read "moves" as a PLURAL NOUN and no caller
-            # ever saw a verb. The guard was written for "plural noun + verb"
-            # ("creatures rely on X"), where the next word is a VERB or auxiliary.
-            # A PREPOSITION, though, follows a VERB far more often ("moves
-            # through", "weathers into"), and when the stem is a known base verb
-            # the 3sg reading is the correct one.
+            # verb it agrees with ("creatures rely on X").
+            # Syntactic bootstrapping (Gleitman 1990 / Dorsal stream): when a
+            # non-closed-class `-s` word sits in the post-subject slot before a
+            # directional/resultative preposition ("weathers into", "flows
+            # through", "turns into"), the syntactic frame itself identifies
+            # it as a verb even when its lemma is not in _BASE_VERBS.
             if nxt in _BASE_VERBS or nxt in _AUXILIARIES:
                 return False
             if nxt in _PREPOSITIONS:
+                _RESULTATIVE_PREPS = {
+                    "into", "onto", "through", "across", "toward", "towards",
+                    "upon", "against", "away", "out", "off",
+                }
+                if nxt in _RESULTATIVE_PREPS and not tok.endswith(("ness", "less", "ous", "ics", "sis")):
+                    return True
                 return lemma in _BASE_VERBS
             if (nxt and _normalize_verb(nxt), "") in self.verb_frames:
                 return False
@@ -665,15 +674,43 @@ class DorsalArgumentParser:
                             predicate = _normalize_verb(tok)
                         idx += 1
                         break
+                    _nxt_tok = tokens[idx + 1] if idx + 1 < n else ""
                     if (toks and aux in ("do", "does", "did")
                             and tok not in _DETERMINERS and tok not in _PREPOSITIONS
-                            and tok not in _AUXILIARIES and idx + 1 >= n):
-                        # "how does rain form": last content token is the verb.
+                            and tok not in _AUXILIARIES
+                            and (idx + 1 >= n or _nxt_tok in _WH_WORDS or _nxt_tok in _CONJUNCTIONS or _nxt_tok in _PREPOSITIONS)):
+                        # "how does rain form" / "why do people cry when ...":
+                        # content token before end or clause boundary is the verb.
                         if not predicate:
                             predicate = _normalize_verb(tok)
                         idx += 1
                         break
-                    if toks and self._is_verb(tok, tokens[idx + 1] if idx + 1 < n else ""):
+                    # Syntactic bootstrapping fallback: if toks is non-empty,
+                    # tok has verbal inflection (-s/-ed/-ing) and is followed by
+                    # a preposition, and no known verb appears later in this
+                    # clause, promote tok to predicate.
+                    _has_v_infl = (
+                        (tok.endswith("s") and not tok.endswith(("ss", "us", "is", "ness", "less", "ous", "ics", "sis")))
+                        or tok.endswith(("ed", "ing"))
+                    )
+                    if (toks and _has_v_infl and _nxt_tok in _PREPOSITIONS
+                            and tok not in _DETERMINERS and tok not in _CONJUNCTIONS
+                            and tok not in _WH_WORDS and tok not in _PRONOUNS):
+                        _rest_clause = []
+                        for _j in range(idx + 1, n):
+                            if tokens[_j] in _CONJUNCTIONS or tokens[_j] in _WH_WORDS:
+                                break
+                            _rest_clause.append(tokens[_j])
+                        _has_later_verb = any(
+                            self._is_verb(_rest_clause[_k], _rest_clause[_k + 1] if _k + 1 < len(_rest_clause) else "")
+                            for _k in range(len(_rest_clause))
+                        )
+                        if not _has_later_verb and not predicate:
+                            predicate = _normalize_verb(tok)
+                            self.verb_frames[(predicate, _nxt_tok)] += 1
+                            idx += 1
+                            break
+                    if toks and self._is_verb(tok, _nxt_tok):
                         if not predicate:
                             predicate = _normalize_verb(tok)
                         idx += 1
@@ -741,8 +778,10 @@ class DorsalArgumentParser:
                 second, idx = self._take_np(tokens, idx + 1)
                 if second:
                     obj = f"{obj} and {second}" if obj else second
-            # A PP AFTER the object is the Theme ("help me with X")
-            if idx < n and tokens[idx] in _PREPOSITIONS:
+            # A PP AFTER a realized bare object is the Theme ("help me with X").
+            # Do NOT overwrite an already-extracted argument PP ("to basalt")
+            # with a trailing temporal/adjunct PP ("over time") when obj is empty.
+            if (obj or not pp_obj) and idx < n and tokens[idx] in _PREPOSITIONS:
                 prep2, pp_obj2, idx = self._parse_pp(tokens, idx)
                 if pp_obj2:
                     prep, pp_obj = prep2, pp_obj2
@@ -772,9 +811,28 @@ class DorsalArgumentParser:
         }
 
     def observe(self, text: str) -> int:
-        """Learn verb argument frames ``(verb, prep)`` from chat or web sentences."""
+        """Learn verb argument frames ``(verb, prep)`` and usage-based social
+        constructions (``"<slang> means <act>"``) from chat or web sentences.
+        """
         learned = 0
         for sent in _SENT_SPLIT_RE.split(text or ""):
+            _s_low = (sent or "").lower().strip(" .!?")
+            _cx_m = re.match(
+                r"^([a-z][a-z'\s]{1,40}?)\s+(?:means|is slang for|is another way to say)\s+([a-z][a-z'\s]{1,30})$",
+                _s_low,
+            )
+            if _cx_m:
+                _src_p = _cx_m.group(1).strip()
+                _tgt_p = _cx_m.group(2).strip()
+                if _GREETING_RE.match(_tgt_p):
+                    self.learned_constructions[_src_p] = "greeting"
+                    learned += 1
+                elif _FAREWELL_RE.match(_tgt_p):
+                    self.learned_constructions[_src_p] = "farewell"
+                    learned += 1
+                elif _GRATITUDE_RE.match(_tgt_p):
+                    self.learned_constructions[_src_p] = "gratitude"
+                    learned += 1
             toks = _tokenize(sent)
             if len(toks) < 3:
                 continue
@@ -808,6 +866,9 @@ class DorsalArgumentParser:
         # "thanks, what is entropy?" is a knowledge question with a social
         # preface.  The preface must not become the referent ("thanks what"),
         # so it is removed before structural parsing and the remainder is read.
+        # Guard: "thanks for talking with me" is pure gratitude (a `for` PP
+        # complement, not a new question/statement), so do not strip when the
+        # remainder begins with `for`/`to`/`about` without a question mark.
         for _re in (_GREETING_RE, _GRATITUDE_RE, _FAREWELL_RE):
             _m = _re.match(low)
             if _m:
@@ -816,7 +877,14 @@ class DorsalArgumentParser:
                 _FILLER = {"so", "much", "very", "a", "lot", "see", "you",
                            "again", "there", "all", "then", "too", "friend",
                            "buddy", "mate", "ravana"}
-                if len(_rest_words) >= 2 and any(w not in _FILLER for w in _rest_words):
+                _is_pp_gratitude = (
+                    _re is _GRATITUDE_RE
+                    and _rest_words
+                    and _rest_words[0] in ("for", "to")
+                    and not (text or "").strip().endswith("?")
+                )
+                if (not _is_pp_gratitude and len(_rest_words) >= 2
+                        and any(w not in _FILLER for w in _rest_words)):
                     toks = _tokenize(_rest)
                     low = " ".join(toks)
                     n = len(toks)
@@ -932,10 +1000,16 @@ class DorsalArgumentParser:
             act = "farewell"
         elif _is_pure(_GRATITUDE_RE.match(low)):
             act = "gratitude"
+        elif low.strip(" !.,?") in self.learned_constructions:
+            act = self.learned_constructions[low.strip(" !.,?")]
         elif _ACK_RE.match(low) and n <= 3:
             act = "social"
-        elif toks[0] in ("i", "i'm", "im", "we", "we're", "my") and \
-                any(t in _AFFECT_CUES for t in toks):
+        elif (not wh and not aux and not (text or "").strip().endswith("?")
+              and not any(t in ("wait", "misspoke", "meant") for t in toks[:8])
+              and (any(t in ("i", "i'm", "im", "we", "we're", "my") for t in toks[:4])
+                   or len(toks) <= 10)
+              and any(t in _AFFECT_CUES and (i == 0 or toks[i - 1] not in ("not", "no", "never"))
+                      for i, t in enumerate(toks))):
             act = "affect"
         elif toks[0] in ("i", "i'm", "im", "we", "we're") and \
                 any(t in ("think", "believe", "feel", "guess", "suppose") for t in toks):

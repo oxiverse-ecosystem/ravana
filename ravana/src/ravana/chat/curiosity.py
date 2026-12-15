@@ -56,8 +56,11 @@ some any all both each every few other another such same own other
 im ive id ill youre theyre dont doesnt didnt cant couldnt wont wouldnt isnt
 thanks thank please sorry hi hello hey bye goodbye
 here there where when else again back down over under out off away
+today tomorrow yesterday tonight morning afternoon evening night
+monday tuesday wednesday thursday friday saturday sunday
+brother sister mother father mom dad friend parent cousin
 tell show give take make come want need know think feel look seem call help
-mean matter happen stay keep find put let say said says get got go goes going
+mean meant matter happen stay keep find put let say said says get got go goes going
 much little big small long short new old good bad well better best
 like love hate prefer enjoy need want
 """.split())

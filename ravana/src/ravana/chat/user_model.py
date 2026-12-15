@@ -57,7 +57,10 @@ _CORRECTION_DIRECT_PATTERNS = [
     r"\b(?:is|are|was|were)\s+not\s+(?:correct|right|true)\b",
     r"\bnot\s+(?:correct|right|true)\b",
     r"\bactually\b[!,.?]",
-    r"\b(?:wrong|incorrect|mistaken)\b(?=\s*[!,.?]|\s*$)",
+    # ACC vs ToM guard: "everything went wrong" / "something goes wrong" is
+    # world/life distress, NOT a correction of RAVANA's prior utterance.
+    r"(?:^|[,;])\s*wrong\b(?=\s*[!,.])",
+    r"(?<!went )(?<!go )(?<!goes )(?<!going )\b(?:incorrect|mistaken)\b(?=\s*[!,.?]|\s*$)",
     r"\bno\b[!,]\s+(?:that|it)\b",
     r"\bwait\b[!,.?]",
     r"\bthat(?:'?s| is| was)\s+not\s+what\b",
@@ -1798,6 +1801,21 @@ class UserModel:
             r"^\s*no\b|\bactually\b|\bthat'?s\s+(?:wrong|not\s+right|incorrect)\b"
             r"|\bi\s+(?:said|told\s+you)\b|\bnot\s+[\w'-]+\s*,?\s*(?:it'?s|it\s+is)\b",
             q_clean, re.IGNORECASE))
+        # Contrastive entity retraction: "no, i meant my brother is a marine
+        # biologist, not my sister" -> supersede active facts for the negated
+        # kinship/entity ("sister") in fact_store so stale entity does not linger.
+        _neg_ent = re.search(r",\s*not\s+my\s+([a-z][a-z'\-]+)\b", q_clean, re.IGNORECASE)
+        if _neg_ent and getattr(self, "fact_store", None) is not None:
+            _neg_attr = _neg_ent.group(1).lower().strip()
+            try:
+                _facts = getattr(self.fact_store, "facts", None)
+                if isinstance(_facts, dict):
+                    for (_fs, _fa, _fv), _ff in list(_facts.items()):
+                        if ((_fs == _neg_attr or (_fs == "i" and (_fa == _neg_attr or _fa.startswith(_neg_attr + ":"))))
+                                and not getattr(_ff, "superseded", False)):
+                            _ff.superseded = True
+            except Exception:
+                pass
 
         # Structured quantity memory (round 2026-08-11T0521Z): capture a count
         # bearing first-person disclosure ("i keep twelve racing pigeons") into

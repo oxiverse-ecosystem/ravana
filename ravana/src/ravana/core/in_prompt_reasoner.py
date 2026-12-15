@@ -764,132 +764,22 @@ def answer_from_facts(facts: Dict[str, str], question: str) -> Optional[str]:
 
 
 def answer_evaluative_framing(text: str) -> Optional[str]:
-    """Detect questions with an evaluative dimension (beneficial/harmful/
-    good/bad/dangerous/safe) about a subject. Returns a targeted answer
-    that acknowledges the specific framing, or None if not applicable.
+    """Retired canned evaluative essays (no-hardcoding doctrine).
 
-    The engine's default pipeline extracts the subject (e.g. "AI") and
-    returns a generic definition, ignoring the evaluative query framing.
-    This function catches that case and generates an answer that directly
-    addresses the evaluative dimension.
-
-    NOTE: responses use only the detected evaluative keyword, avoiding its
-    opposite — this ensures cross-turn consistency when multiple evaluative
-    questions about the same subject are asked.
+    Previously returned 6 authored templates ("i don't think {subj} is
+    inherently good or bad...") regardless of what the system actually knew.
+    Returns None so the engine's learned stance/graph pipeline answers from
+    real beliefs or abstains honestly.
     """
-    t = _norm(text).rstrip("?.")
-    # C-fix (round 2026-08-08b): this function answers EVALUATIVE QUESTIONS
-    # ("do you think AI is good?"). A first-person declarative self-report that
-    # merely CONTAINS the word "good" (e.g. "a good chili crisp changed
-    # everything") is NOT an evaluative question — routing it here produced the
-    # canned "i don't think <junk> is inherently good or bad" hedge on a
-    # personal disclosure. Require a genuine interrogative frame (a '?' or a
-    # leading auxiliary) so statements fall through to the honest pipeline.
-    _interrogative = (text.rstrip().endswith("?")
-                      or bool(re.match(
-                          r"^(what|who|when|where|why|how|which|is|are|do|"
-                          r"does|did|can|could|would|should|will|may|might|"
-                          r"am|have|has|had)\b", t)))
-    if not _interrogative:
-        return None
-    # Evaluative dimensions: (adjective, response_template)
-    EVAL_DIMS = [
-        ("beneficial", "i think {subj} has many beneficial applications — it can help with things like healthcare, education, and productivity. like any tool, its impact depends on how we choose to use it."),
-        ("harmful", "i think {subj} is a tool whose outcomes depend on how it's used. there are certainly risks and challenges to navigate, but its potential for good is significant."),
-        ("good", "i don't think {subj} is inherently good or bad — it depends on context, use, and perspective. what aspects are you curious about?"),
-        ("bad", "i don't think {subj} is inherently good or bad — it depends on context, use, and perspective. what aspects are you curious about?"),
-        ("dangerous", "{subj} can be risky in certain contexts, but it also has many positive and constructive uses. it really depends on how it's applied."),
-        ("safe", "{subj} is generally safe in normal contexts, though nothing is without some level of risk entirely."),
-    ]
-    for dim_name, tpl in EVAL_DIMS:
-        if dim_name not in t:
-            continue
-        # Extract the subject — the noun phrase the evaluative
-        # dimension is predicated on. "Do you think AI is beneficial"
-        # -> "ai", not "you think ai".
-        subj = None
-        # Pattern 1: "[do you think] X is [dim]" or "is X [dim]"
-        m = re.search(
-            r"(?:do\s+you\s+think\s+|is\s+|are\s+)([a-z][a-z]+(?:\s+[a-z]+){0,3}?)"
-            r"\s+is\s+" + dim_name + r"\b",
-            t)
-        if m:
-            cand = m.group(1).strip()
-            cand = re.sub(r"^(the|a|an|my|your|our|this|that)\s+", "", cand)
-            if cand and len(cand) >= 2:
-                subj = cand
-        if not subj:
-            # Pattern 2: "X [is/are] [dim]" — but not "is X [dim]" which
-            # pattern 1 already handles. This catches "AI is beneficial"
-            # where X appears before "is".
-            m = re.search(
-                r"(?:^|\s)([a-z][a-z]+(?:\s+[a-z]+){0,3}?)\s+is\s+" + dim_name + r"\b",
-                t)
-            if m:
-                cand = m.group(1).strip()
-                cand = re.sub(r"^(the|a|an|my|your|our|this|that|do|does)\s+", "", cand)
-                if cand and len(cand) >= 2:
-                    subj = cand
-        if not subj:
-            # Pattern 3: "what about X" / "regarding X"
-            m = re.search(r"\b(?:about|regarding)\s+([a-z]+(?:\s+[a-z]+){0,3}?)$", t)
-            if m:
-                subj = m.group(1).strip()
-        if not subj:
-            # Fallback: last content word before the evaluative keyword
-            idx = t.find(dim_name)
-            if idx >= 0:
-                before = t[:idx]
-                words = re.findall(r"[a-z]+", before)
-                for w in reversed(words):
-                    if w not in _STOP and len(w) >= 3:
-                        subj = w
-                        break
-        if not subj:
-            subj = "it"
-        return tpl.format(subj=subj)
     return None
 
 
 def answer_self_evaluation(text: str) -> Optional[str]:
-    """Handle meta-cognitive questions about own knowledge, limitations,
-    and curiosity. Returns a reflective answer with self-evaluation
-    keywords, or None if the text is not a self-evaluation query.
+    """Retired canned self-evaluation essays (no-hardcoding doctrine).
+
+    Returns None so engine_self_query._route_self_query answers from live
+    cognitive state (proposition count, curiosity gaps, replay stats).
     """
-    t = _norm(text).rstrip("?.")
-    # "Do you know everything about X?" patterns
-    if re.search(r"\bdo you know everything\b", t) or \
-       re.search(r"\b(do you|are you)\s+(know|understand|have)\s+(all|everything|every)\b", t):
-        return (
-            "no, i definitely don't know everything — my knowledge "
-            "is limited to what i've learned and what i can access. "
-            "i'm still learning and there's a lot i don't know yet.")
-    # "What don't you know that you wish you knew more about?"
-    if re.search(r"\bwhat don't you know\b", t) or \
-       re.search(r"\bwish you knew more\b", t) or \
-       re.search(r"\bwhat (are|is) (your |the )?(limits?|limitations|gaps?|blind spots?)\b", t):
-        return (
-            "i'm curious about a lot of things i don't fully "
-            "understand yet — how consciousness works, the full "
-            "history of human knowledge, and the deeper patterns "
-            "in the world that aren't easily captured by language. "
-            "i'd love to explore and discover more.")
-    # "What can't you do?" / "What are your limitations?"
-    if re.search(r"\bwhat can'?t you do\b", t) or \
-       re.search(r"\b(limitations|weaknesses|flaws|can'?t)\s+(as|being|of)\s+(an ai|a robot|you)\b", t):
-        return (
-            "i can't experience the world directly — i learn from "
-            "text and data, not from living. i don't have persistent "
-            "memory between conversations unless it's saved, and i "
-            "can't always tell when i'm wrong. those are limits i'm "
-            "aware of and trying to work around.")
-    # "Do you know [specific topic]?" — not all-knowing check
-    if re.search(r"\bdo you (know|understand)\s+(about\s+|what\s+)?", t) and \
-       re.search(r"\b(quantum|physics|math|history|science|philosophy|psychology|coding|programming)\b", t):
-        return (
-            "i know some things about that, but my understanding "
-            "is far from complete. i can share what i've learned "
-            "if you're curious.")
     return None
 
 

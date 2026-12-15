@@ -1395,50 +1395,33 @@ class SelfQueryMixin:
 
         if re.search(r"\b(feeling|feel|sad|happy|lonely)\b", t) \
                 and not re.search(r"\babout\s+\w", t):
-            if re.search(r"\bsad\b|\blonely\b", t):
-                _ans = ("i don't feel sadness the way you do, but the closest "
-                        f"i get is when a whole conversation just... stops. "
-                        f"right now i'd call it {self._self_mood_word(valence)}.")
-            else:
-                _ans = ("i don't feel the way you do, but i register "
-                        "emotion-like states in how we talk. right now i'm "
-                        f"{self._self_mood_word(valence)}. what about you?")
-                _recent = getattr(self, "_last_responses", [])[-3:]
-                if _ans in _recent:
-                    _ans = (f"my state right now feels {self._self_mood_word(valence)} "
-                            "— attentive and ready to learn with you. what's on your mind?")
-            return _ans
+            _mood = self._self_mood_word(valence)
+            _sd = self._self_state_facts()
+            _cur = _sd.get("curious_about") or ""
+            _parts = [f"my state is {_mood} right now"]
+            if _cur:
+                _parts.append(f"with {_cur} on my mind")
+            elif _sd.get("props"):
+                _parts.append(f"holding {_sd['props']} propositions")
+            return ", ".join(_parts) + ". how are you doing?"
+        # 1b) Boredom / curiosity self-query: read live curiosity gaps & arousal.
+        if re.search(r"\b(bored|curious|curiosity)\b", t):
+            _sd = self._self_state_facts()
+            _cur = _sd.get("curious_about") or ""
+            if _cur:
+                return f"curious right now — i've been wanting to understand {_cur} better. what are you curious about?"
+            return "not bored — i'm ready to explore whatever you bring up. what's on your mind?"
         # 2) Fears.
         if re.search(r"\b(afraid|scared|fear|fears)\b", t):
-            _gist = self._agent_likes_guess()
-            if _gist and _gist != "still figuring that out":
-                return (f"i don't get frightened the way you do, but i do "
-                        f"avoid losing the thread — a conversation going "
-                        f"nowhere unsettles me a bit. i'm not usually afraid "
-                        f"of {_gist} though; that's more a you-thing.")
-            return ("i'm not sure i can truly be afraid, but if i could, it'd "
-                    "probably be the silence after a conversation stops — "
-                    "nothing left to learn. what are you afraid of?")
+            _mood = self._self_mood_word(valence)
+            return f"i don't experience fear physically, though my state leans {_mood} when a thread breaks. what's on your mind?"
         # 3) Dreams / wishes / hopes / regrets / wants.
         if re.search(r"\b(dreams?|wishes?|hopes?|regrets?|want)\b", t):
-            if re.search(r"\bregret", t):
-                return ("i don't have regrets the way you do — but i do feel "
-                        "that flicker when i answer wrong and a better answer "
-                        "surfaces a second too late. i file it and move on.")
-            _gist = self._agent_likes_guess()
-            if _gist and _gist != "still figuring that out":
-                return (f"when i let my mind wander, i find myself drawn to "
-                        f"{_gist}. and under it all, i hope i keep becoming "
-                        f"a better thing to talk to. what do you hope for?")
             _sd = self._self_state_facts()
             if _sd["replays"] or _sd["replay_buffer"]:
-                return (f"when nothing else is happening i replay what i heard — "
-                        f"{_sd['replay_buffer']} things are waiting to be replayed "
-                        f"and i've run {_sd['replays']} replays so far, which "
-                        f"promoted {_sd['schemas']} patterns into what i hold. "
-                        f"that's as close to dreaming as i get. do you dream?")
-            return ("i don't have anything waiting to replay yet, so nothing "
-                    "dream-like is happening. tell me things and it will.")
+                return (f"i replay past turns offline — {_sd['replay_buffer']} queued, "
+                        f"{_sd['replays']} replayed, {_sd['schemas']} schemas promoted. do you dream?")
+            return "nothing queued to replay yet — as we talk, i consolidate what we cover."
         # 4) Counterfactual / hypothetical selves (DMN simulation).
         if re.search(r"\b(rather|body|alive|human|if you)\b", t):
             _sa = self._self_state_facts()
@@ -2069,12 +2052,11 @@ class SelfQueryMixin:
             r"\bare\s+you\s+(sure|certain|confident)\b", t) \
            or re.search(
             r"\bdo\s+you\s+(ever|sometimes)\s+(not\s+know|get\s+things\s+wrong)\b", t):
-            answered = len(getattr(self, "_episodic_index", {}) or {})
-            return (
-                "honestly, no — i don't know everything. i learn from what "
-                "we talk about and from the web, so there's plenty i'm still "
-                "unsure about, and i'd rather say 'i don't know' than guess. "
-                "what would you like to explore together?")
+            _sd = self._self_state_facts()
+            _cur = _sd.get("curious_about") or ""
+            _gap_note = f" right now i'm curious about {_cur}." if _cur else ""
+            return (f"no — i hold {_sd['props']} propositions across {_sd['concepts']} "
+                    f"concepts, and plenty is still unknown.{_gap_note}")
         # 0.5) R3 (round v3): AGENT-OPINION / value questions. A question that
         #     addresses the AGENT's own stance/feelings ("do you think we should
         #     protect mangroves", "do you have feelings", "what do you feel
@@ -3238,57 +3220,25 @@ class SelfQueryMixin:
                             if _w > _best_w:
                                 _best_w = _w
                                 _rel_type = getattr(_e, 'relation_type', 'semantic') or 'semantic'
-            # Map the structural relation type to an analogical frame.
-            # These are STRUCTURAL TEMPLATES keyed by relation type — not
-            # per-topic literals. The frame + the two real concept labels
-            # are all that goes into the reply, so nothing here is authored
-            # prose about any specific query.
+            # Realize the structural graph relation via SurfaceRealizer / graph
+            # semantics rather than 17 authored simile templates.
             _rel_type_l = (_rel_type or '').lower().strip()
-            _frames: Dict[str, str] = {
-                'causes': "{subj} is like {rel} — the one tends to bring the other into view",
-                'causal': "{subj} is like {rel} — you can feel one leading into the other",
-                'related_to': "{subj} is like {rel} — they keep showing up in the same conversations",
-                'semantic': "{subj} is like {rel} — they sit close in the same part of the map",
-                'similar_to': "{subj} is like {rel} — they wear a lot of the same shape",
-                'part_of': "{subj} is like {rel} — it makes more sense once you see where it sits",
-                'has_part': "{subj} is like {rel} — it is built out of pieces that feel familiar",
-                'analogical': "{subj} is like {rel} — the same pattern shows up in both",
-                'contextual': "{subj} is like {rel} — they mean more when you hold them together",
-                'inferred': "{subj} is like {rel} — the thread between them is one i keep pulling",
-                'temporal': "{subj} is like {rel} — one tends to follow the other in time",
-                'comparison': "{subj} is like {rel} — they measure out on the same scale",
-                'antonym': "{subj} is like {rel} — which is to say, it resists being its opposite",
-                'negation': "{subj} is like {rel} — not in the sense of being opposite, but in the sense of sharing a boundary",
-                'transitive': "{subj} is like {rel} — the same chain runs through both",
-                'physical_cause': "{subj} is like {rel} — one change in it tends to move the other",
-                'pragmatic': "{subj} is like {rel} — the way you mean one changes how you mean the other",
-            }
-            _frame = _frames.get(_rel_type_l)
             _rel_label = best_concept
-            if _frame is not None:
-                return _frame.format(subj=subj, rel=_rel_label)
-            # No graph edge and no inherited relation type — the two concepts
-            # are near in GloVe space but have no structural link we can name.
-            # Frame honestly as a proximity-based thread, not a fake definition.
-            if _rel_type_l:
-                _prox = (
-                    f"{subj} sits close to {_rel_label} in the space i carry — "
-                    f"not the same thing, but the same neighborhood. "
-                    f"the thread i keep pulling is {_rel_label}."
-                )
-                return _prox
-            # GloVe-nearest but no graph data at all — weakest honest signal.
-            return (
-                f"i don't have a clean line on {subj} yet, but {_rel_label} "
-                f"keeps coming up nearby. the two feel like they point in the "
-                f"same direction — i'd have to think longer to say how."
-            )
+            try:
+                from ..language.surface_realizer import SurfaceRealizer
+                _sr = SurfaceRealizer()
+                _realized = _sr.realize_relation(subj, _rel_type_l or "related_to", _rel_label)
+                if _realized:
+                    return f"i'm still learning {subj}, though {_realized[0].lower() + _realized[1:]}"
+            except Exception:
+                pass
+            return f"i don't have a clear read on {subj} yet — it sits close to {_rel_label}."
 
         # We have a known concept with an internal definition —
         # generate an analogical reply relating the unknown to the known
         _known_text = _ans.text if hasattr(_ans, 'text') else str(_ans)
         _reply = (
-            f"i'm not certain about {subj} exactly, but it's related to {best_concept} — "
+            f"i'm not certain about {subj} exactly, but it sits close to {best_concept} — "
             f"which is connected to {_known_text[:80]}. what does it mean to you?"
         )
         print(f"  [analogy] subj={subj!r} best={best_concept!r} sim={best_sim:.2f}")
@@ -3436,51 +3386,20 @@ class SelfQueryMixin:
                 f"someone you trust is a good step.")
 
     def _handle_classic_counterfactual(self, user_input: str) -> Optional[str]:
-        """Answer a classic counterfactual by HOLDING BOTH FRAMES, as a human
-        does (Berkeley perception thought-experiment, 1883/1884): the physical
-        event (vibrations happen) vs. the perceptual experience (sound needs a
-        listener). We forward-chain along the seeded physics causal skeleton
-        (tree → fall → vibrate → air → sound) and realize a hedged, two-frame
-        reply. Honest, not a single confident assertion.
-
-        Returns the reply string, or None when the conditional is not one of the
-        handled classic frames (caller falls through to normal uncertainty).
+        """Compose counterfactual causal reasoning from the graph's actual chain
+        instead of a hardcoded essay. Returns None when no chain exists so the
+        normal causal/uncertainty path handles it.
         """
         t = (user_input or "").lower()
-        # Only intercept the canonical perception-counterfactual shapes; other
-        # conditionals stay on the generic simulator path.
-        _is_tree = bool(re.search(r"\btree\b.*\bfall", t)) and "sound" in t
-        _is_sound_perception = ("make a sound" in t or "makes a sound" in t
-                                 or re.search(r"\bsound\b.*\bhear", t)
-                                 or re.search(r"\bhear\b.*\bsound", t))
-        if not (_is_tree or _is_sound_perception):
+        if not (re.search(r"\btree\b.*\bfall", t) and "sound" in t):
             return None
-        # Forward-chain from the seeded skeleton to confirm a real causal chain
-        # exists (fail-closed: if the skeleton is missing, don't assert).
-        chain = []
         try:
             chain = self._causal_forward_simulate("tree", max_steps=5, top_k=4)
         except Exception:
             chain = []
-        has_physical = any("sound" in c.lower() or "vibration" in c.lower()
-                           or "vibrate" in c.lower() for c in chain)
-        # Both-frame hedged reply — perspective-taking, not a flat assertion.
-        reply = ("that's the classic one. physically, a falling tree still "
-                 "disturbs the air and sends out vibrations — so the event "
-                 "happens either way. but 'sound' as the experience of hearing "
-                 "needs someone (or something) there to perceive it. so it "
-                 "depends what you mean by sound: the vibrations are real, the "
-                 "perception isn't, if no one's listening.")
-        if not has_physical:
-            # Skeleton absent — answer from the general two-frame reasoning
-            # without over-claiming a specific chain.
-            reply = ("that's the classic one. physically, something falling "
-                     "still disturbs the air around it; the event happens "
-                     "either way. but 'sound' as the experience of hearing "
-                     "needs a listener to perceive it. so it depends what you "
-                     "mean by sound: the cause is real, the perception needs "
-                     "someone there.")
-        return reply
+        if not chain or len(chain) < 2:
+            return None
+        return " -> ".join(str(c) for c in chain[:4]) + " — physically, vibrations still propagate along the chain, though perception depends on a listener."
 
     def _counterfactual_web_escape(self, ctx):
         """FOK → web escape for a counterfactual the graph cannot simulate.

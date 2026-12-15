@@ -1063,10 +1063,15 @@ class PrefrontalWorkspace:
         if getattr(self, "vector_fn", None) is None:
             return (regex_qtype, groups)
 
-        # Stage 2 only refines the semantic subtypes it models (+ 'general'
-        # misses). Social/structural/paradox regex results are authoritative.
-        proto_eligible = set(QuestionSubtypeClassifier.SUBTYPE_SEEDS) | {"general"}
-        if regex_qtype not in proto_eligible:
+        # Stage 2 only refines underspecified ('general') queries — NEVER
+        # override an explicit syntactic wh-operator (why/how/what_is/compare/
+        # hypothetical/do_you_know) or misclassify social/gratitude/affect
+        # statements (e.g. "thanks for talking with me") via 64-D cosine.
+        if regex_qtype != "general":
+            return (regex_qtype, groups)
+        _t_strip = (text or "").strip().lower()
+        if re.match(r"^(?:thanks|thank\s+you|thx|cheers|bye|goodbye|hello|hey|hi|"
+                    r"i\s+(?:feel|am|'m|felt)|i'm)\b", _t_strip):
             return (regex_qtype, groups)
 
         if getattr(self, "_qsc", None) is None:

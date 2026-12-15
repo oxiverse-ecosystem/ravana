@@ -4335,6 +4335,8 @@ class MemoryMixin:
             statement = not (user_input or "").strip().endswith("?")
             q = tracker.ask_text(gap, statement=statement)
             tracker.mark_asked(gap.concept, turn)
+            if out and out[-1] not in ".!?":
+                out += "."
             return f"{out} {q}"
         except Exception:
             return response
