@@ -1511,16 +1511,6 @@ class WebLearningMixin(ResponseGenMixin):
         if getattr(self, "_in_compound", False):
             return None
         text = (user_input or "").strip()
-        try:
-            _sr = getattr(self, "_structured_recall", None)
-            if callable(_sr):
-                _sr_ans = _sr(user_input)
-                if _sr_ans:
-                    self._last_strategy = "structured_recall"
-                    self._last_response_strategy = "structured_recall"
-                    return _sr_ans
-        except Exception:
-            pass
         _q_start = bool(re.match(
             r"^(?:what|where|when|why|how|who|which|do|does|did|is|are|"
             r"was|were|can|could|would|should|will|have|has|tell|please)\b",
@@ -1548,6 +1538,16 @@ class WebLearningMixin(ResponseGenMixin):
                 questions.append(t)
         if len(questions) < 2:
             return None
+        try:
+            _sr = getattr(self, "_structured_recall", None)
+            if callable(_sr):
+                _sr_ans = _sr(user_input)
+                if _sr_ans:
+                    self._last_strategy = "structured_recall"
+                    self._last_response_strategy = "structured_recall"
+                    return _sr_ans
+        except Exception:
+            pass
         # PRONOUN RESOLUTION ACROSS THE CONJUNCTION: "what do bees eat and where
         # do they live?" -- the second part's "they" is the first part's topic.
         # Without this the second question was parsed as being about "live".

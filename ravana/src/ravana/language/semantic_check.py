@@ -78,6 +78,9 @@ class SemanticSupport:
         wanted = {w for w in vocab if w}
         path = self._find(glove_dir)
         if path is None:
+            npz_path = self._find_npz(glove_dir)
+            if npz_path is not None:
+                self._load_npz(npz_path, wanted)
             return
         with open(path, "r", encoding="utf-8", errors="ignore") as fh:
             for line in fh:
@@ -102,6 +105,35 @@ class SemanticSupport:
                 if os.path.exists(p):
                     return p
         return None
+
+    @staticmethod
+    def _find_npz(glove_dir: str) -> Optional[str]:
+        candidates = []
+        if glove_dir:
+            candidates.append(os.path.join(glove_dir, "ravana_glove_cache.npz"))
+            candidates.append(os.path.join(os.path.dirname(glove_dir), "ravana_glove_cache.npz"))
+        if _DEFAULT_DIR:
+            candidates.append(os.path.join(os.path.dirname(_DEFAULT_DIR), "ravana_glove_cache.npz"))
+        for p in candidates:
+            if p and os.path.exists(p):
+                return p
+        return None
+
+    def _load_npz(self, npz_path: str, wanted: set) -> None:
+        try:
+            d = np.load(npz_path, allow_pickle=True)
+            words = d["words"].tolist()
+            vecs = d["vecs"].astype(np.float32)
+            self.dim = int(vecs.shape[1]) if vecs.ndim == 2 else self.dim
+            for w, v in zip(words, vecs):
+                wl = str(w).lower()
+                if wanted and wl not in wanted:
+                    continue
+                n = float(np.linalg.norm(v))
+                if n > 0:
+                    self._vecs[wl] = v / n
+        except Exception:
+            pass
 
     @classmethod
     def shared(cls, vocab: Iterable[str]) -> "SemanticSupport":

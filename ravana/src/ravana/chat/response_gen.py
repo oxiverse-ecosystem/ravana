@@ -3269,8 +3269,9 @@ class ResponseGenMixin(ChainWalkerMixin):
                     self._joke_try = 0
                     self._joke_relaxed = False
                     return _retry
-            if not getattr(self, "_joke_relaxed", False):
-                # Second pass over learned concepts, once.
+            elif not getattr(self, "_joke_relaxed", False):
+                # Second pass over learned concepts, once (only from the
+                # innermost frame so outer retry frames don't re-enter).
                 self._joke_relaxed = True
                 self._joke_try = 0
                 _retry2 = self._handle_humor(text)

@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -45,6 +46,10 @@ def _run():
     return out.stdout + out.stderr
 
 
+@pytest.mark.skipif(
+    os.environ.get("RAVANA_OFFLINE") == "1",
+    reason="Requires live web learning on an empty store (RAVANA_OFFLINE=1)",
+)
 def test_a_fresh_store_learns_and_recalls_two_hops():
     text = _run()
     assert "ISA_AXOLOTL" in text, text[-1500:]

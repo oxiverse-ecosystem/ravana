@@ -10291,6 +10291,19 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     _emot = self._emotional_response(None, _disc)
                     if _emot is not None:
                         _resp, _strat = _emot
+                        # Mine personal facts & record the turn even on this
+                        # early affect path so a disclosure like "my dog had
+                        # surgery last month and i am worried" is still
+                        # recallable on later turns.
+                        try:
+                            if getattr(self, "user_model", None) is not None:
+                                self.user_model.mine_personal_facts(user_input)
+                        except Exception:
+                            pass
+                        try:
+                            self._record_own_reply(user_input, _resp, "")
+                        except Exception:
+                            pass
                         self._last_response_strategy = _strat
                         self._last_strategy = _strat
                         self._last_comprehension = parsed
@@ -10536,9 +10549,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         if _is_temporal_q:
             _t_subj = None
             try:
-                _t_subj = self._extract_topic(user_input, None)
+                _t_subj, _ = self._extract_topic(user_input, None)
                 if not _t_subj:
-                    _t_subj = self._clean_scenario_subject(user_input)
+                    _t_subj = self._clean_scenario_subject(user_input, user_input)
             except Exception:
                 _t_subj = None
             if _t_subj:

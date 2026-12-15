@@ -21,6 +21,7 @@ learned edge and the recall it enables), not an implementation detail.
 """
 import os
 import sys
+import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, _ROOT)
@@ -64,6 +65,10 @@ def test_plural_and_singular_reach_the_same_rows():
         eng._learned_props.targets_for("narwhals", "is_a")
 
 
+@pytest.mark.skipif(
+    os.environ.get("RAVANA_OFFLINE") == "1",
+    reason="Requires live web learning to teach pangolin hypernym (RAVANA_OFFLINE=1)",
+)
 def test_naming_a_thing_teaches_its_kind_and_enables_recall():
     """The whole loop: mention -> learn is_a -> recall by category."""
     eng = _engine("_hl4")

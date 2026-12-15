@@ -16,6 +16,7 @@ offer. `force=True` reads the same selector without the budget gate.
 """
 import os
 import sys
+import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, _ROOT)
@@ -42,6 +43,10 @@ def test_what_should_we_learn_next_is_not_a_definition_lookup():
             or "nothing is queued" in reply), reply
 
 
+@pytest.mark.skipif(
+    os.environ.get("RAVANA_OFFLINE") == "1",
+    reason="Requires live web learning to close the quail gap (RAVANA_OFFLINE=1)",
+)
 def test_it_does_not_ask_about_what_it_just_learned():
     eng = _engine("_ci2")
     reply = eng.process_turn("i keep a quail named pip").lower()

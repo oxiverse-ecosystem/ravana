@@ -2404,7 +2404,14 @@ class ReasoningMixin:
                         # real, growing cognition — never authored prose. The
                         # sentiment word is DERIVED from the valence band, so
                         # the reply content comes from state, not a sentence.
-                        ack = _reflective_ack_from_vad(self)
+                        _poss_ack = re.search(
+                            r"\b(?:my|our)\s+([a-z][a-z'\-]{2,})",
+                            (user_input or "").lower(),
+                        )
+                        if _poss_ack:
+                            ack = f"got it — your {_poss_ack.group(1)}. how are you holding up with it?"
+                        else:
+                            ack = _reflective_ack_from_vad(self)
             elif parsed[0] == "favorite":
                 ack = f"noted! i'll remember your favorite {parsed[1]} is {parsed[2]}."
             elif parsed[0] == "name":

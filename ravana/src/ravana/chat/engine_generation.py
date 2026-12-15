@@ -2329,7 +2329,11 @@ class GenerationMixin:
                 self._last_comprehension = _parsed
                 if _parsed.focus:
                     _focus_toks = [w for w in _parsed.focus.split() if len(w) > 1]
-                    if _focus_toks:
+                    _phrase_toks = set(re.findall(r"[a-z']+", _phrase_for_words.lower()))
+                    if _focus_toks and (
+                        not _phrase_toks
+                        or any(w.lower() in _phrase_toks for w in _focus_toks)
+                    ):
                         words = _focus_toks
                 elif _act in ("social", "greeting", "farewell", "gratitude",
                               "affect", "self_query", "request",
