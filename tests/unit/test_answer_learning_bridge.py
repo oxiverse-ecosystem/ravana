@@ -235,6 +235,12 @@ def test_web_direct_answer_learns_from_the_snippet(engine, monkeypatch):
             return _real.learn_text(text, source_url=source_url)
 
     monkeypatch.setattr(engine, "_get_web_to_graph", lambda: _Spy())
+    # The engine is internal-first: if a definition for the subject is already
+    # stored it correctly SKIPS the web. This test is about the learning BRIDGE,
+    # not that policy, so it forces a refresh instead of depending on the shared
+    # store happening to be empty (measured: an earlier run had stored
+    # "speed of light", and the test then failed for the wrong reason).
+    monkeypatch.setenv("RAVANA_WEB_REFRESH_DEFS", "1")
 
     class _FakeSearch:
         def search(self, term, max_results=6, local_only=False):

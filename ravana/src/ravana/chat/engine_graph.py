@@ -658,9 +658,16 @@ class GraphMixin:
         # is simply refused (the surrounding path falls through).
         _toks = (concept or "").strip().lower().split()
         if len(_toks) > 1:
-            _last = _toks[-1]
+            _last, _prev = _toks[-1], _toks[-2]
             _isv = getattr(getattr(self, "comprehender", None), "_is_verb", None)
-            if _isv is not None:
+            # Only a CLAUSE is refused, not a noun phrase whose head happens to be
+            # verb-capable. Measured false positive: "speed of light" was refused
+            # because 'light' is a verb -- and the whole web-direct-answer path then
+            # withheld a valid snippet. A clause has a subject immediately before
+            # the verb; a noun phrase has a function word ("speed OF light").
+            _FUNC = {"of", "in", "on", "for", "the", "a", "an", "at", "by", "with",
+                     "and", "or", "to", "from", "as"}
+            if _prev not in _FUNC and _isv is not None:
                 try:
                     if _isv(_last, ""):
                         return
