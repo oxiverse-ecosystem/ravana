@@ -9630,6 +9630,118 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             pass
         return response
 
+    def _encode_episode(self, user_input: str) -> None:
+        """Deposit this turn's salient concept pairs into hippocampal replay.
+
+        A hippocampal analogue encodes what happened, whether or not it was
+        interesting enough to trigger a reasoning chain. Without this the replay
+        buffer only ever held chain hops, so most conversations left it empty and
+        the system's own report of its "dreams" was truthful but vacuous.
+
+        Salience is structural: content words (not function words), capped at four,
+        paired consecutively. Weight is higher for concepts the system does NOT
+        already know, which is what a novelty signal does -- novel material is what
+        a brain preferentially replays.
+        """
+        _hr = getattr(self, "hippocampal_replay", None)
+        if _hr is None:
+            return
+        # Use the SAME salience filter the curiosity engine uses. Measured: a
+        # hand-rolled content-word filter encoded "tell" and "moves" as episodes
+        # ("tell->sediment", "water->moves" x4), because those are words in the
+        # sentence, not concepts in it. candidate_terms already rejects verbs,
+        # adjectives and closed-class words.
+        words = []
+        try:
+            from ravana.chat.curiosity import candidate_terms as _ct
+            _isv = getattr(getattr(self, "comprehender", None), "_is_verb", None)
+            words = list(_ct(user_input or "", is_verb=_isv))
+        except Exception:
+            words = []
+        if len(words) < 2:
+            words = [w for w in re.findall(r"[a-z]{4,}", (user_input or "").lower())]
+        if len(words) < 2:
+            return
+        _fw = getattr(self, "_STOP_FOR_EPISODE", None)
+        if _fw is None:
+            try:
+                from ravana.chat.constants import FUNCTION_WORDS as _fw
+            except Exception:
+                _fw = set()
+            self._STOP_FOR_EPISODE = _fw
+        content = []
+        # Verbs and adjectives are not what a replay re-runs: a brain replays
+        # SITUATIONS, not its own parts of speech. Measured: without this the
+        # buffer filled with "moves", "weathers", "colonise", "bare".
+        _adjs = set()
+        try:
+            from ravana.chat.constants import KNOWN_ADJS as _adjs
+        except Exception:
+            _adjs = set()
+        # The verb test comes from the EXTRACTOR, which already identifies the
+        # predicate of a sentence. There is no `_is_verb` on this engine's
+        # comprehender (measured: the attribute does not exist), so an earlier
+        # version silently filtered nothing and the buffer kept "moves",
+        # "weathers", "colonise" as if they were concepts.
+        _verbs = set()
+        try:
+            from ravana.language.learned_props import extract_sentence as _ext2
+            for _row in (_ext2(user_input or "") or []):
+                _v = (_row[1] or "").split()
+                if _v:
+                    _verbs.add(_v[0].lower())
+        except Exception:
+            _verbs = set()
+        try:
+            from ravana.chat.constants import KNOWN_VERBS as _kv
+            _verbs |= {v.lower() for v in _kv}
+        except Exception:
+            pass
+        def _isv2(w: str) -> bool:
+            """Verb-ish, including inflections the extractor did not see.
+
+            'colonise' was caught by the extractor's predicate; 'moves' and
+            'weathers' were not, because extraction had chosen a different
+            predicate. Morphology closes that gap: an -s/-ed/-ing word whose stem
+            is a known verb is still a verb, and a replay of a verb is noise.
+            """
+            wl = w.lower()
+            if wl in _verbs:
+                return True
+            if wl.endswith("ing") and len(wl) > 5:
+                return True
+            if wl.endswith("ed") and len(wl) > 4:
+                return True
+            if wl.endswith("s") and not wl.endswith("ss"):
+                stem = wl[:-1]
+                if stem in _verbs or (stem + "e") in _verbs:
+                    return True
+                if len(stem) > 4 and (stem + "e") in _verbs:
+                    return True
+            return False
+        for w in words:
+            if w in _fw or w in _adjs or w in content:
+                continue
+            if _isv2 is not None:
+                try:
+                    if _isv2(w):
+                        continue
+                except Exception:
+                    pass
+            content.append(w)
+            if len(content) >= 4:
+                break
+        if len(content) < 2:
+            return
+        for a, b in zip(content, content[1:]):
+            try:
+                _known = bool(getattr(self, "_concept_keywords", {}).get(a))
+                _hr.add_experience(pair=(a, b), context=(user_input or "")[:120],
+                                   weight=0.4 if _known else 0.9,
+                                   priority=0.3 if _known else 0.7)
+            except Exception:
+                return
+
     def _measure_turn_alignment(self, user_input: str, response: str) -> None:
         """Compute and record the alignment metric for the last few turns.
 
@@ -10062,6 +10174,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # TOP of process_turn, BEFORE any early return. Otherwise short-circuit
         # paths skip both, breaking the determinism contract.
         self.turn_count += 1
+        # EPISODIC ENCODING (hippocampal analogue). Measured defect: the replay
+        # buffer stayed EMPTY through ordinary conversation, so "do you dream?"
+        # honestly answered "nothing is waiting to be replayed". Replay only ever
+        # received reasoning-chain hops, which most turns do not produce. Every
+        # turn is an episode: the concepts it made salient are what would be
+        # replayed later. Deposited here, at the top, so early returns encode too.
+        try:
+            self._encode_episode(user_input)
+        except Exception:
+            pass
         try:
             self.rng.random()
         except Exception:
