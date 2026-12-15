@@ -395,7 +395,8 @@ _FINITE_TARGET = {"is", "are", "was", "were", "has", "have", "had", "will",
                   "refers", "occur", "occurs", "form", "forms", "vary",
                   "varies", "depend", "depends", "come", "comes", "make",
                   "makes", "give", "gives", "show", "shows", "remain",
-                  "remains", "reach", "reaches", "cover", "covers"}
+                  "remains", "reach", "reaches", "cover", "covers",
+                  "classified", "known", "regarded", "considered", "characterized"}
 
 _DET_RE = re.compile(r"^(?:a|an|the)\s+", re.I)
 
@@ -425,8 +426,15 @@ def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]
             subj = " ".join(subj.split()[1:])
         if len(subj) < 3:
             continue
-        if any(ch in subj for ch in "()[]<>|"):
+        if any(ch in subj for ch in "()[]<>|:"):
             continue
+        # "first discovered mid-ocean ridge" -- an ordinal opener is a modifier
+        # of the sentence, not part of the name.
+        if subj.split()[0].lower() in ("first", "second", "third", "fourth",
+                                       "next", "last", "main", "major"):
+            subj = " ".join(subj.split()[1:])
+            if len(subj) < 3:
+                continue
         # A noun phrase does not end with a preposition: "research on | in China"
         # was stored as a subject. Structural, not lexical knowledge.
         while subj.split() and subj.split()[-1].lower() in _SVO_PREPS:
@@ -440,9 +448,27 @@ def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]
             subj = " ".join(subj.split()[:-1])
         # LEADING subordinators are not part of the subject ("Since soil has ..."
         # was stored with the subject "since soil").
+        # "opposite to tributary", "similar to X": the subject carries a
+        # comparison, so the sentence is about a relation between two things.
+        _sl = subj.lower().split()
+        if len(_sl) > 2 and _sl[0] in ("opposite", "similar", "unlike", "like",
+                                       "compared", "relative", "contrary") and \
+                _sl[1] in ("to", "with", "of"):
+            continue
         while subj.split() and subj.split()[0].lower() in (
                 "since", "because", "although", "while", "when", "if", "as",
-                "once", "after", "before", "however", "therefore", "thus"):
+                "once", "after", "before", "however", "therefore", "thus",
+                # leading prepositions and conjunctions: "and silt", "for bogs",
+                # "of bogs", "of oasis" were stored as subjects on holdout pages
+                "and", "or", "but", "for", "of", "in", "on", "at", "by", "from",
+                "with", "to", "than", "such"):
+            subj = " ".join(subj.split()[1:])
+        # "the word canyon" is a comment about the WORD, not about canyons.
+        _sw = subj.lower().split()
+        if len(_sw) > 1 and _sw[0] in ("word", "term", "name", "phrase") and \
+                _sw[1] in ("of", "for"):
+            subj = " ".join(subj.split()[2:])
+        elif len(_sw) > 1 and _sw[0] in ("word", "term"):
             subj = " ".join(subj.split()[1:])
         subj = subj.replace('"', "").strip()
         if len(subj) < 3:
@@ -488,8 +514,27 @@ def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]
             # animals"), so the agent is the test, not the participle.
             if " by " in f" {tgt.lower()} ":
                 continue
+            if len(_tw) == 1 and _tw[0].lower().endswith(
+                    ("ive", "ous", "ful", "al", "ic", "ish", "y", "ant", "ent",
+                     "ar", "ed")):
+                # "Sinkholes is_a common" -- an adjective is not a category.
+                rel_out = "has_property"
             if _head in ("called", "known", "named") or _tw[-1].lower() in (
                     "called", "known", "named", "described"):
+                continue
+            # "unique water chemistry of fens is_a result of the ground water
+            # input" -- an effect is not a kind of thing, and neither is a
+            # process noun followed by "of".
+            if _head in ("result", "effect", "process", "consequence", "product",
+                         "outcome", "means") and " of " in f" {tgt.lower()} ":
+                continue
+            # META-COMMENT ABOUT THE WORD, not a category: "straits is_a converse
+            # of isthmuses", "isthmus and land bridge is_a related terms, with
+            # isthmus having a broader meaning".
+            if _head in ("converse", "opposite", "related", "similar", "synonym",
+                         "antonym", "term", "terms", "word", "words", "name"):
+                continue
+            if " related terms" in f" {tgt.lower()} ":
                 continue
         # A NOUN-PHRASE OBJECT CANNOT OPEN WITH A PARTICIPLE. Measured on a live
         # Bee article: "bee populations | has_part | increased the demand and
@@ -541,6 +586,10 @@ def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]
             if any(x in _FINITE_TARGET for x in _tw0):
                 continue
             # An object does not open on a subordinator or adverb.
+            if _t0 in _SVO_PREPS:
+                # "faults causes of most earthquakes": the span began at the
+                # preposition, so the real object was never captured.
+                continue
             if _t0 in ("since", "because", "although", "however", "therefore",
                        "thus", "also", "still", "yet", "due", "as", "including",
                        "described", "caused", "known", "such"):
@@ -575,6 +624,15 @@ def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]
             if len(_w) > 4 and any(x in ("of", "on", "in", "to", "for", "with")
                                    for x in _w[1:]):
                 rel_out = "has_property"
+        if rel_out == "has_property":
+            # "Sand grains has_property smaller" -- smaller than what? A bare
+            # comparative asserts nothing without its complement.
+            _pw = [w.lower() for w in tgt.split()]
+            if len(_pw) == 1 and _pw[0] in ("smaller", "larger", "greater",
+                                            "higher", "lower", "bigger",
+                                            "longer", "shorter", "faster",
+                                            "slower" "'" "deeper", "wider"):
+                continue
         if rel_out == "has_property":
             # A PROPERTY is a noun phrase or an adjective phrase, never a
             # clause. Measured on holdout pages: "Common types described based
