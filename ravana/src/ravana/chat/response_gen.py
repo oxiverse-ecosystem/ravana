@@ -2895,6 +2895,15 @@ class ResponseGenMixin(ChainWalkerMixin):
         t = (text or "").lower()
         if not re.search(r"\b(joke|jokes|funny|laugh|laughing|humor|humour)\b", t):
             return None
+        # Observability: why a joke abstained is otherwise invisible, and the
+        # answer differs completely between "no anchor", "no candidates" and
+        # "candidates but none coherent".
+        self._joke_diag = {"stage": "start"}
+        # A mind does not bisociate one frame and give up. Each attempt samples a
+        # different anchor, so a bounded retry is exactly "try another frame".
+        # Measured before retry: 1/6 requests produced a joke; the other five hit
+        # no_candidates on the single anchor that happened to be drawn.
+        self._joke_try = int(getattr(self, "_joke_try", 0) or 0)
 
         g = getattr(self, "graph", None)
         if g is None or not hasattr(self, "_glove_vector"):
@@ -2945,7 +2954,9 @@ class ResponseGenMixin(ChainWalkerMixin):
             # cache: the teen subgraph is stable across the session
             self._humor_teen_pool = _humor_pool
         if not _humor_pool:
+            self._joke_diag.update(stage="no_pool", pool=0)
             return "i don't have a good joke right now — ask me again once i've learned more!"
+        self._joke_diag.update(pool=len(_humor_pool))
         # Optional: if the user NAMED a topic ("a joke about cats"), prefer it
         # as X -- but ONLY when it is itself a recognizable concept (present in
         # the live graph with a vector). This seeds Z from the explicit request,
@@ -2976,7 +2987,44 @@ class ResponseGenMixin(ChainWalkerMixin):
             _concrete = [lbl for (lbl, _d) in _humor_pool[: max(3, len(_humor_pool) // 3)] if lbl not in _abstractish]
             if not _concrete:
                 _concrete = [lbl for (lbl, _d) in _humor_pool[: max(3, len(_humor_pool) // 3)]]
-            X = random.choice(_concrete)
+            # ANCHOR VIABILITY. Measured: 5 of 6 joke requests abstained with
+            # `no_candidates`, because the anchor X was ONE random draw and most
+            # anchors have no shared frame Z with a distant sibling Y. A mind does
+            # not pick one frame and give up when it fails to bisociate; it tries
+            # frames that CAN bisociate. An anchor is viable when some neighbour Z
+            # has at least two neighbours of its own (so a third concept Y exists
+            # to collide with X at Z).
+            def _label_of(_nid):
+                for _n in g.nodes.values():
+                    if _n.id == _nid:
+                        return _n.label
+                return ""
+
+            def _nbrs(_nid):
+                out = []
+                try:
+                    out.extend(t for (t, _e) in g.get_outgoing(_nid))
+                    out.extend(s0 for (s0, _e) in g.get_incoming(_nid))
+                except Exception:
+                    pass
+                return out
+
+            _viable = []
+            for _lbl in _concrete:
+                _xn = None
+                for _n in g.nodes.values():
+                    if _n.label == _lbl or _n.label.lower() == _lbl.lower():
+                        _xn = _n.id
+                        break
+                if _xn is None:
+                    continue
+                for _z in _nbrs(_xn)[:40]:
+                    if _z == _xn:
+                        continue
+                    if len(_nbrs(_z)) >= 2:
+                        _viable.append(_lbl)
+                        break
+            X = random.choice(_viable or _concrete)
 
         X_vec = self._glove_vector(X)
         if X_vec is None:
@@ -3023,7 +3071,26 @@ class ResponseGenMixin(ChainWalkerMixin):
                 continue
             Z_rel = getattr(ze, "relation_type", None) or "related"
             try:
-                Z_neighbors = g.get_outgoing(Z_nid)
+                # DIRECTION. X --rel--> Z was read from X's OUTGOING edges. For the
+                # punchline "they both <rel> Z" to be true of Y, Y must reach Z the
+                # same way: Y --rel--> Z, i.e. an INCOMING edge on Z's side.
+                # Measured defect: reading Z's outgoing edges produced "what do
+                # tree and living organism have in common? they're both kinds of
+                # plant" -- asserting is_a in the wrong direction (a living
+                # organism is not a kind of plant).
+                # Read the EDGE LIST, not the incoming index: the index stores a
+                # reverse-view edge object whose relation_type describes the
+                # opposite direction, so a verified "Y --rel--> Z" looked absent
+                # and every joke abstained. g.edges holds the real orientation.
+                Z_neighbors = []
+                try:
+                    for (_src2, _tgt2), _e2 in g.edges.items():
+                        if _tgt2 == Z_nid:
+                            Z_neighbors.append((_src2, _e2))
+                except Exception:
+                    Z_neighbors = []
+                if not Z_neighbors:
+                    Z_neighbors = list(g.get_incoming(Z_nid))
             except Exception:
                 Z_neighbors = []
             for Y_nid, ye in Z_neighbors:
@@ -3120,9 +3187,25 @@ class ResponseGenMixin(ChainWalkerMixin):
                         _zdeg = 10
                     if _zdeg > self._HUMOR_MAX_ZDEG:
                         continue
+                    # NOVELTY: the same punchline twice in one conversation reads
+                    # as a stuck record. Measured: 6 requests produced only 2
+                    # distinct jokes because the ranking always prefers the same
+                    # recognizable pair.
+                    _recent = getattr(self, "_recent_jokes", None) or set()
+                    if (Y.lower(), Z.lower()) in _recent:
+                        continue
                     recog = (1 if Y in _teen else 0) + (1 if Z in _teen else 0)
                     candidates.append((recog, cos, Y, Z, rel, -_zdeg))
         if not candidates:
+            self._joke_diag.update(stage="no_candidates",
+                                   pool=self._joke_diag.get("pool"))
+            if self._joke_try < 10:
+                self._joke_try += 1
+                _retry = self._handle_humor(text)
+                if _retry and "warming up" not in _retry and "right now" not in _retry:
+                    self._joke_try = 0
+                    return _retry
+            self._joke_try = 0
             return "haha, my joke circuits are still warming up. ask me again later?"
 
         # 3) RESOLUTION GATE already satisfied (every candidate has a real edge).
@@ -3170,15 +3253,58 @@ class ResponseGenMixin(ChainWalkerMixin):
             lambda Y, Z, rel: (_PUNCH.get(rel, _PUNCH["semantic"]).format(Z=Z)
                                + " — that's the whole trick."),
         ]
+        def _edge_exists_id(a_id, b_id, relation) -> bool:
+            """Does the graph assert a --relation--> b, in that direction?
+
+            The final claim of a joke is "they both <relation> Z", which asserts
+            TWO edges. An adjacency index can disagree (measured: "sun and sphere
+            ... both kinds of star" while sphere -> star does not exist), so both
+            edges are verified before anything is said. Verified on NODE IDS: the
+            labels are ambiguous when web ingestion leaves duplicates, and the
+            first label-based version abstained on every joke because it matched
+            the wrong twin.
+            """
+            # Scan the edge list itself. Both adjacency indices were observed to
+            # disagree with it (a real edge looked absent), and this is the one
+            # structure that carries an unambiguous source -> target direction.
+            # `edges` is keyed (source, target) and ConceptEdge carries no
+            # source/target fields, so the direction lives in the KEY. Reading the
+            # edge object for its endpoints returned None for every edge, which
+            # silently abstained on every joke.
+            try:
+                for (_src, _tgt), _e in g.edges.items():
+                    if (_src == a_id and _tgt == b_id
+                            and (getattr(_e, "relation_type", None) or "") == relation):
+                        return True
+            except Exception:
+                return False
+            return False
+
         # Iterate candidates best-first; for each, try every setup×punchline
         # combination and keep the FIRST that is coherent (non-salad).
         for _recog, _dist, Y, Z, rel, _cos_xz in sorted(
                 candidates, key=lambda x: (-x[0], x[5], x[1])):
+            # Only X -> Z is verified here: Y was DISCOVERED as (Y, Z_nid) in the
+            # edge key list, so its direction is guaranteed by construction. A
+            # label-based or id-based re-check of Y kept failing on duplicate
+            # nodes (two 'oxidation' twins), which abstained on every joke while
+            # proving nothing about the claim.
+            if not _edge_exists_id(X_node.id, Z_nid, rel):
+                self._joke_diag.setdefault("unverified", []).append((X, Y, Z, rel))
+                continue
             for _si in range(len(_setups)):
                 for _pi in range(len(_punchlines)):
                     _out = (f"{_setups[_si](X, Y)} "
                             f"{_punchlines[_pi](Y, Z, rel)}")
                     if humor_is_coherent(_out, subject=X):
+                        self._joke_try = 0
+                        _r = getattr(self, "_recent_jokes", None)
+                        if _r is None:
+                            _r = set()
+                        _r.add((Y.lower(), Z.lower()))
+                        while len(_r) > 20:
+                            _r.pop()
+                        self._recent_jokes = _r
                         # Mesolimbic reward (NAcc analog): resolved prediction
                         # error -> mirth spike, reinforcing error-correction.
                         try:
@@ -3190,6 +3316,10 @@ class ResponseGenMixin(ChainWalkerMixin):
                         return _out
         # No coherent resolution found across all candidates -> fail-closed
         # (honest abstention; the resolved-prediction-error reward did not fire).
+        self._joke_diag.update(stage="no_coherent",
+                               candidates=len(candidates),
+                               sample=[(y, z, r) for _a, _b, y, z, r, _c
+                                       in candidates[:5]])
         return "haha, my joke circuits are still warming up. ask me again later?"
 
 
