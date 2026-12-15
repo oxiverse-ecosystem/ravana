@@ -3720,6 +3720,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                             if _k[0] == _linked_ent:
                                 _v = getattr(pf.facts[_k], "value", _k[2])
                                 return f"your {_linked_ent}'s name is {_v}."
+                    else:
+                        # NO LINK -> SAY SO. Measured: "what is my hamster called?"
+                        # fell through the resolver and was answered with a web
+                        # definition of the word "called" ("Called is the
+                        # professional network for Christian churches"). When the
+                        # user asks about their own possession, an unknown one is
+                        # an honest gap, never a dictionary lookup.
+                        _asked = re.search(
+                            r"\bmy\s+([a-z][a-z'\- ]{1,20}?)\s+(?:is\s+)?"
+                            r"(?:called|named)\b", q)
+                        _nm = (_asked.group(1).strip() if _asked else "")
+                        if _nm:
+                            return (f"i don't have a name stored for your {_nm}. "
+                                    f"what is it?")
             except Exception:
                 pass
 

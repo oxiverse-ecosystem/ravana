@@ -80,6 +80,10 @@ def main() -> int:
     if not getattr(args, "_keep_root", False):
         import tempfile
         _root = tempfile.mkdtemp(prefix="ravana_probe_")
+        # RAVANA_DATA_DIR, not chdir: the stores anchor themselves to the source
+        # tree by walking up from __file__, so a working-directory change isolates
+        # nothing and the probe kept writing into the real store.
+        os.environ["RAVANA_DATA_DIR"] = _root
         os.chdir(_root)
     lits = prose_literals()
 

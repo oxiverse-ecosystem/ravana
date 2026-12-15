@@ -824,6 +824,63 @@ class MemoryMixin:
     # linker generalizes to entities RAVANA has never seen hard-coded.
     _RECALL_ENTITY_LINK_COS = 0.30  # bar; measured above noise floor (see probe)
 
+    def _hypernym_path(self, child: str, word: str, max_depth: int = 3) -> bool:
+        """Is `word` a hypernym of `child` in what the system has LEARNED?
+
+        Measured problem it solves: the user stores "quail", later asks "what is my
+        bird called?", and cosine similarity cannot help -- cos(quail,bird)=0.373
+        while cos(hamster,quail)=0.354, too close to separate at this embedding
+        width. Taxonomy is the right mechanism, not a fuzzy threshold: if the system
+        has learned "a quail is a small bird", then bird IS reachable from quail by
+        following is_a.
+
+        Walks the learned is_a rows (LearnedProps) and then the graph's is_a edges,
+        breadth-first, to a bounded depth. Returns False when nothing was learned --
+        it never guesses.
+        """
+        c = (child or "").strip().lower()
+        w = (word or "").strip().lower()
+        if not c or not w or max_depth <= 0:
+            return False
+        if c == w:
+            return True
+        heads = set()
+        try:
+            lp = getattr(self, "_learned_props", None)
+            if lp is not None:
+                for tgt in (lp.targets_for(c, "is_a") or []):
+                    tl = (tgt or "").lower()
+                    if not tl:
+                        continue
+                    if w == tl or w in re.findall(r"[a-z']+", tl):
+                        return True
+                    toks = [x for x in re.findall(r"[a-z']+", tl)
+                            if x not in ("a", "an", "the", "small", "large", "kind",
+                                         "type", "sort", "member", "group", "any",
+                                         "of", "some", "many", "several", "other")]
+                    if toks:
+                        heads.add(toks[-1])
+        except Exception:
+            pass
+        try:
+            g = getattr(self, "graph", None)
+            if g is not None:
+                for (src, _tgt), ed in g.edges.items():
+                    if (getattr(ed, "relation_type", "") or "") != "is_a":
+                        continue
+                    a, b = g.get_node(src), g.get_node(_tgt)
+                    if a is None or b is None:
+                        continue
+                    if (a.label or "").lower() != c:
+                        continue
+                    bl = (b.label or "").lower()
+                    if w == bl or w in re.findall(r"[a-z']+", bl):
+                        return True
+                    heads.add(bl)
+        except Exception:
+            pass
+        return any(self._hypernym_path(h, w, max_depth - 1) for h in heads if h != c)
+
     def _link_recall_entity(self, q: str,
                             entity_keys: Set[str]) -> Optional[str]:
         """Resolve a (possibly paraphrased, multi-word) query entity to a stored
@@ -869,6 +926,17 @@ class MemoryMixin:
             # the final threshold below still has to be cleared, so a loose tail
             # overlap still cannot drag an unrelated fact in.
             _head_hit = any(_kw == _qw for _kw in _key_words for _qw in _qwords)
+            if not _head_hit:
+                # TAXONOMY BEFORE COSINE. If the system learned "a quail is a
+                # small bird", the query word "bird" reaches the stored entity
+                # squarely -- and that is a stronger signal than any similarity
+                # score, so it binds here and skips the fuzzy gate entirely.
+                for _qw in _qwords:
+                    try:
+                        if self._hypernym_path(_key, _qw):
+                            return _key
+                    except Exception:
+                        pass
             if not _head_hit:
                 _hv = self._glove_vector(_key_words[0])
                 if _hv is None:

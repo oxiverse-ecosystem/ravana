@@ -830,6 +830,18 @@ class LearnedProps:
 
     def __init__(self, root: str = "") -> None:
         if not root:
+            # RAVANA_DATA_DIR wins. Measured: the root was found by walking UP from
+            # __file__ looking for data/props.jsonl, so it is anchored to the SOURCE
+            # TREE, not the working directory -- which means `os.chdir` does not
+            # isolate anything. Tests and probes silently wrote into the real store,
+            # and an invented fact ("a zorblat is a zorbling") then failed a later
+            # test that asserted it did not exist.
+            _env_root = os.environ.get("RAVANA_DATA_DIR")
+            if _env_root:
+                self.root = _env_root
+                self.path = os.path.join(_env_root, "props.jsonl")
+                self._load()
+                return
             here = os.path.dirname(os.path.abspath(__file__))
             root = here
             for _ in range(8):
