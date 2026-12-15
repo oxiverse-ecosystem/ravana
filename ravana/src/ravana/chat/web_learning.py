@@ -970,7 +970,14 @@ class WebLearningMixin(ResponseGenMixin):
                     # after the structural attempt.
                     text = main.get_text(separator=' ', strip=True)
                 text = re.sub(r'[ \t]+', ' ', text)
-                return text[:5000]
+                # CUT ON A SENTENCE BOUNDARY, not at character 5000: the hard
+                # cut severed a word ("mineralogy a", "their compo") and the
+                # fragment then survived admission as a "target".
+                if len(text) > 5000:
+                    cut = text[:5000]
+                    edge = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+                    text = cut[:edge + 1] if edge > 2000 else cut
+                return text
             else:
                 # Simple regex-based tag stripping
                 text = re.sub(r'<[^>]+>', ' ', html)
@@ -1234,17 +1241,7 @@ class WebLearningMixin(ResponseGenMixin):
                         _t = _t[:-len(_suf)].strip()
                         break
                 _head = _t.split()[-1] if _t else ""
-                _lead = " ".join(x.lower() for x in words[:4])
-                # Inflection is not a different topic: a page about "loess"
-                # talks about "loesses", and requiring the exact form admitted
-                # 1 sentence in 25. Match on a 4-character stem.
-                if _head and len(_head) >= 4:
-                    if _head[:4] not in _lead:
-                        reasons["off-topic"] += 1
-                        continue
-                elif _head and _head not in _lead:
-                    reasons["off-topic"] += 1
-                    continue
+                _stem = _head[:4] if len(_head) >= 4 else _head
             # SPEAKABLE RELATIONS ONLY. `extract_sentence` on web prose invents
             # relations freely (measured: "Clastic rocks are composed of
             # fragments" stored as subject=clastic, relation=rocks), and a row
@@ -1280,6 +1277,15 @@ class WebLearningMixin(ResponseGenMixin):
                 _rows = []
             if not _rows:
                 reasons["extract-empty"] += 1
+                continue
+            # PROVENANCE IS ABOUT THE SUBJECT, NOT A WINDOW. Requiring the topic
+            # stem inside the first four tokens rejected sentences that are
+            # plainly about the topic but name it after a fronted phrase
+            # ("Derived from the German Löss, loess is ...", "In geology, loess
+            # is ..."). Measured, this was the largest refusal bucket. Test the
+            # clause's own subject instead: the row must be ABOUT the topic.
+            if _stem and not any(_stem in str(r[0]).lower() for r in _rows):
+                reasons["off-topic"] += 1
                 continue
             if not all(r[1] in self._SPEAKABLE_RELATIONS for r in _rows):
                 reasons["unspoken-relation"] += 1

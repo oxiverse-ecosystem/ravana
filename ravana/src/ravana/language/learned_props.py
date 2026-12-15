@@ -55,6 +55,21 @@ def _clean(target: str) -> Optional[str]:
     words = t.split()
     if len(words) > MAX_TARGET_WORDS:
         words = words[:MAX_TARGET_WORDS]
+        # CUT AT A PHRASE BOUNDARY. A blind 8-word cut severed modifiers from
+        # their heads: "viscosity due to its relatively low" (silica content
+        # lost), "precipitation in the form of drizzle or very". Back off to the
+        # last preposition/conjunction so the stored phrase is complete.
+        _CUT = {"of", "in", "on", "to", "for", "with", "by", "from", "as",
+                "at", "due", "and", "or", "such"}
+        _end = None
+        for _i in range(len(words) - 1, 1, -1):
+            if words[_i].lower() in _CUT:
+                _end = _i
+                break
+        if _end:
+            words = words[:_end]
+        while words and words[-1].lower() in (_CUT | {"the", "a", "an"}):
+            words.pop()
         t = " ".join(words)
     # Truncation can land on a function word. Dropping the whole row was the
     # wrong repair: "the highest density of any stable element and" ends on
@@ -371,7 +386,16 @@ _DET_TAIL = {"the", "a", "an", "its", "their", "his", "her", "it", "them",
 #: Finite verb forms that cannot sit inside a noun phrase.
 _FINITE_TARGET = {"is", "are", "was", "were", "has", "have", "had", "will",
                   "would", "could", "should", "may", "might", "be", "been",
-                  "being", "do", "does", "did", "can"}
+                  "being", "do", "does", "did", "can",
+                  # Frequent finite verbs that survive inside a captured span.
+                  # Structural vocabulary (grammar), not knowledge: a noun
+                  # phrase cannot contain a verb that agrees with a subject.
+                  "consist", "consists", "contain", "contains", "include",
+                  "includes", "describe", "describes", "described", "refer",
+                  "refers", "occur", "occurs", "form", "forms", "vary",
+                  "varies", "depend", "depends", "come", "comes", "make",
+                  "makes", "give", "gives", "show", "shows", "remain",
+                  "remains", "reach", "reaches", "cover", "covers"}
 
 _DET_RE = re.compile(r"^(?:a|an|the)\s+", re.I)
 
@@ -410,8 +434,17 @@ def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]
         # ...and it does not end on a relative pronoun either ("movements which
         # | causes | uplift" was stored with the relativiser inside the subject).
         while subj.split() and subj.split()[-1].lower() in (
-                "which", "who", "that", "whose", "whom"):
+                "which", "who", "that", "whose", "whom", "commonly", "often",
+                "usually", "generally", "typically", "also", "sometimes",
+                "and", "or", "but", "with"):
             subj = " ".join(subj.split()[:-1])
+        # LEADING subordinators are not part of the subject ("Since soil has ..."
+        # was stored with the subject "since soil").
+        while subj.split() and subj.split()[0].lower() in (
+                "since", "because", "although", "while", "when", "if", "as",
+                "once", "after", "before", "however", "therefore", "thus"):
+            subj = " ".join(subj.split()[1:])
+        subj = subj.replace('"', "").strip()
         if len(subj) < 3:
             continue
         rel_l = rel.lower()
@@ -442,6 +475,11 @@ def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]
         # with a participle is a clause the splitter grabbed, not a category.
         if rel_out == "is_a":
             _tw = tgt.split()
+            # "Dunes is_a most common in desert environments" -- a category is a
+            # kind of thing, not a place where the subject is usually found.
+            if len(_tw) > 4 and any(x in ("in", "on", "at", "near", "than")
+                                    for x in [w.lower() for w in _tw[1:]]):
+                rel_out = "has_property"
             _head = _tw[0].lower() if _tw else ""
             if not _tw or len(_tw) > 8:
                 continue
@@ -477,9 +515,45 @@ def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]
             # adjective in a noun phrase and must be kept -- the gold set caught
             # this over-reach immediately ("elevated flat areas",
             # "warm-blooded animals" were being thrown away).
-            if _t0.endswith("ed") and _t1 in (_DET_TAIL | _SVO_PREPS):
+            _IRREG = {"built", "made", "known", "called", "given", "taken",
+                      "shown", "written", "found", "seen", "done", "said",
+                      "held", "kept", "used", "formed", "produced", "not",
+                      "being", "having"}
+            # A PART is a noun: "rivers has_part sustained human and animal
+            # life" is a clause. For has_part the participle test needs no
+            # determiner to follow -- a physical component is never a participle.
+            if rel_out in ("has_part", "part_of") and \
+                    (_t0.endswith("ed") or _t0 in _IRREG):
                 continue
-            if _t0 in _FINITE_TARGET:
+            if (_t0.endswith("ed") or _t0 in _IRREG) and \
+                    _t1 in (_DET_TAIL | _SVO_PREPS):
+                continue
+            if _t1 in ("from", "by", "of", "as") and (_t0.endswith("ed")
+                                                     or _t0 in _IRREG):
+                continue
+            # A leading adverb is never the head of an object.
+            if _t0 in ("sometimes", "often", "usually", "generally", "typically",
+                       "mainly", "mostly", "largely", "partly", "not"):
+                continue
+            # A FINITE VERB ANYWHERE means the span is a clause: "has_part |
+            # since been recognized as important actors", "has_part | the same
+            # chemical composition and mineralogy". Measured on lichen/basalt.
+            if any(x in _FINITE_TARGET for x in _tw0):
+                continue
+            # An object does not open on a subordinator or adverb.
+            if _t0 in ("since", "because", "although", "however", "therefore",
+                       "thus", "also", "still", "yet", "due", "as", "including",
+                       "described", "caused", "known", "such"):
+                continue
+            if len(_tw0) > 8:
+                continue
+            # A phrase that ENDS on a function word is a truncation: "a wide
+            # range of shapes and forms this" (wrapped text) and "... and
+            # mineralogy a" (5000-char cut mid-word).
+            if _tw0[-1].lower() in (
+                    "this", "that", "which", "who", "it", "they", "their", "its",
+                    "was", "were", "is", "are", "and", "or", "of", "in", "on",
+                    "by", "for", "with", "to", "as", "than", "a", "an", "the"):
                 continue
             # An adverb MODIFIES an adjective inside a noun phrase
             # ("partially enclosed coastal body") and only OPENS a verb phrase
@@ -491,6 +565,21 @@ def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]
             if any(x.endswith("ly") for x in _tw0[2:4]):
                 continue
             if _t1 == "to" and not _t0.endswith(("tion", "ment", "ance")):
+                continue
+        # "X has a great effect on the landscape" / "has a sufficient impact on
+        # the climate" / "has a mean density of 10 per gram": a long phrase
+        # carrying its own preposition describes the subject, it does not
+        # enumerate a part. Measured on river/permafrost/soil prose.
+        if rel_out == "has_part":
+            _w = tgt.split()
+            if len(_w) > 4 and any(x in ("of", "on", "in", "to", "for", "with")
+                                   for x in _w[1:]):
+                rel_out = "has_property"
+        if rel_out == "has_property":
+            # A PROPERTY is a noun phrase or an adjective phrase, never a
+            # clause. Measured on holdout pages: "Common types described based
+            # on the dominant", "decomposed and consist of intact fibre".
+            if any(x in _FINITE_TARGET for x in tgt.split()):
                 continue
         if rel_out == "has_property" and len(tgt.split()) > 8:
             # "the highest density of any stable element and one of the lowest
@@ -538,8 +627,15 @@ def _extract_copula(t: str) -> List[Tuple[str, str, str]]:
                      subj, re.I)
     if _poss and not _DET_RE.match(pred):
         _p = re.split(r"\s+than\s+", pred)[0].strip(" .")
-        return [(_poss.group("own"), "has_property",
-                 f"{_poss.group('attr')} {_p}".strip())]
+        # "slightly greater" says nothing on its own: the attribute is the
+        # property, the comparison is how it stands ("The density of osmium is
+        # slightly greater than iridium" -> osmium has_property density).
+        _p = re.sub(r"^(?:slightly|much|far|significantly|a bit|rather|very)\s+",
+                    "", _p)
+        _p = re.sub(r"^(?:greater|smaller|larger|higher|lower|more|less)\b",
+                    "", _p).strip(" ,")
+        _tgt = f"{_poss.group('attr')} {_p}".strip()
+        return [(_poss.group("own"), "has_property", _tgt)] if _tgt else []
     if low.startswith(("slightly", "much ", "far ", "significantly", "a bit",
                        "more ", "less ", "greater", "smaller", "larger",
                        "higher", "lower", "better", "worse", "similar")):
