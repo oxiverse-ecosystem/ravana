@@ -1023,22 +1023,55 @@ class WebLearningMixin(ResponseGenMixin):
             except Exception:
                 return 0
 
-        text = re.sub(r"\s+", " ", text or "")
+        # NORMALISE BEFORE JUDGING. A wrapped article splits mid-sentence, so
+        # 11 of 25 sentences failed only because they started with a lowercase
+        # letter, and 6 failed on a typographic character (µ, dashes, curly
+        # quotes). Neither is foreign language or bad content.
+        text = text or ""
+        for _src, _dst in (("\u2018", "'"), ("\u2019", "'"), ("\u201c", '"'),
+                           ("\u201d", '"'), ("\u2013", "-"), ("\u2014", "-"),
+                           ("\u2212", "-"), ("\u00a0", " "), ("\u2009", " "),
+                           ("\u200b", ""), ("\u00b5", "u"), ("\u03bc", "u"),
+                           ("\u00b0", " degrees "), ("\u00d7", " x ")):
+            text = text.replace(_src, _dst)
+        text = re.sub(r"\[\s*\d+\s*\]", "", text)     # citation markers
+        # Fold accents instead of rejecting the page: NFKD splits "é" into "e"
+        # plus a combining mark, and dropping the mark leaves the ASCII word.
+        # Measured: 23 sentences of the Osmium article failed on "non-ascii"
+        # alone, i.e. on typography, not on language.
+        try:
+            import unicodedata as _ud
+            text = _ud.normalize("NFKD", text)
+            text = "".join(ch for ch in text if not _ud.combining(ch))
+        except Exception:
+            pass
+        text = re.sub(r"\s+", " ", text)
         # Sentence split that survives abbreviations well enough for prose.
         sents = re.split(r"(?<=[.!?])\s+", text)
         src = f"web:{source_url}" if source_url else "web"
         added = 0
         looked = 0
-        for sent in sents:
+        # Which gate refuses the page? Without counts, tuning admission is
+        # guesswork -- measured, an entire article yielded one sentence and the
+        # reason was invisible.
+        from collections import Counter as _Counter
+        reasons = _Counter()
+        import os as _os
+        for _si, sent in enumerate(sents):
             if looked >= max_sentences or added >= 25:
                 break
             sent = sent.strip()
+            if _os.environ.get("RAVANA_WEB_ADMIT_DEBUG"):
+                print(f"[web-admit-sent] {_si}/{len(sents)} len={len(sent)} {sent[:44]!r}")
             if not (20 <= len(sent) <= 400):
+                reasons["length-chars"] += 1
                 continue
             low = sent.lower()
             if "?" in sent or low in self._NAV_NOISE:
+                reasons["question-or-nav"] += 1
                 continue
             if any(n in low for n in self._NAV_NOISE):
+                reasons["nav-noise"] += 1
                 continue
             # PAGE METADATA, structurally. Measured leak: "according to
             # Britannica, Rocks Basalt By All About Geology - May 14, 2026 245 0
@@ -1047,52 +1080,75 @@ class WebLearningMixin(ResponseGenMixin):
             # bylines, view counts -- not by a list of site names.
             _digits = sum(ch.isdigit() for ch in sent)
             if _digits and _digits / max(1, len(sent)) > 0.08:
+                reasons["digit-ratio"] += 1
                 continue
             if re.search(r"\b(?:according to|posted (?:on|by)|updated|"
                          r"min read|read time|views?|share|comments?|"
                          r"published|author|written by|\u00a9|all rights)\b", low):
+                reasons["metadata"] += 1
                 continue
             if re.search(r"\b(?:january|february|march|april|may|june|july|"
                          r"august|september|october|november|december)\s+"
                          r"\d{1,2},?\s*\d{4}\b", low):
+                reasons["date"] += 1
                 continue
             # DISAMBIGUATION / SEE-ALSO pages are navigation, not knowledge.
             if any(n in low for n in ("disambiguation", "may refer to",
                                       "see also", "redirects here",
                                       "commonly refers to")):
+                reasons["disambiguation"] += 1
                 continue
             # ENGLISH ONLY. Measured: a French page produced
             # "bob | marley | commence sa carrière musicale en 1962" and
             # "les | gneiss | appartiennent généralement aux faciès".
             if any(ord(ch) > 127 for ch in sent):
+                reasons["non-ascii"] += 1
                 continue
             _eng = sum(1 for w in ("the", "of", "is", "are", "was", "were",
                                    "in", "on", "by", "from", "with", "and")
                        if f" {w} " in f" {low} ")
             if _eng < 2:
+                reasons["not-english"] += 1
                 continue
 
             # First/second person belongs to the page's voice, not to a fact
             # about the world ("you can also use..." is marketing, not knowledge).
             if re.search(r"\b(i|we|you|your|our)\b", low):
+                reasons["first-person"] += 1
                 continue
             words = sent.split()
             if not (5 <= len(words) <= 40):
+                reasons["length-words"] += 1
                 continue
             # Subject must not open with a preposition/conjunction: that is a
             # clause fragment ("for | other | uses see Savannah (disambiguation)").
             if words[0].lower() in ("for", "and", "or", "but", "with", "by",
                                     "from", "in", "on", "at", "to", "as", "if",
                                     "when", "while", "les", "des", "der", "la"):
+                reasons["prep-opener"] += 1
                 continue
             # A real declarative sentence starts with a capital and contains a
             # finite verb; page fragments ("has various uses and forms",
             # "Formation Textures & Identification") do not.
             if not sent[0].isupper():
-                continue
+                # A lowercase start after a split is a wrapped continuation,
+                # not a defect: capitalise it and let the other gates judge.
+                sent = sent[0].upper() + sent[1:]
+                words = sent.split()
+                low = sent.lower()
             try:
                 _is_v = getattr(getattr(self, "comprehender", None), "_is_verb", None)
-                if _is_v is not None and not any(_is_v(w.lower()) for w in words[1:12]):
+                # A copula IS a finite verb. The comprehender's verb test answers
+                # False for "is", so this gate refused "Estuary is a partially
+                # enclosed coastal body..." -- the same blind spot that made the
+                # store ignore copulas, one layer up.
+                _FINITE = {"is", "are", "was", "were", "has", "have", "had",
+                           "can", "could", "will", "would", "may", "might",
+                           "must", "does", "do", "did"}
+                if _is_v is not None and not any(
+                        _is_v(x.lower()) or x.lower() in _FINITE
+                        for x in words[1:12]):
+                    reasons["no-verb"] += 1
                     continue
             except Exception:
                 pass
@@ -1107,6 +1163,7 @@ class WebLearningMixin(ResponseGenMixin):
                 else:
                     caps_run = 0
             if caps_run >= 2:
+                reasons["heading-run"] += 1
                 continue
             # SUBJECT PROVENANCE: a page about X mostly states things about X.
             # Measured, without this the store gained "has various | use | and
@@ -1120,8 +1177,16 @@ class WebLearningMixin(ResponseGenMixin):
                         _t = _t[:-len(_suf)].strip()
                         break
                 _head = _t.split()[-1] if _t else ""
-                _lead = " ".join(w.lower() for w in words[:3])
-                if _head and _head not in _lead:
+                _lead = " ".join(x.lower() for x in words[:4])
+                # Inflection is not a different topic: a page about "loess"
+                # talks about "loesses", and requiring the exact form admitted
+                # 1 sentence in 25. Match on a 4-character stem.
+                if _head and len(_head) >= 4:
+                    if _head[:4] not in _lead:
+                        reasons["off-topic"] += 1
+                        continue
+                elif _head and _head not in _lead:
+                    reasons["off-topic"] += 1
                     continue
             # SPEAKABLE RELATIONS ONLY. `extract_sentence` on web prose invents
             # relations freely (measured: "Clastic rocks are composed of
@@ -1136,16 +1201,45 @@ class WebLearningMixin(ResponseGenMixin):
             # sentence is stored only if it contains a realizable relation.
             _rel = self._cue_relation(sent)
             if _rel is None:
+                reasons["no-cue"] += 1
                 continue
-            _rows = [("", _rel, "")]
+            # A page about X does not report "X Xs": if the extractor's verb is
+            # the topic word itself it mis-read a plural subject as a predicate
+            # (measured: "Research on loesses in China ... " -> relation
+            # "loesse_in"). That is a capture error, not a fact.
+            _rel_head = str(_rel).split("_")[0]
+            if topic and _rel_head[:5] == topic.lower().split()[-1][:5]:
+                reasons["topic-as-verb"] += 1
+                continue
+            # ADMISSION MUST MATCH STORAGE. The cue test says "this sentence
+            # could state a relation"; the extractor decides what would actually
+            # be written. Measured: six admitted plateau sentences produced zero
+            # rows, i.e. the gates and the writer disagreed about what is
+            # storable, and the mismatch shows up as silent work.
+            try:
+                from ravana.language.learned_props import extract_sentence as _ext
+                _rows = _ext(sent)
+            except Exception:
+                _rows = []
+            if not _rows:
+                reasons["extract-empty"] += 1
+                continue
+            if not all(r[1] in self._SPEAKABLE_RELATIONS for r in _rows):
+                reasons["unspoken-relation"] += 1
+                continue
             # TARGET SANITY: the object of a relation is a noun phrase. Measured
             # junk: "wetlands | has_part | unique characteristics: they are
             # generally d...". A colon, a semicolon, a bracket or a clause
             # pronoun means the splitter grabbed a clause, not an object.
-            def _clean_target(t: str) -> bool:
+            def _clean_target(t: str, rel: str = "") -> bool:
                 if not t:
                     return True     # cue-based admission carries no target yet
-                if len(t.split()) > 6:
+                # An identity phrase is a noun phrase and can be long
+                # ("partially enclosed coastal body of brackish water"); the
+                # store trims it to a hypernym head when speaking. A 6-word cap
+                # here silently refused the definitional sentence of a page.
+                _cap = 12 if rel == "is_a" else 8
+                if len(t.split()) > _cap:
                     return False
                 if any(c in t for c in (":", ";", "(", ")", '"')):
                     return False
@@ -1153,7 +1247,8 @@ class WebLearningMixin(ResponseGenMixin):
                                             "these", "those", "are", "is", "was"):
                     return False
                 return True
-            if not all(_clean_target(r[2]) for r in _rows):
+            if not all(_clean_target(r[2], r[1]) for r in _rows):
+                reasons["target-shape"] += 1
                 continue
             looked += 1
             try:
@@ -1162,6 +1257,10 @@ class WebLearningMixin(ResponseGenMixin):
                 continue
             if isinstance(n, int) and n > 0:
                 added += n
+            else:
+                reasons["store-refused"] += 1
+        if _os.environ.get("RAVANA_WEB_ADMIT_DEBUG"):
+            print("[web-admit]", dict(reasons), "looked", looked, "added", added)
         return added
 
     def _learn_from_text(self, text: str, topic: str, source_url: str = "",

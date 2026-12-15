@@ -56,7 +56,12 @@ def _clean(target: str) -> Optional[str]:
     if len(words) > MAX_TARGET_WORDS:
         words = words[:MAX_TARGET_WORDS]
         t = " ".join(words)
-    if t.split()[-1].lower() in _BAD_TAIL:
+    # Truncation can land on a function word. Dropping the whole row was the
+    # wrong repair: "the highest density of any stable element and" ends on
+    # "and" only because the cap fell there, and the sentence was thrown away.
+    while t.split() and t.split()[-1].lower() in _BAD_TAIL:
+        t = " ".join(t.split()[:-1])
+    if not t:
         return None
     if len(t) < 3:
         return None
@@ -380,6 +385,14 @@ def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]
             subj = " ".join(subj.split()[1:])
         if len(subj) < 3:
             continue
+        if any(ch in subj for ch in "()[]<>|"):
+            continue
+        # A noun phrase does not end with a preposition: "research on | in China"
+        # was stored as a subject. Structural, not lexical knowledge.
+        while subj.split() and subj.split()[-1].lower() in _SVO_PREPS:
+            subj = " ".join(subj.split()[:-1])
+        if len(subj) < 3:
+            continue
         rel_l = rel.lower()
         # 1. A superlative predicate is a PROPERTY, whoever produced the row.
         if rel_l in ("has_part", "has", "is_a") and \
@@ -400,6 +413,29 @@ def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]
                 head = head[:-1]
             rel_lem = f"{head}_{rest}" if rest else head
             rel_out = _REL_CANON.get(rel_lem, _REL_CANON.get(rel_l, rel_lem))
+        # ── is_a must be a CATEGORY, not a clause ────────────────────────────
+        # Measured on real articles: "Volcanic plateaus is_a produced by
+        # volcanic activity", "Piedmont plateaus is_a bordered on one side by
+        # mountains", "Dissected plateaus is_a highly eroded plateaus cut by
+        # rivers". An identity claim whose object has an AGENT ("by") or opens
+        # with a participle is a clause the splitter grabbed, not a category.
+        if rel_out == "is_a":
+            _tw = tgt.split()
+            _head = _tw[0].lower() if _tw else ""
+            if not _tw or len(_tw) > 8:
+                continue
+            # An identity phrase with an AGENT is a clause. A participle that
+            # MODIFIES a noun is fine ("elevated flat areas", "warm-blooded
+            # animals"), so the agent is the test, not the participle.
+            if " by " in f" {tgt.lower()} ":
+                continue
+            if _head in ("called", "known", "named") or _tw[-1].lower() in (
+                    "called", "known", "named", "described"):
+                continue
+        if rel_out == "has_property" and len(tgt.split()) > 8:
+            # "the highest density of any stable element and one of the lowest
+            # ..." -- a coordinated clause, not one attribute.
+            tgt = re.split(r"\s+and\s+|\s*;\s*", tgt, maxsplit=1)[0].strip(" ,;")
         key = (subj.lower(), rel_out, tgt.lower())
         if key in seen:
             continue
@@ -433,6 +469,25 @@ def _extract_copula(t: str) -> List[Tuple[str, str, str]]:
     low = pred.lower()
     if not pred or low.startswith(_NOT_IDENTITY_OPEN):
         return []
+    # "The density of osmium is slightly greater than that of iridium" states an
+    # attribute OF osmium, not of "the density of osmium". Encyclopedic prose
+    # uses this shape constantly; keeping it whole makes every such question
+    # miss ("what is the density of osmium?" -> nothing).
+    _poss = re.match(r"^(?:the\s+)?(?P<attr>[a-z][\w-]*(?:\s+[a-z][\w-]*)?)\s+"
+                     r"of\s+(?:the\s+)?(?P<own>[a-z][\w-]*(?:\s+[a-z][\w-]*)?)$",
+                     subj, re.I)
+    if _poss and not _DET_RE.match(pred):
+        _p = re.split(r"\s+than\s+", pred)[0].strip(" .")
+        return [(_poss.group("own"), "has_property",
+                 f"{_poss.group('attr')} {_p}".strip())]
+    if low.startswith(("slightly", "much ", "far ", "significantly", "a bit",
+                       "more ", "less ", "greater", "smaller", "larger",
+                       "higher", "lower", "better", "worse", "similar")):
+        # "The density of osmium is slightly greater than that of iridium" is a
+        # comparison, not an identity -- storing "is_a slightly greater than"
+        # made the composer say osmium IS a comparison.
+        return [(subj, "has_property", re.split(r"\s+than\s+", pred)[0].strip())] \
+            if pred else []
     if low.startswith(_SUPERLATIVE_OPEN):
         for pre in _SUPERLATIVE_OPEN:
             if low.startswith(pre):
@@ -440,6 +495,15 @@ def _extract_copula(t: str) -> List[Tuple[str, str, str]]:
                 break
         return [(subj, "has_property", pred)] if pred else []
     pred = _cut_clause(pred)
+    # PROPERTY, NOT CATEGORY. "Loess grains are angular, with little polishing"
+    # is not "loess grains are a kind of angular". If the predicate's first
+    # segment is a bare adjective (no noun head before the comma), the sentence
+    # asserts an attribute.
+    _first = pred.split(",")[0].strip().lower()
+    if len(_first.split()) == 1 and _first.endswith(
+            ("ive", "ous", "ful", "al", "ic", "ish", "ar", "ant", "ent", "y",
+             "ed", "able", "ible")):
+        return [(subj, "has_property", pred)]
     if len(pred.split()) == 1 and not _DET_RE.match(pred):
         if pred.lower().endswith(("ive", "ous", "ful", "al", "ic", "ish")):
             return [(subj, "has_property", pred)]
