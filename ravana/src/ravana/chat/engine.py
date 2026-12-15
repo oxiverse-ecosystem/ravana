@@ -11576,7 +11576,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                             self._last_responses = self._last_responses[-10:]
                         self.notify_user_idle()
                         return _resp
+            # A PERSONAL ack is for a personal statement. "the weather changed
+            # suddenly" is a remark about the world, not a disclosure, and it was
+            # being answered "got it — weather. how are you holding up with it?"
             self._last_strategy = "chat_tentative_learn"
+            self._turn_closed = True
             # DO NOT ECHO. Measured in the live probe:
             #   U: i've had a long day, my exam got moved up a week
             #   A: got it — from what you said, i've had a long day, my exam got
@@ -11585,26 +11589,43 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # and it leaves the speaker to do all the work. A person picks out the
             # bit that matters and asks about it. The topic is taken from the
             # parse, so it is the thing the sentence was ABOUT.
+            # NAME WHAT IT IS ABOUT, SAFELY. Two richer attempts failed here and
+            # both are worth recording: extract_sentence returned "i've had" for
+            # "i've had a long day" and "my sister is_a" for "my sister is
+            # visiting" (leaking an internal RELATION name into speech), and the
+            # parser read "my" as the agent. Casual first-person speech is exactly
+            # where both tools are weakest.
+            #
+            # The reliable cue is structural and shallow: a possessive noun phrase.
+            # "my exam got moved up" -> "your exam". Otherwise the first content
+            # noun. Never a relation name, never the last word of the sentence
+            # ("got it — week").
             _topic = ""
-            try:
-                _tr2 = (self._curiosity_tracker() if hasattr(self, "_curiosity_tracker") else None)
-                _isv3 = getattr(getattr(self, "comprehender", None), "_is_verb", None)
-                if _tr2 is not None:
-                    _cands = [w for w in _tr2.candidate_terms(_cl_txt, is_verb=_isv3)]
-                    _topic = _cands[-1] if _cands else ""
-                if not _topic:
-                    _p3 = self.comprehender.parse(_cl_txt)
-                    _toks = [t for t in re.split(r"\s+", (getattr(_p3, "agent", "") or "").lower())
-                             if t and t not in ("i", "you", "we", "it", "they", "a",
-                                                "an", "the", "my", "your", "that",
-                                                "this", "there")]
-                    _topic = _toks[-1] if _toks else ""
-            except Exception:
-                _topic = ""
-            if _topic:
-                _resp = (f"got it — {_topic}. what's it like for you right now?")
-            else:
-                _resp = "got it. tell me more about what's going on?"
+            _poss = re.search(r"\b(?:my|our)\s+([a-z][a-z'\-]{2,})", _cl_txt.lower())
+            if _poss:
+                _topic = f"your {_poss.group(1)}"
+            if not _topic:
+                try:
+                    _tr2 = (self._curiosity_tracker()
+                            if hasattr(self, "_curiosity_tracker") else None)
+                    _isv3 = getattr(getattr(self, "comprehender", None), "_is_verb", None)
+                    if _tr2 is not None:
+                        _cands = list(_tr2.candidate_terms(_cl_txt, is_verb=_isv3))
+                        if _cands:
+                            _topic = _cands[0]
+                except Exception:
+                    _topic = ""
+            _clause = ""
+            # A PERSONAL ack is for a personal statement. "the weather changed
+            # suddenly" is a remark about the world, and answering it "how are you
+            # holding up with it?" is the machine mistaking a topic for a feeling.
+            _personal = bool(re.search(r"\b(?:i|i'm|i've|i'd|my|our|me)\b",
+                                       (_cl_txt or "").lower()))
+            _ask = ("how are you holding up with it?" if _personal
+                    else "what made you think of that?")
+            _name = _clause or _topic
+            _resp = (f"got it — {_name}. {_ask}" if _name
+                     else "got it. tell me more about that?")
             self._last_responses.append(_resp)
             if len(self._last_responses) > 10:
                 self._last_responses = self._last_responses[-10:]
