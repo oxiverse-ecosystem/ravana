@@ -6259,10 +6259,15 @@ class ResponseGenMixin(ChainWalkerMixin):
                 continue
             if entry is None:
                 # Distributed affect generalization (Barrett 2017): when an OOV
-                # state word sits in a feeling frame ("i feel awful"), project
-                # its embedding against positive/negative affect anchors.
+                # state word sits after an explicit copula/feeling verb ("i feel
+                # awful", "i am miserable") — NEVER bare "i" ("i moved to...") —
+                # project its embedding against positive/negative affect anchors.
+                _has_copula_gov = any(
+                    tokens[j] in _FEEL_COPULA
+                    for j in range(max(0, i - 3), i)
+                )
                 _gfn = getattr(self, "_glove_vector", None)
-                if _gfn is not None and len(w) >= 3 and w not in (
+                if _has_copula_gov and _gfn is not None and len(w) >= 3 and w not in (
                         "here", "there", "fine", "okay", "sure", "ready",
                         "home", "back", "done", "late", "early", "new", "old"):
                     try:

@@ -686,9 +686,14 @@ class DorsalArgumentParser:
                         idx += 1
                         break
                     # Syntactic bootstrapping fallback: if toks is non-empty,
-                    # tok is followed by a preposition, and no known verb
-                    # appears later in this clause, promote tok to predicate.
-                    if (toks and _nxt_tok in _PREPOSITIONS
+                    # tok has verbal inflection (-s/-ed/-ing) and is followed by
+                    # a preposition, and no known verb appears later in this
+                    # clause, promote tok to predicate.
+                    _has_v_infl = (
+                        (tok.endswith("s") and not tok.endswith(("ss", "us", "is", "ness", "less", "ous", "ics", "sis")))
+                        or tok.endswith(("ed", "ing"))
+                    )
+                    if (toks and _has_v_infl and _nxt_tok in _PREPOSITIONS
                             and tok not in _DETERMINERS and tok not in _CONJUNCTIONS
                             and tok not in _WH_WORDS and tok not in _PRONOUNS):
                         _rest_clause = []
@@ -999,11 +1004,11 @@ class DorsalArgumentParser:
             act = self.learned_constructions[low.strip(" !.,?")]
         elif _ACK_RE.match(low) and n <= 3:
             act = "social"
-        elif (any(t in ("i", "i'm", "im", "we", "we're", "my") for t in toks[:4])
-              or (len(toks) <= 10 and any(t in _AFFECT_CUES and (i == 0 or toks[i - 1] not in ("not", "no", "never"))
-                                         for i, t in enumerate(toks)))) and \
-                any(t in _AFFECT_CUES and (i == 0 or toks[i - 1] not in ("not", "no", "never"))
-                    for i, t in enumerate(toks)):
+        elif (not wh and not aux and not (text or "").strip().endswith("?")
+              and (any(t in ("i", "i'm", "im", "we", "we're", "my") for t in toks[:4])
+                   or len(toks) <= 10)
+              and any(t in _AFFECT_CUES and (i == 0 or toks[i - 1] not in ("not", "no", "never"))
+                      for i, t in enumerate(toks))):
             act = "affect"
         elif toks[0] in ("i", "i'm", "im", "we", "we're") and \
                 any(t in ("think", "believe", "feel", "guess", "suppose") for t in toks):

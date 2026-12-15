@@ -7426,7 +7426,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # "i said: i'm not sure..."). Only 2sg agent queries ("remind me what
         # you said", "what did you say/tell me") belong here.
         _is_first_person_recall = bool(re.search(
-            r"\bremind me what you said\b", _q))
+            r"\bremind me what you said\b|"
+            r"\bwhat did i (?:just |already |recently )?(?:tell you|say) about my favorite\b",
+            _q))
         # Gate lives in `_is_agent_self_recall_query` — ONE definition shared with
         # the structured-recall top guard, so the two can never disagree about
         # what counts as an agent-self-recall (round 2026-10-04T0827Z).

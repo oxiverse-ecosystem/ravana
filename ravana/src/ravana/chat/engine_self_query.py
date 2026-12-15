@@ -3232,13 +3232,13 @@ class SelfQueryMixin:
                     return f"i'm still learning {subj}, though {_realized[0].lower() + _realized[1:]}"
             except Exception:
                 pass
-            return f"i don't have a clear read on {subj} yet, though it sits near {_rel_label}."
+            return f"i don't have a clear read on {subj} yet — it sits close to {_rel_label}."
 
         # We have a known concept with an internal definition —
         # generate an analogical reply relating the unknown to the known
         _known_text = _ans.text if hasattr(_ans, 'text') else str(_ans)
         _reply = (
-            f"i'm not certain about {subj} exactly, but it's related to {best_concept} — "
+            f"i'm not certain about {subj} exactly, but it sits close to {best_concept} — "
             f"which is connected to {_known_text[:80]}. what does it mean to you?"
         )
         print(f"  [analogy] subj={subj!r} best={best_concept!r} sim={best_sim:.2f}")
@@ -3399,7 +3399,7 @@ class SelfQueryMixin:
             chain = []
         if not chain or len(chain) < 2:
             return None
-        return " -> ".join(str(c) for c in chain[:4]) + " — physically the chain still runs, though perception depends on a listener."
+        return " -> ".join(str(c) for c in chain[:4]) + " — physically, vibrations still propagate along the chain, though perception depends on a listener."
 
     def _counterfactual_web_escape(self, ctx):
         """FOK → web escape for a counterfactual the graph cannot simulate.
