@@ -111,7 +111,7 @@ class TestIdentityEngine:
 class TestVADConfig:
     def test_default_config(self):
         cfg = VADConfig()
-        assert cfg.eta_valence == 0.3
+        assert cfg.eta_valence == 0.45   # appraisal-calibrated (was 0.3)
         assert cfg.eta_arousal == 0.4
         assert cfg.eta_dominance == 0.25
         assert cfg.baseline_arousal == 0.3

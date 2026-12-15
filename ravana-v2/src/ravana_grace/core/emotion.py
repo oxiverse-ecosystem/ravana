@@ -45,7 +45,12 @@ class VADState:
 class VADConfig:
     """Configuration for VAD dynamics."""
     # Time constants (lower = slower response)
-    eta_valence: float = 0.3
+    # Valence was 0.3 when the stimulus came from a word-polarity sum whose
+    # magnitude was arbitrary. With APPRAISAL-derived stimuli the signal is
+    # calibrated (relevance x congruence in [-1, 1]), so one turn should reach
+    # most of the way to it: measured, 0.3 left a bereavement at -0.17 and it
+    # took four neutral turns to return to baseline.
+    eta_valence: float = 0.45
     eta_arousal: float = 0.4
     eta_dominance: float = 0.25
     
@@ -147,9 +152,23 @@ class VADEmotionEngine:
         c = self.config
         
         # Coupled differential equations
+        # AROUSAL carries a TONIC level. The old target was (stimulus + 0.3*u),
+        # which ignores the baseline, so a turn with no stimulus pulled arousal
+        # DOWN toward 0.08 -- measured, "hi" dropped arousal 0.30 -> 0.18 and a
+        # calm conversation read as drowsiness. Baseline belongs in the target,
+        # not only in the restoring term.
         d_valence = c.eta_valence * (stimulus_valence - self.state.valence) - c.lambda_valence * self.state.valence
-        d_arousal = c.eta_arousal * (stimulus_arousal + 0.3 * uncertainty - self.state.arousal) - c.lambda_arousal * (self.state.arousal - c.baseline_arousal)
-        d_dominance = c.eta_dominance * (stimulus_dominance - self.state.dominance) - c.lambda_dominance * self.state.dominance
+        d_arousal = (c.eta_arousal * (c.baseline_arousal + stimulus_arousal
+                                      + 0.3 * uncertainty - self.state.arousal)
+                     - c.lambda_arousal * (self.state.arousal - c.baseline_arousal))
+        # DOMINANCE is centred on 0.5 (neither in control nor controlled).
+        # Decaying toward 0 made every neutral turn read as submission; measured,
+        # dominance drifted 0.50 -> 0.29 over an ordinary conversation.
+        # 0.0 means "no dominance signal", not "total submission": the scale is
+        # [0, 1] with 0.5 neutral, so the default must be read as neutral.
+        _sd = 0.5 if stimulus_dominance == 0.0 else stimulus_dominance
+        d_dominance = (c.eta_dominance * (_sd - self.state.dominance)
+                       - c.lambda_dominance * (self.state.dominance - 0.5))
         
         # Euler integration
         new_valence = np.clip(self.state.valence + d_valence * dt, -1.0, 1.0)

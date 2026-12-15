@@ -106,6 +106,21 @@ _GAP_BASE_CONF = 0.7       # Gerstenberg 2024: one source = provisional strength
 _GAP_CONF_PER_SOURCE = 0.15  # Gerstenberg 2024: +strength per converging source
 
 
+
+def _recency_penalty(step: int, stamp: int) -> float:
+    """Multiplicative penalty for a topic selected `step - stamp` cycles ago.
+
+    The penalty must never exceed 1: a stamp from another turn domain can be
+    LATER than the current step, and ``0.2 ** -11`` is ~49 million -- that
+    turned the diversity penalty into a reward and made the curiosity selector
+    re-pick the same four concepts on every cycle.
+    """
+    recency = max(0, step - stamp)
+    # +1 so that a topic picked in THIS cycle is already discouraged (0.2) and
+    # the curve stays strictly decreasing.
+    return 0.2 ** (recency + 1)
+
+
 class _null_ctx:
     """No-op context manager for when _graph_lock is absent."""
     def __enter__(self): return self
@@ -637,6 +652,28 @@ class WebLearningMixin(ResponseGenMixin):
             if combined_text:
                 self._extract_definitions(combined_text, query)
 
+            # Falsification memory: a topic that yields nothing twice is not
+            # worth a third cycle. Without this the drive re-researched "rain"
+            # and "media" on every single cycle for the whole burst.
+            try:
+                _subj = query
+                for _suf in (" definition meaning explained", " definition meaning",
+                             " explained overview", " explained"):
+                    if _subj.endswith(_suf):
+                        _subj = _subj[:-len(_suf)].strip()
+                        break
+                _subj = (_subj or "").lower().strip()
+                if _subj:
+                    if not hasattr(self, "_barren_topics"):
+                        self._barren_topics = {}
+                    if new_concepts_added > 0:
+                        self._barren_topics.pop(_subj, None)
+                    else:
+                        self._barren_topics[_subj] = int(
+                            self._barren_topics.get(_subj, 0)) + 1
+            except Exception:
+                pass
+
             if new_concepts_added > 0:
                 return f"learned {new_concepts_added} new things about {query}", combined_text
             else:
@@ -908,11 +945,39 @@ class WebLearningMixin(ResponseGenMixin):
                     tag.decompose()
                 # Try to find main content
                 main = soup.find('article') or soup.find('main') or soup.find('body')
-                if main:
+                if not main:
+                    main = soup
+                # ── PARAGRAPHS, NOT A TEXT DUMP ──────────────────────────
+                # get_text() over the whole body concatenates the infobox, the
+                # IPA pronunciation, table cells and figure captions into one
+                # stream. Measured on Osmium/Loess/Bee: 90-99% of the "words"
+                # counted as prose, yet the first sentence read
+                #   "Chemical element with atomic number 76 (Os) Osmium, 76 Os
+                #    Osmium Pronunciation / ə s , ˈ l ɜː s / ..."
+                # so no sentence began with its subject and every provenance
+                # test failed. Prose lives in <p>; everything else is chrome.
+                for tag in main.find_all(['table', 'figure', 'aside', 'sup',
+                                          'style', 'script', 'nav', 'footer']):
+                    tag.decompose()
+                paras = []
+                for node in main.find_all('p'):
+                    txt = node.get_text(' ', strip=True)
+                    if len(txt.split()) >= 8:      # captions / nav stubs
+                        paras.append(txt)
+                text = "\n".join(paras)
+                if len(text) < 400:
+                    # Some sites keep prose outside <p>. Fall back, but only
+                    # after the structural attempt.
                     text = main.get_text(separator=' ', strip=True)
-                else:
-                    text = soup.get_text(separator=' ', strip=True)
-                return re.sub(r'\s+', ' ', text)[:5000]
+                text = re.sub(r'[ \t]+', ' ', text)
+                # CUT ON A SENTENCE BOUNDARY, not at character 5000: the hard
+                # cut severed a word ("mineralogy a", "their compo") and the
+                # fragment then survived admission as a "target".
+                if len(text) > 5000:
+                    cut = text[:5000]
+                    edge = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+                    text = cut[:edge + 1] if edge > 2000 else cut
+                return text
             else:
                 # Simple regex-based tag stripping
                 text = re.sub(r'<[^>]+>', ' ', html)
@@ -922,6 +987,1060 @@ class WebLearningMixin(ResponseGenMixin):
             return None
 
 
+
+    @staticmethod
+    def _prefix_collision(concept: str, text: str) -> bool:
+        """Is the concept present ONLY as the start of a longer word?
+
+        Measured defect: "what is marl?" answered "a Jamaican reggae singer"
+        because the fetched page was about Bob MARLEY -- the concept matched a
+        PREFIX of a name. This is the precise condition to refuse, and only this
+        one: 602 stored definitions do not name their concept at all because the
+        subject was stripped ("cat -> the only domesticated species of Felidae"),
+        and those are TRUE. Refusing "does not contain the word" would delete
+        real knowledge; refusing "the word only appears inside a longer name"
+        deletes nothing but the collision.
+        """
+        c = (concept or "").strip().lower()
+        if not c or not text or " " in c:
+            return False
+        words = re.findall(r"[a-z0-9']+", text.lower())
+        if c in words or (c + "s") in words or (c + "es") in words:
+            return False
+        return any(w.startswith(c) and len(w) > len(c) for w in words)
+
+    @staticmethod
+    def _names_word(phrase: str, evidence: str) -> bool:
+        """Does `evidence` contain `phrase` as a standalone word or inflection?"""
+        c = (phrase or "").strip().lower()
+        if not c or not evidence:
+            return False
+        words = re.findall(r"[a-z0-9']+", evidence.lower())
+        if " " in c:
+            return c in " ".join(words)
+        if c in words or (c + "s") in words or (c + "es") in words:
+            return True
+        # y -> ies: "estuary"/"estuaries", "city"/"cities".
+        return c.endswith("y") and (c[:-1] + "ies") in words
+
+    def _sentence_context(self, sentence: str):
+        """Mean embedding of a sentence: the vector that identifies its SENSE.
+
+        One context vector per stored definition is what lets two meanings of one
+        word stay apart ("bank" financial vs river) and lets a question's own
+        context choose between them. Measured leave-one-out on 19 polysemous
+        words: 83% selection vs 51% for always answering the dominant sense.
+        """
+        try:
+            import numpy as _np
+            from ravana.language.semantic_check import SemanticSupport
+            toks = [w for w in re.findall(r"[a-z]+", (sentence or "").lower())
+                    if len(w) > 2]
+            if not toks:
+                return None
+            sv = SemanticSupport.shared(toks)
+            vs = [sv.vec(w) for w in toks]
+            vs = [v for v in vs if v is not None]
+            if not vs:
+                return None
+            m = _np.mean(_np.vstack(vs), axis=0)
+            n = _np.linalg.norm(m)
+            return (m / n).tolist() if n else None
+        except Exception:
+            return None
+
+    def _write_definition(self, concept: str, text: str, source: str = "web",
+                          evidence: str = "") -> None:
+        """Record a definition, tolerating hosts that do not carry the full engine.
+
+        `_record_definition` lives on GraphMixin and enforces provenance. A host
+        without it (a test stub, a thin client) must still be able to learn a
+        definition rather than raising AttributeError mid-page.
+        """
+        # THE EVIDENCE MUST NAME THE CONCEPT AS A WORD. Tested on the SOURCE
+        # sentence, not the stored fragment: a fragment legitimately has its
+        # subject stripped ("cat -> the only domesticated species of Felidae"),
+        # so testing the fragment rejects 602 true definitions and accepting it
+        # lets "marl" be answered from a page about Bob MARLEY. The source
+        # sentence is the only place the difference is visible.
+        _ev = evidence or text
+        if not self._names_word(concept, _ev):
+            # Two ways a sentence can legitimately name its topic without saying
+            # the word: (a) its subject is a PRONOUN and the referent came from
+            # the query ("It is a decentralized database." -> blockchain), or
+            # (b) the concept appears only inside a longer name, which is the
+            # collision this gate exists to refuse (marl <- "Bob Marley").
+            if self._prefix_collision(concept, _ev):
+                return
+            if not re.match(r"^(?:it|this|these|they|that|he|she|its)\b",
+                            _ev.strip().lower()):
+                return
+        ctx = None
+        try:
+            ctx = self._sentence_context(_ev)
+        except Exception:
+            ctx = None
+        rec = getattr(self, "_record_definition", None)
+        if callable(rec):
+            try:
+                rec(concept, text, source=source, ctx=ctx)
+            except TypeError:
+                rec(concept, text, source=source)
+            return
+        try:
+            self._definitions[concept] = text
+        except Exception:
+            pass
+
+    #: A definition question, optionally with a qualifying phrase ("river bank").
+    _DEF_Q_RE = None
+
+    def _definition_question_concept(self, text: str) -> str:
+        import re as _re
+        m = _re.match(r"\s*(?:what|who)\s+(?:is|are|was|were)\s+"
+                      r"(?:(?:a|an|the)\s+)?([a-z][a-z'\- ]{1,60}?)\s*\??\s*$",
+                      (text or "").strip(), _re.I)
+        return (m.group(1).strip().lower() if m else "")
+
+    #: A conjunction that joins two INTERROGATIVE clauses, not two noun phrases.
+    _COMPOUND_RE = re.compile(
+        r"\s+(?:and|also|,)\s+(?=(?:what|where|when|why|how|who|which|do|does|"
+        r"did|is|are|was|were|can|tell)\b)", re.I)
+
+    #: Which relation a question ASKS for, from its own surface form.
+    _ASKED_REL = (
+        (r"\bwhere\b.*\b(?:live|grow|found|located)\b|\bwhere\b.*\?$", "located",
+         ("live", "lives", "lived", "grow", "grows", "grew", "found", "in ",
+          "on ", "located", "habitat", "native", "range", "region")),
+        # NOTE: "in " was in this cue list and matched "rich in magnesium",
+        # which made a definition pass as a use-answer. A cue must be specific
+        # enough that its presence MEANS the relation.
+        (r"\bwhat\b.*\bused for\b|\bwhat\b.*\bfor\b$", "used_for",
+         ("used ", "used to", "used for", "made into", "employed", "consumed")),
+        (r"\bwhy\b|\bwhat causes\b", "causes",
+         ("because", "cause", "causes", "due to", "leads to", "results in",
+          "so that", "reason")),
+        (r"\bwhat\b.*\beat\b|\bfood\b", "eats",
+         ("eat", "eats", "feed", "feeds", "diet", "prey", "consume", "nectar",
+          "pollen", "food")),
+        (r"\bwhat\b.*\bmade of\b|\bwhat\b.*\bcomposed of\b", "made_of",
+         ("made", "composed", "consists", "contains", "built", "formed")),
+    )
+
+    def _asked_relation(self, question: str):
+        q = (question or "").lower()
+        for pat, rel, cues in self._ASKED_REL:
+            if re.search(pat, q):
+                return rel, cues
+        return None, ()
+
+    def _answers_asked_relation(self, question: str, answer: str,
+                                subject: str = "") -> bool:
+        """Does the reply actually address the relation the question asked?
+
+        Measured defect: "where do bees live?" and "what do bees eat?" were both
+        answered with the IDENTITY sentence ("bees is the only extant members of
+        the tribe Apini"), and "what is basalt used for?" with basalt's
+        definition. The reply was topical but not an answer: it named the subject
+        and asserted something else.
+
+        A definition ("X is a Y") is never an answer to a where/why/used-for
+        question, so the identity shape is disqualifying on its own.
+        """
+        rel, cues = self._asked_relation(question)
+        if rel is None:
+            return True
+        text = (answer or "").lower()
+        head = (subject or question or "").strip().lower().split()
+        head = head[-1] if head else ""
+        # SAME SENTENCE, SUBJECT FIRST. A long Britannica answer mentions "used"
+        # somewhere, which made a containment test report the definition as an
+        # answer -- the very fallacy this check exists to remove. The relation
+        # cue has to occur AFTER the subject, inside one sentence.
+        for sent in re.split(r"(?<=[.!?])\s+", text):
+            body = " " + sent + " "
+            if rel == "located":
+                m = re.search(r"\b(?:live|grow|found|occur|located)\w*\b"
+                              r".{0,80}\b(?:in|on|near)\b", body)
+                if m and (not head or body.find(head) <= m.start()):
+                    return True
+                continue
+            for cue in cues:
+                # WORD BOUNDARIES. "eat" is inside "sweat bees", which made a
+                # sentence about identifying bees pass as an answer to
+                # "what do bees eat?". A cue is a WORD.
+                m = re.search(r"\b" + re.escape(cue.strip()) + r"\b", body)
+                if m and (not head or body.find(head) <= m.start()):
+                    return True
+        return False
+
+    _APPOSITIVE = re.compile(
+        r",\s*(?:also\s+|sometimes\s+|commonly\s+|formerly\s+|now\s+)?"
+        r"(?:called|known as|named|referred to as|or)\s+[^,.]{1,60}(?=,)", re.I)
+
+    @staticmethod
+    def _strip_appositives(sent: str) -> str:
+        """Drop "X, also called Y, are Z" appositives so the predicate survives.
+
+        Measured: the first sentence of the Pangolin article is
+            "Pangolins , also called scaly anteaters , are mammals of the order
+             Pholidota"
+        and the extractor read it as `pangolins | called | scaly anteaters are
+        mammals of the order Pholidota` -- the appositive consumed the predicate,
+        so the is_a that would have taught "pangolin is a mammal" never appeared
+        and the whole page yielded zero rows. This is a GRAMMAR rule (the English
+        appositive construction), not topic knowledge.
+        """
+        out = re.sub(r"\s+", " ", sent or "").strip()
+        # PARENTHETICALS ARE NOT PREDICATES. Measured: the Axolotl article opens
+        # "The axolotl ( / IPA / ; from Classical Nahuatl: ... ; Ambystoma
+        # mexicanum ) is a salamander ..." and nothing extracted. The bracket
+        # content is pronunciation and synonymy, not the claim.
+        out = re.sub(r"\([^()]{0,200}\)", " ", out)
+        for _ in range(2):
+            new = WebLearningMixin._APPOSITIVE.sub("", out)
+            if new == out:
+                break
+            out = new
+        # tidy the seam: a comma left immediately before a verb/auxiliary is
+        # spurious -- "Pangolins, are mammals" must read "Pangolins are mammals".
+        out = re.sub(r",\s+(?=(?:is|are|was|were|has|have|had|can|may|will|"
+                     r"includes?|contains?|consists?|lives?|grows?)\b)", " ", out)
+        out = re.sub(r"\s+([,.;:])", r"\1", out)
+        out = re.sub(r"\s{2,}", " ", out)
+        # a leading/trailing dangling comma from the removal
+        out = re.sub(r"^\s*,\s*", "", out)
+        out = re.sub(r"\s*,\s*(?=[A-Z])", ", ", out)
+        return out.strip()
+
+    _CLAIM_CUTS = (",", ";", " typically ", " which ", " that ", " that are ",
+                   " often ", " usually ", " generally ", " and ", " by ")
+
+    @classmethod
+    def _claim_prefixes(cls, sent: str):
+        """Yield progressively shorter prefixes of a sentence, longest first.
+
+        Measured: "Salamanders are a group of amphibians typically characterized by
+        their lizard-like appearance" extracts NOTHING, while "Salamanders are a
+        group of amphibians." extracts `salamanders | is_a | group of amphibians`.
+        The claim is complete at the copula phrase; everything after it is a
+        modifier. Cutting at a structural boundary is grammar, not topic knowledge.
+        """
+        cur = re.sub(r"\s+", " ", (sent or "").strip())
+        yield cur
+        for _ in range(4):
+            cut = len(cur)
+            for marker in cls._CLAIM_CUTS:
+                i = cur.find(marker)
+                if i >= 12:
+                    cut = min(cut, i)
+            if cut >= len(cur):
+                break
+            cur = cur[:cut].strip().rstrip(",;")
+            if len(cur) < 15:
+                break
+            yield cur
+
+    def _learn_entity_hypernym(self, entity: str, max_per_turn: int = 1) -> int:
+        """When the user names something unfamiliar, learn WHAT KIND of thing it is.
+
+        Measured gap: the user says "i keep a quail named pip", RAVANA asks "you
+        mentioned quail — what is it?", and nothing ever answers its own question.
+        Later, "what is my bird called?" cannot resolve, because recall needs the
+        taxonomy edge (quail is_a bird) that was never learned -- and cosine
+        similarity cannot substitute for it (cos(quail,bird)=0.373 vs
+        cos(hamster,quail)=0.354, indistinguishable).
+
+        This closes the loop the curiosity question opens: read the entity's article
+        and keep the is_a rows. Bounded deliberately -- one entity per turn, only
+        when nothing is known about it, so the conversation is never held hostage to
+        the network.
+        """
+        ent = (entity or "").strip().lower()
+        if not ent or len(ent) < 3 or not getattr(self, "_allow_entity_learning", True):
+            return 0
+        # The per-turn budget applies to TOP-LEVEL learning; the one-hop recursion
+        # is already bounded by _hypernym_depth and must not be starved by it.
+        if (getattr(self, "_entity_learned_this_turn", 0) >= max_per_turn
+                and not getattr(self, "_hypernym_depth", 0)):
+            return 0
+        # A FRESH ENGINE HAS NO PROP STORE YET. Measured: on a clean data
+        # directory `_learned_props` did not exist, so every write below raised
+        # AttributeError inside a bare except and the whole learning path was a
+        # silent no-op exactly when it mattered most -- the first thing ever
+        # learned.
+        lp = getattr(self, "_learned_props", None)
+        if lp is None:
+            try:
+                from ravana.language.learned_props import LearnedProps
+                lp = LearnedProps()
+                self._learned_props = lp
+            except Exception:
+                return 0
+        try:
+            if lp is not None:
+                if lp.targets_for(ent, "is_a"):
+                    return 0
+                # a definite article / pronoun is not an entity
+                if ent in ("this", "that", "they", "them", "there", "what",
+                           "which", "something", "anything", "someone"):
+                    return 0
+        except Exception:
+            pass
+        try:
+            url = ("https://en.wikipedia.org/wiki/"
+                   + ent.replace(" ", "_").capitalize())
+            text = self._fetch_article_text(url, timeout=8)
+        except Exception:
+            return 0
+        if not text:
+            return 0
+        before = 0
+        try:
+            before = int(self._learned_props.count())
+        except Exception:
+            pass
+        # TARGETED: the general admission pipeline is tuned to refuse prose that
+        # might be misleading, and it refused this page entirely (0 rows). For the
+        # ONE thing this method needs -- the entity's hypernym -- read the opening
+        # sentences, strip appositives, and keep the row the extractor confirms is
+        # an is_a. add_sentence still enforces every schema invariant (subject must
+        # be named in the sentence, target must be a noun phrase, duplicates drop).
+        _kept = 0
+        # IMPORT LOCALLY: this module never imported extract_sentence at top level,
+        # so the call below raised NameError and the surrounding bare except turned
+        # the entire targeted path into a silent zero. Third time in this codebase
+        # that a swallowed exception hid a missing name.
+        from ravana.language.learned_props import extract_sentence as _extract
+        try:
+            _sents = re.split(r"(?<=[.!?])\s+", text)[:12]
+            for _s in _sents:
+                _clean = self._strip_appositives(_s.strip())
+                if not (20 <= len(_clean) <= 400):
+                    continue
+                _kept_here = 0
+                for _cand in self._claim_prefixes(_clean):
+                    for _row in (_extract(_cand) or []):
+                        _subj, _rel, _tgt = (_row[0] or "").lower(), _row[1], _row[2]
+                        if _rel != "is_a" or not _tgt:
+                            continue
+                        if ent not in _subj and _subj not in ent:
+                            continue
+                        _kept_here += self._learned_props.add_sentence(
+                            _cand, source="web")
+                        break
+                    if _kept_here or self._learned_props.targets_for(ent, "is_a"):
+                        break
+                _kept += _kept_here
+        except Exception:
+            _kept = 0
+        # ALREADY KNOWN IS SUCCESS. add_sentence returns 0 for a duplicate key, so
+        # a store that already holds the taxonomy looked like a failure and the
+        # turn's budget was spent re-fetching the same page. What matters is
+        # whether the edge is present, not whether this call created it.
+        if not _kept:
+            try:
+                if self._learned_props.targets_for(ent, "is_a"):
+                    _kept = 1
+            except Exception:
+                pass
+        if _kept:
+            self._entity_learned_this_turn = getattr(
+                self, "_entity_learned_this_turn", 0) + 1
+            # ONE HOP FURTHER. A taxonomy that stops at the nearest parent cannot
+            # answer a question about the class above it: axolotl -> "species of
+            # mole salamander" leaves "what is my amphibian called?" unanswerable.
+            # Learning the parent's own parent (bounded: one extra fetch, depth 1)
+            # is how a hierarchy becomes walkable instead of a single edge.
+            if getattr(self, "_hypernym_depth", 0) < 1:
+                heads = []
+                try:
+                    for _t in (self._learned_props.targets_for(ent, "is_a") or []):
+                        _toks = [x for x in re.findall(r"[a-z']+", (_t or "").lower())
+                                 if x not in ("a", "an", "the", "species", "kind",
+                                              "type", "sort", "group", "member",
+                                              "of", "small", "large", "mole")]
+                        if _toks:
+                            heads.append(_toks[-1])
+                except Exception:
+                    heads = []
+                if heads:
+                    _prev = getattr(self, "_hypernym_depth", 0)
+                    self._hypernym_depth = _prev + 1
+                    try:
+                        self._learn_entity_hypernym(heads[-1])
+                    finally:
+                        self._hypernym_depth = _prev
+            return _kept
+        try:
+            self._learn_propositions_from_text(text, url, topic=ent)
+        except Exception:
+            return 0
+        try:
+            after = int(self._learned_props.count())
+        except Exception:
+            after = before
+        added = max(0, after - before)
+        # Only a page that actually TAUGHT something consumes the turn's budget.
+        # Measured: the user's pet NAME ("momo") was the first candidate, its page
+        # fetch returned nothing useful, the budget was spent, and the species
+        # ("pangolin") was never tried -- so the taxonomy never appeared.
+        if added:
+            self._entity_learned_this_turn = getattr(
+                self, "_entity_learned_this_turn", 0) + 1
+        return added
+
+    def _fetch_relation_answer(self, subject: str, rel: str, cues,
+                               question: str = "") -> Optional[str]:
+        """Go and READ for the relation instead of admitting ignorance first.
+
+        Measured: "where do bees live?" answered "bees is the only extant members
+        of the tribe Apini" (identity, not location), because nothing was stored
+        for live_in. A human does not switch to reciting the definition -- they go
+        and find where bees live. So: fetch the subject's article, keep the
+        sentence that REALISES the asked relation with the subject as its agent
+        (the same test the attribution gate uses), and learn it on the way.
+
+        Returns the answering sentence, or None. Nothing is invented: the sentence
+        comes from the page and is stored with source="web" so it can be cited and
+        later corrected.
+        """
+        subj = (subject or "").strip().lower()
+        if not subj or not getattr(self, "_allow_relation_fetch", True):
+            return None
+        try:
+            url = ("https://en.wikipedia.org/wiki/"
+                   + subj.replace(" ", "_").capitalize())
+            text = self._fetch_article_text(url, timeout=8)
+        except Exception:
+            return None
+        if not text:
+            return None
+        try:
+            sents = re.split(r"(?<=[.!?])\s+", text)
+            sents = self._resolve_pronouns(sents) if hasattr(self, "_resolve_pronouns") else sents
+        except Exception:
+            sents = re.split(r"(?<=[.!?])\s+", text)
+        head = subj.split()[-1]
+        qwords = {w for w in re.findall(r"[a-z]{4,}", (question or "").lower())
+                  if w not in ("what", "where", "when", "does", "they", "them",
+                               "about", "have", "with", "that", "this", "which")}
+        best, best_score = None, 0.0
+        for sent in sents[:80]:
+            sl = sent.lower()
+            if head not in sl or len(sent) > 240 or len(sent) < 25:
+                continue
+            if not self._answers_asked_relation(question or f"where {subj}", sent, subj):
+                continue
+            # Prefer the sentence that talks about what the question talks about.
+            hit = sum(1 for w in qwords if w[:5] in sl)
+            pos = sl.find(head) / max(1, len(sl))
+            score = hit * 2.0 - pos          # earlier subject mention is better
+            if score > best_score:
+                best, best_score = sent.strip(), score
+        if not best:
+            return None
+        try:
+            self._learned_props.add_sentence(best, source="web")
+        except Exception:
+            pass
+        return best
+
+    def _curiosity_intent_answer(self, user_input: str) -> Optional[str]:
+        """Answer "what should we learn next?" from the drive's own state.
+
+        Measured: this was answered "i don't have a definition for next yet — what i
+        found is just a list of things the word can mean", because the question was
+        parsed as a definition request for the word "next". It is not a definition
+        question; it is a question about the system's CURIOSITY, and the system has a
+        drive, a gap queue and a thin-knowledge pool to answer from.
+
+        Fail-open: returns None when the utterance is not that question.
+        """
+        q = (user_input or "").lower().strip()
+        if not re.search(
+                r"\bwhat\s+(?:should|shall|can|could|do)\s+(?:we|you|i)\s+"
+                r"(?:learn|study|read|look\s+into|explore)\b"
+                r"|\bwhat\s+are\s+you\s+curious\s+about\b"
+                r"|\bwhat\s+do\s+you\s+want\s+to\s+learn\b"
+                r"|\bwhat('?s| is)\s+next\s+to\s+learn\b", q):
+            return None
+        # 1) an explicit queue, if the drive has one
+        _topics = []
+        try:
+            _topics = [str(t) for t in (getattr(self, "_curiosity_topics_queue", None) or [])]
+        except Exception:
+            _topics = []
+        if not _topics:
+            try:
+                _topics = [str(t) for t in
+                           (self._auto_select_curiosity_topics(3, force=True) or [])]
+            except Exception:
+                _topics = []
+        # 2) an information gap is also something worth learning
+        if not _topics:
+            try:
+                _tr = (self._curiosity_tracker()
+                       if hasattr(self, "_curiosity_tracker") else None)
+                _gaps = list((getattr(_tr, "gaps", {}) or {}).keys())
+                _topics = _gaps[:3]
+            except Exception:
+                _topics = []
+        if _topics:
+            _first = _topics[0]
+            if len(_topics) > 1:
+                return (f"two things are pulling at me: {_first} and {_topics[1]}. "
+                        f"which should we take first?")
+            return (f"{_first} keeps coming back — i know a little and it feels "
+                    f"thin. shall we dig into that?")
+        # 3) nothing queued: say so honestly and hand the choice back
+        return ("nothing is queued right now — everything i've noticed lately is "
+                "either settled or already learned. what are you curious about?")
+
+    def _compound_answer(self, user_input: str):
+        """Answer every question in a conjoined question, not just the first.
+
+        Measured: "what is water made of and what is it used for?" returned only
+        the definition, and "what do bees eat and where do they live?" returned
+        only the identity. A human answers both, so this splits the utterance on a
+        conjunction that is followed by an interrogative and answers each part.
+
+        Only interrogative clauses split: "salt and pepper" is one topic, and a
+        split there would answer two questions nobody asked.
+        """
+        if getattr(self, "_in_compound", False):
+            return None
+        text = (user_input or "").strip()
+        _q_start = bool(re.match(
+            r"^(?:what|where|when|why|how|who|which|do|does|did|is|are|"
+            r"was|were|can|could|would|should|will|have|has|tell|please)\b",
+            text.lower()))
+        if not _q_start and not text.endswith("?"):
+            return None
+        if "?" in text[:-1]:
+            text_parts = [p.strip() for p in re.split(r"\?\s*", text) if p.strip()]
+        else:
+            text_parts = [text]
+        questions = []
+        for t in text_parts:
+            pieces = [x.strip(" ,;") for x in self._COMPOUND_RE.split(t) if x.strip()]
+            if len(pieces) > 1:
+                for _p in pieces:
+                    if not re.match(
+                            r"^(?:what|where|when|why|how|who|which|do|does|"
+                            r"did|is|are|was|were|can|could|would|should|will|"
+                            r"have|has|tell|please)\b", _p.lower()):
+                        return None
+                questions.extend(pieces)
+            else:
+                if re.match(r"^(?:i|my|our|we|the|a|an|he|she|it|they)\b", t.lower()):
+                    return None
+                questions.append(t)
+        if len(questions) < 2:
+            return None
+        try:
+            _sr = getattr(self, "_structured_recall", None)
+            if callable(_sr):
+                _sr_ans = _sr(user_input)
+                if _sr_ans:
+                    self._last_strategy = "structured_recall"
+                    self._last_response_strategy = "structured_recall"
+                    return _sr_ans
+        except Exception:
+            pass
+        # PRONOUN RESOLUTION ACROSS THE CONJUNCTION: "what do bees eat and where
+        # do they live?" -- the second part's "they" is the first part's topic.
+        # Without this the second question was parsed as being about "live".
+        try:
+            _first = self._definition_question_concept(questions[0])
+            if not _first:
+                _words = [w for w in re.findall(r"[a-z]{3,}", questions[0].lower())
+                          if w not in ("what", "where", "when", "why", "how",
+                                       "does", "do", "did", "the", "and", "are",
+                                       "is", "was", "were", "tell", "about")]
+                _first = _words[-1] if _words else ""
+            if _first:
+                _ftoks = _first.split()
+                _drop = {"called", "named", "known", "name", "do", "does",
+                         "did", "like", "for", "part", "of", "made", "used"}
+                while _ftoks and _ftoks[-1].lower().strip("?.,") in _drop:
+                    _ftoks.pop()
+                _ante = " ".join(_ftoks[-2:]) if len(_ftoks) >= 2 else (
+                    _ftoks[-1] if _ftoks else _first.split()[-1])
+                for _i in range(1, len(questions)):
+                    questions[_i] = re.sub(
+                        r"^\s*(?:what|where|when|why|how)\s+(?:do|does|did|is|"
+                        r"are|was|were)?\s*\b(they|them|it|these|those|she|her|he|him|his)\b",
+                        lambda m: m.group(0).replace(m.group(1), _ante),
+                        questions[_i], flags=re.I)
+                    questions[_i] = re.sub(
+                        r"\b(they|them|it|these|those|she|her|he|him|his)\b",
+                        _ante, questions[_i], flags=re.I)
+        except Exception:
+            pass
+        answers = []
+        self._in_compound = True
+        try:
+            for q in questions[:3]:
+                try:
+                    a = self.process_turn(q if q.endswith("?") else q + "?")
+                except Exception:
+                    a = ""
+                a = (a or "").strip()
+                if a and a not in answers:
+                    answers.append(a)
+        finally:
+            self._in_compound = False
+        if len(answers) < 2:
+            return None
+        return "  ".join(answers)
+
+    def _sense_answer(self, user_input: str):
+        """Answer a definition question from the SENSE the question is about.
+
+        Two mechanisms, both measured before being wired in:
+          * senses are separated by their evidence context (83% leave-one-out
+            selection vs 51% for always answering the dominant sense);
+          * when the question gives no context of its own and two senses are
+            plausible, the honest reply is a question, not a guess.
+
+        Returns a reply string when it should override the normal path, else None
+        (having possibly pointed `_definitions` at the better sense).
+        """
+        concept = self._definition_question_concept(user_input)
+        if not concept:
+            return None
+        st = getattr(self, "_definition_store", None)
+        if st is None:
+            return None
+        cands = [c for c in st.alternatives(concept) if c.get("ctx")]
+        if len(cands) < 2:
+            # "river bank" -> the store holds "bank"
+            head = concept.split()[-1]
+            if head != concept:
+                cands = [c for c in st.alternatives(head) if c.get("ctx")]
+                concept = head
+            if len(cands) < 2:
+                return None
+        # CONTENT WORDS ONLY. A short question is dominated by its frame and by
+        # the ambiguous word itself ("what is a bass guitar?" -> mostly "what is
+        # a bass"), which made the fish sense win over the guitar. Drop both.
+        import re as _re
+        _frame = {"what", "who", "which", "tell", "about", "the", "and", "for",
+                  "does", "mean", "means", "define", "definition", "is", "are",
+                  "was", "were", "of", "in", "on", "to", "a", "an", "you", "me",
+                  "please", "explain", "describe", "meaning", "word", "term"}
+        _cw = [x for x in _re.findall(r"[a-z]+", user_input.lower())
+               if x not in _frame and x not in concept.split() and len(x) > 2]
+        qctx = self._sentence_context(" ".join(_cw)) if _cw else None
+        text, ambiguous = st.select_by_context(concept, qctx)
+        if ambiguous:
+            return (f"hmm, {concept} could mean a few different things "
+                    f"— which one do you mean?")
+        if text:
+            try:
+                dict.__setitem__(self._definitions, concept, text)
+            except Exception:
+                self._definitions[concept] = text
+        return None
+
+    _PRONOUNS_PL = ("they", "these", "those")
+    _PRONOUNS_SG = ("it", "this", "that")
+
+    def _resolve_pronouns(self, sentences):
+        """Replace an anaphoric subject with its antecedent before extraction.
+
+        Measured defect: "Since soil has a tremendous range of available niches
+        and habitats, it contains a prominent part of the Earth's genetic
+        diversity" was filed as `habitats | has_property | ...` -- the clause
+        after the comma opened with "it", so the splitter took whatever noun
+        preceded it as the subject and the FACT was attached to the wrong
+        concept.
+
+        Two structural cues, no knowledge: RECENCY (the most recently mentioned
+        subject) and NUMBER (they/these -> plural antecedent, it/this ->
+        singular). Within a sentence, the antecedent is the subject of the clause
+        BEFORE the pronoun.
+        """
+        from ravana.language.learned_props import extract_sentence as _ext
+
+        def _subject_of(text):
+            try:
+                rows = _ext(text)
+            except Exception:
+                return ""
+            if not rows:
+                return ""
+            cand = rows[0][0]
+            if not cand or cand.lower() in ("it", "this", "that", "they", "these"):
+                return ""
+            return cand
+
+        out = []
+        last_sg, last_pl = "", ""
+        for sent in sentences:
+            s2 = sent
+            # (a) sentence-initial pronoun -> previous sentence's subject
+            m = re.match(r"^\s*(It|This|That|These|They|Those)\b", s2)
+            if m:
+                tok = m.group(1).lower()
+                repl = last_pl if tok in self._PRONOUNS_PL else last_sg
+                if repl:
+                    s2 = repl + s2[m.end():]
+            # (b) medial pronoun after a comma -> subject of the clause before it
+            for _pron in ("it", "they", "these", "this"):
+                _pat = re.compile(r",\s*" + _pron + r"\s+", re.I)
+                if _pat.search(s2):
+                    before = _pat.split(s2, maxsplit=1)[0]
+                    ante = _subject_of(before) or (
+                        last_pl if _pron in ("they", "these") else last_sg)
+                    if ante:
+                        s2 = _pat.sub(f", {ante} ", s2, count=1)
+            out.append(s2)
+            subj = _subject_of(s2) or _subject_of(sent)
+            if subj:
+                if subj.lower().endswith("s") and not subj.lower().endswith("ss"):
+                    last_pl = subj
+                else:
+                    last_sg = subj
+        return out
+
+    #: Page chrome that survives sentence splitting on real articles.
+    #: Relation vocabulary that appears inside row tails: it is a predicate word,
+    #: never a thing to research.
+    _RELATION_WORD_TOKENS = frozenset({
+        "used", "including", "included", "called", "known", "named", "made",
+        "found", "forms", "formed", "refers", "means", "said", "given", "taken",
+        "different", "right", "left", "same", "various", "certain", "other",
+        "others", "many", "most", "some", "such", "each", "every",
+    })
+
+    #: PAGE CHROME. Web-navigation vocabulary is a closed class: it names parts
+    #: of a document, never a thing in the world. Measured: the object-referent
+    #: pool admitted "website", "site", "sources" straight out of page tails.
+    _CHROME_TOKENS = frozenset({
+        "website", "site", "sites", "web", "webpage", "page", "pages", "online",
+        "internet", "http", "https", "www", "com", "org", "sources", "source",
+        "archived", "google", "guides", "guide", "access", "wiktionary",
+        "wikipedia", "months", "click", "here", "read", "more", "share",
+        "privacy", "cookie", "cookies", "terms", "login", "subscribe",
+    })
+
+    #: Relations the composer can actually realise into a sentence. A row outside
+    #: this vocabulary is stored knowledge that can never be said, so the web
+    #: path does not store it.
+    _SPEAKABLE_RELATIONS = frozenset({
+        "is_a", "subclass_of", "instance_of", "kind_of", "type_of",
+        "causes", "used_for", "has_part", "part_of", "located_in",
+        "made_of", "has_property", "produces", "requires", "eats",
+        "lives_in", "border_to", "grows_in", "composed_of",
+    })
+
+    #: Surface cue -> relation, mirroring what the composer can realise. Order
+    #: matters: more specific cues first ("is made of" before "is").
+    _REL_CUES = (
+        (r"\bis (?:made|composed) of\b|\bconsists of\b", "made_of"),
+        (r"\bis used (?:for|to|as)\b|\bused for\b", "used_for"),
+        (r"\bcauses?\b|\bleads to\b|\bresults in\b", "causes"),
+        (r"\bgrows? (?:in|on)\b", "grows_in"),
+        (r"\blives? in\b|\binhabits\b", "lives_in"),
+        (r"\bis (?:a|an)\b|\bare (?:a|an)?\b", "is_a"),
+        (r"\bhas\b|\bhave\b|\bcontains?\b", "has_part"),
+        (r"\bis (?:located|found) in\b|\blies in\b", "located_in"),
+        (r"\bproduces?\b|\bgenerates?\b", "produces"),
+        (r"\bborders?\b", "border_to"),
+    )
+
+    @classmethod
+    def _cue_relation(cls, sentence: str):
+        """The simplest relation this sentence actually realises, or None."""
+        low = (sentence or "").lower()
+        for pat, rel in cls._REL_CUES:
+            if rel in cls._SPEAKABLE_RELATIONS and re.search(pat, low):
+                return rel
+        return None
+
+    _NAV_NOISE = ("click here", "read more", "cookie", "privacy policy",
+                  "terms of use", "all rights reserved", "subscribe",
+                  "sign up", "log in", "advertisement", "share this",
+                  "follow us", "download", "skip to", "copyright",
+                  "javascript", "browser", "wikipedia", "wiktionary")
+
+    def _learn_propositions_from_text(self, text: str, source_url: str = "",
+                                      max_sentences: int = 15,
+                                      topic: str = "") -> int:
+        """Feed declarative sentences from a fetched page into the prop store.
+
+        Written through `LearnedProps.add_sentence`, so every invariant that
+        governs chat knowledge governs web knowledge too: subject must be named
+        in the sentence's own evidence, targets must be noun phrases, and
+        duplicate (subject, relation, target) keys are dropped.
+
+        Returns the number of NEW rows stored (used as a yield signal, so a page
+        that teaches nothing is not treated as a success).
+        """
+        store = getattr(self, "_learned_props", None)
+        if store is None:
+            try:
+                from ravana.language.learned_props import LearnedProps
+                store = LearnedProps()
+                self._learned_props = store
+            except Exception:
+                return 0
+
+        # NORMALISE BEFORE JUDGING. A wrapped article splits mid-sentence, so
+        # 11 of 25 sentences failed only because they started with a lowercase
+        # letter, and 6 failed on a typographic character (µ, dashes, curly
+        # quotes). Neither is foreign language or bad content.
+        text = text or ""
+        for _src, _dst in (("\u2018", "'"), ("\u2019", "'"), ("\u201c", '"'),
+                           ("\u201d", '"'), ("\u2013", "-"), ("\u2014", "-"),
+                           ("\u2212", "-"), ("\u00a0", " "), ("\u2009", " "),
+                           ("\u200b", ""), ("\u00b5", "u"), ("\u03bc", "u"),
+                           ("\u00b0", " degrees "), ("\u00d7", " x ")):
+            text = text.replace(_src, _dst)
+        text = re.sub(r"\[\s*\d+\s*\]", "", text)     # citation markers
+        # Fold accents instead of rejecting the page: NFKD splits "é" into "e"
+        # plus a combining mark, and dropping the mark leaves the ASCII word.
+        # Measured: 23 sentences of the Osmium article failed on "non-ascii"
+        # alone, i.e. on typography, not on language.
+        try:
+            import unicodedata as _ud
+            text = _ud.normalize("NFKD", text)
+            text = "".join(ch for ch in text if not _ud.combining(ch))
+        except Exception:
+            pass
+        text = re.sub(r"\s+", " ", text)
+        # Sentence split that survives abbreviations well enough for prose.
+        sents = re.split(r"(?<=[.!?])\s+", text)
+        # RESOLVE ANAPHORA BEFORE EXTRACTION: a pronoun is not a subject, and
+        # filing a clause under whatever noun preceded the pronoun attaches the
+        # fact to the wrong concept (see _resolve_pronouns).
+        try:
+            sents = self._resolve_pronouns(sents)
+        except Exception:
+            pass
+        src = f"web:{source_url}" if source_url else "web"
+        added = 0
+        looked = 0
+        # Which gate refuses the page? Without counts, tuning admission is
+        # guesswork -- measured, an entire article yielded one sentence and the
+        # reason was invisible.
+        from collections import Counter as _Counter
+        reasons = _Counter()
+        import os as _os
+        for _si, sent in enumerate(sents):
+            if looked >= max_sentences or added >= 25:
+                break
+            sent = sent.strip()
+            # APPOSITIVE STRIPPING before any gate runs: "Pangolins , also called
+            # scaly anteaters , are mammals" must be judged and extracted as
+            # "Pangolins are mammals". Measured: without this the page yielded 0
+            # rows and the appositive row was rejected as a bad relation.
+            try:
+                sent = self._strip_appositives(sent)
+            except Exception:
+                pass
+            if _os.environ.get("RAVANA_WEB_ADMIT_DEBUG"):
+                print(f"[web-admit-sent] {_si}/{len(sents)} len={len(sent)} {sent[:44]!r}")
+            if not (20 <= len(sent) <= 400):
+                reasons["length-chars"] += 1
+                continue
+            low = sent.lower()
+            if "?" in sent or low in self._NAV_NOISE:
+                reasons["question-or-nav"] += 1
+                continue
+            if any(n in low for n in self._NAV_NOISE):
+                reasons["nav-noise"] += 1
+                continue
+            # PAGE METADATA, structurally. Measured leak: "according to
+            # Britannica, Rocks Basalt By All About Geology - May 14, 2026 245 0
+            # Pint" passed every earlier gate (ASCII, has function words, has a
+            # cue). Metadata is recognisable by its SHAPE -- digits, dates,
+            # bylines, view counts -- not by a list of site names.
+            _digits = sum(ch.isdigit() for ch in sent)
+            if _digits and _digits / max(1, len(sent)) > 0.08:
+                reasons["digit-ratio"] += 1
+                continue
+            if re.search(r"\b(?:according to|posted (?:on|by)|updated|"
+                         r"min read|read time|views?|share|comments?|"
+                         r"published|author|written by|\u00a9|all rights)\b", low):
+                reasons["metadata"] += 1
+                continue
+            if re.search(r"\b(?:january|february|march|april|may|june|july|"
+                         r"august|september|october|november|december)\s+"
+                         r"\d{1,2},?\s*\d{4}\b", low):
+                reasons["date"] += 1
+                continue
+            # DISAMBIGUATION / SEE-ALSO pages are navigation, not knowledge.
+            if any(n in low for n in ("disambiguation", "may refer to",
+                                      "see also", "redirects here",
+                                      "commonly refers to")):
+                reasons["disambiguation"] += 1
+                continue
+            # ENGLISH ONLY. Measured: a French page produced
+            # "bob | marley | commence sa carrière musicale en 1962" and
+            # "les | gneiss | appartiennent généralement aux faciès".
+            if any(ord(ch) > 127 for ch in sent):
+                reasons["non-ascii"] += 1
+                continue
+            _eng = sum(1 for w in ("the", "of", "is", "are", "was", "were",
+                                   "in", "on", "by", "from", "with", "and")
+                       if f" {w} " in f" {low} ")
+            if _eng < 2:
+                reasons["not-english"] += 1
+                continue
+
+            # First/second person belongs to the page's voice, not to a fact
+            # about the world ("you can also use..." is marketing, not knowledge).
+            if re.search(r"\b(i|we|you|your|our)\b", low):
+                reasons["first-person"] += 1
+                continue
+            words = sent.split()
+            if not (5 <= len(words) <= 40):
+                reasons["length-words"] += 1
+                continue
+            # Subject must not open with a preposition/conjunction: that is a
+            # clause fragment ("for | other | uses see Savannah (disambiguation)").
+            if words[0].lower() in ("for", "and", "or", "but", "with", "by",
+                                    "from", "in", "on", "at", "to", "as", "if",
+                                    "when", "while", "les", "des", "der", "la"):
+                reasons["prep-opener"] += 1
+                continue
+            # A real declarative sentence starts with a capital and contains a
+            # finite verb; page fragments ("has various uses and forms",
+            # "Formation Textures & Identification") do not.
+            if not sent[0].isupper():
+                # A lowercase start after a split is a wrapped continuation,
+                # not a defect: capitalise it and let the other gates judge.
+                sent = sent[0].upper() + sent[1:]
+                words = sent.split()
+                low = sent.lower()
+            try:
+                _is_v = getattr(getattr(self, "comprehender", None), "_is_verb", None)
+                # A copula IS a finite verb. The comprehender's verb test answers
+                # False for "is", so this gate refused "Estuary is a partially
+                # enclosed coastal body..." -- the same blind spot that made the
+                # store ignore copulas, one layer up.
+                _FINITE = {"is", "are", "was", "were", "has", "have", "had",
+                           "can", "could", "will", "would", "may", "might",
+                           "must", "does", "do", "did"}
+                if _is_v is not None and not any(
+                        _is_v(x.lower()) or x.lower() in _FINITE
+                        for x in words[1:12]):
+                    reasons["no-verb"] += 1
+                    continue
+            except Exception:
+                pass
+            # Headings and table rows: two or more capitalised words in a row
+            # that are not the sentence start.
+            caps_run = 0
+            for w in words[1:8]:
+                if w[:1].isupper():
+                    caps_run += 1
+                    if caps_run >= 2:
+                        break
+                else:
+                    caps_run = 0
+            if caps_run >= 2:
+                reasons["heading-run"] += 1
+                continue
+            # SUBJECT PROVENANCE: a page about X mostly states things about X.
+            # Measured, without this the store gained "has various | use | and
+            # forms" and "planets, and | has_part | various uses and forms" --
+            # fragments whose "subject" is whatever the splitter left in front.
+            if topic:
+                _t = topic.lower()
+                for _suf in (" definition meaning explained", " definition meaning",
+                             " explained"):
+                    if _t.endswith(_suf):
+                        _t = _t[:-len(_suf)].strip()
+                        break
+                _head = _t.split()[-1] if _t else ""
+                _stem = _head[:4] if len(_head) >= 4 else _head
+            # SPEAKABLE RELATIONS ONLY. `extract_sentence` on web prose invents
+            # relations freely (measured: "Clastic rocks are composed of
+            # fragments" stored as subject=clastic, relation=rocks), and a row
+            # whose relation has no composer cue can never be spoken. Keep the
+            # canonical relation vocabulary as the single source of truth.
+            # CUE-BASED ADMISSION. `extract_sentence` is the store's own
+            # parser, but on web prose it both misses simple copulas ("Basalt is
+            # a volcanic rock" -> []) and invents relations ("Clastic rocks are
+            # composed of fragments" -> relation "rocks"). Admission is decided
+            # here by the relation CUES the composer uses to speak a row, so a
+            # sentence is stored only if it contains a realizable relation.
+            _rel = self._cue_relation(sent)
+            if _rel is None:
+                reasons["no-cue"] += 1
+                continue
+            # A page about X does not report "X Xs": if the extractor's verb is
+            # the topic word itself it mis-read a plural subject as a predicate
+            # (measured: "Research on loesses in China ... " -> relation
+            # "loesse_in"). That is a capture error, not a fact.
+            _rel_head = str(_rel).split("_")[0]
+            if topic and _rel_head[:5] == topic.lower().split()[-1][:5]:
+                reasons["topic-as-verb"] += 1
+                continue
+            # ADMISSION MUST MATCH STORAGE. The cue test says "this sentence
+            # could state a relation"; the extractor decides what would actually
+            # be written. Measured: six admitted plateau sentences produced zero
+            # rows, i.e. the gates and the writer disagreed about what is
+            # storable, and the mismatch shows up as silent work.
+            try:
+                from ravana.language.learned_props import extract_sentence as _ext
+                _rows = _ext(sent)
+            except Exception:
+                _rows = []
+            if not _rows:
+                reasons["extract-empty"] += 1
+                continue
+            # PROVENANCE IS ABOUT THE SUBJECT, NOT A WINDOW. Requiring the topic
+            # stem inside the first four tokens rejected sentences that are
+            # plainly about the topic but name it after a fronted phrase
+            # ("Derived from the German Löss, loess is ...", "In geology, loess
+            # is ..."). Measured, this was the largest refusal bucket. Test the
+            # clause's own subject instead: the row must be ABOUT the topic.
+            if _stem and not any(_stem in str(r[0]).lower() for r in _rows):
+                reasons["off-topic"] += 1
+                continue
+            if not all(r[1] in self._SPEAKABLE_RELATIONS for r in _rows):
+                reasons["unspoken-relation"] += 1
+                continue
+            # TARGET SANITY: the object of a relation is a noun phrase. Measured
+            # junk: "wetlands | has_part | unique characteristics: they are
+            # generally d...". A colon, a semicolon, a bracket or a clause
+            # pronoun means the splitter grabbed a clause, not an object.
+            def _clean_target(t: str, rel: str = "") -> bool:
+                if not t:
+                    return True     # cue-based admission carries no target yet
+                # An identity phrase is a noun phrase and can be long
+                # ("partially enclosed coastal body of brackish water"); the
+                # store trims it to a hypernym head when speaking. A 6-word cap
+                # here silently refused the definitional sentence of a page.
+                _cap = 12 if rel == "is_a" else 8
+                if len(t.split()) > _cap:
+                    return False
+                if any(c in t for c in (":", ";", "(", ")", '"')):
+                    return False
+                if t.split()[0].lower() in ("they", "it", "which", "that", "this",
+                                            "these", "those", "are", "is", "was"):
+                    return False
+                return True
+            if not all(_clean_target(r[2], r[1]) for r in _rows):
+                reasons["target-shape"] += 1
+                continue
+            looked += 1
+            try:
+                n = store.add_sentence(sent, source=src)
+            except Exception:
+                continue
+            if isinstance(n, int) and n > 0:
+                added += n
+            else:
+                reasons["store-refused"] += 1
+        if _os.environ.get("RAVANA_WEB_ADMIT_DEBUG"):
+            print("[web-admit]", dict(reasons), "looked", looked, "added", added)
+        return added
 
     def _learn_from_text(self, text: str, topic: str, source_url: str = "",
                          train_decoder: bool = False) -> int:
@@ -943,6 +2062,19 @@ class WebLearningMixin(ResponseGenMixin):
         # Sort by frequency, take top 30
         sorted_words = sorted(word_counts.items(), key=lambda x: x[1], reverse=True)
         important_words = [w for w, c in sorted_words[:30]]
+
+        # ── PROPOSITIONS from the page ────────────────────────────────
+        # This is the half that was missing: the web path added CONCEPTS (graph
+        # nodes/edges) and definitions, but never propositions, so nothing it
+        # read could be COMPOSED into an answer. Measured over a 4-minute burst:
+        # nodes 1550 -> 1812, props rows +0. Facts read from a page have to
+        # reach the same store chat writes to, through the same write-time
+        # invariant (a row whose evidence does not name its subject is refused).
+        try:
+            self._learn_propositions_from_text(text, source_url,
+                                               topic=topic)
+        except Exception:
+            pass
 
         # Always add the topic word
         topic_lower = topic.lower().strip()
@@ -1489,6 +2621,22 @@ class WebLearningMixin(ResponseGenMixin):
             score += 0.8
             if len(definition) <= 90:
                 score += 0.4
+        # GENUS-DIFFERENTIA is the canonical shape a human would call a
+        # definition: "X is a KIND of thing". Measured: "quartz is formed by
+        # crystallizing from molten magma" (a process note) outranked "Quartz is
+        # a hard mineral composed of silica", so a re-learn replaced the better
+        # one. Reward the categorical form explicitly.
+        if re.search(r"\b(is|are)\s+(a|an)\s+[a-z]", d):
+            score += 0.6
+        # A definition PREDICATES ITS SUBJECT. Measured: "the reasons it is used
+        # to create quartz countertops, which are a man-made product" scored 1.5
+        # against a real quartz definition's 0.8, so a web-learning round
+        # overwrote the good one. It opens with an article, which the shape bonus
+        # rewards, but its copula is about "it", not about the head noun: the
+        # sentence is a fragment of a discussion of something else.
+        if re.search(r"\b(it|they|this|these|which|who|he|she)\s+"
+                     r"(is|are|was|were|has|have)\b", d[:90]):
+            score -= 1.2
         # Fragments that open with a conjunction / conjunctive adverb / pronoun
         # are run-on clauses, not self-contained definitions.
         if re.match(r"^(but|and|so|thus|therefore|hence|however|moreover|"
@@ -2189,7 +3337,7 @@ class WebLearningMixin(ResponseGenMixin):
                             if self._is_clean_concept_key(concept) and (concept not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(existing)):
                                 # M2-D: never overwrite a protected (authored/project) concept.
                                 if concept not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                    self._definitions[concept] = definition_clean[:200]
+                                    self._write_definition(concept, definition_clean[:200], source="web", evidence=text)
                                 if self._trace_enabled:
                                     print(f"  [definition] Regex match (coherence={coherence:.2f}): {concept} -> {definition_clean[:80]}...")
                             # Mirror to the user's actual term when the matched
@@ -2202,7 +3350,7 @@ class WebLearningMixin(ResponseGenMixin):
                                 if query_topic not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(eq):
                                     # M2-D: protect project concepts from web collisions.
                                     if query_topic not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                        self._definitions[query_topic] = definition_clean[:200]
+                                        self._write_definition(query_topic, definition_clean[:200], source="web", evidence=text)
                         elif self._trace_enabled:
                             print(f"  [definition] OFC rejected (coherence={coherence:.2f}): {concept} -> {definition_clean[:60]}...")
 
@@ -2284,7 +3432,7 @@ class WebLearningMixin(ResponseGenMixin):
                         if self._is_clean_concept_key(concept) and (concept not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(existing)):
                             # M2-D: never overwrite a protected (authored/project) concept.
                             if concept not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                self._definitions[concept] = definition_clean[:200]
+                                self._write_definition(concept, definition_clean[:200], source="web", evidence=text)
                             if self._trace_enabled:
                                 print(f"  [definition] Called pattern match (coherence={coherence:.2f}): {concept} -> {definition_clean[:80]}...")
                         if concept != query_topic and is_relevant and self._is_clean_concept_key(query_topic):
@@ -2292,7 +3440,7 @@ class WebLearningMixin(ResponseGenMixin):
                             if query_topic not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(eq):
                                 # M2-D: protect project concepts from web collisions.
                                 if query_topic not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                    self._definitions[query_topic] = definition_clean[:200]
+                                    self._write_definition(query_topic, definition_clean[:200], source="web", evidence=text)
                         elif self._trace_enabled:
                             print(f"  [definition] OFC rejected (coherence={coherence:.2f}): {concept} -> {definition_clean[:60]}...")
 
@@ -2324,7 +3472,7 @@ class WebLearningMixin(ResponseGenMixin):
                             print(f"  [definition] heuristic REJECTED "
                                   f"(quality 0.0): {query_topic} -> {heur_def[:60]!r}")
                     else:
-                        self._definitions[query_topic] = heur_def[:200]
+                        self._write_definition(query_topic, heur_def[:200], source="web", evidence=text)
 
                     if self._trace_enabled:
                         print(f"  [definition] Heuristic match (coherence={coherence:.2f}): {query_topic} -> {heur_def[:80]}...")
@@ -2696,27 +3844,6 @@ class WebLearningMixin(ResponseGenMixin):
 
 
 
-        for nid, node in list(self.graph.nodes.items()):
-            if not node.label:
-                continue
-            total = 0
-            dormant = 0
-            for tid, edge in self.graph.get_outgoing(nid):
-                total += 1
-                if (nid, tid) in self._dormant_edges:
-                    dormant += 1
-            for src, edge in self.graph.get_incoming(nid):
-                if src == nid:
-                    continue
-                pair = (src, nid)
-                total += 1
-                if pair in self._dormant_edges:
-                    dormant += 1
-            if total > 0:
-                ratios[node.label.lower()] = dormant / total
-        return ratios
-
-
 
     def _compute_dormant_edge_ratio(self) -> Dict[str, float]:
         """Compute dormant edge ratio per concept.
@@ -2804,7 +3931,8 @@ class WebLearningMixin(ResponseGenMixin):
             print(f"  [curiosity] Emergency queue: '{query}' (quality={quality_score:.2f})")
 
 
-    def _auto_select_curiosity_topics(self, max_topics: int = 3) -> List[str]:
+    def _auto_select_curiosity_topics(self, max_topics: int = 3,
+                                      force: bool = False) -> List[str]:
 
         """Autonomously select topics for background research based on curiosity signals.
 
@@ -2816,8 +3944,159 @@ class WebLearningMixin(ResponseGenMixin):
         5. Random graph walk from high-degree hubs (serendipity) - weight 1x
 
         Returns list of topic strings to research."""
-        if not self._curiosity_drive_enabled or not self._bg_learning_active:
+        # `_bg_learning_active` gates SPENDING BUDGET on a research cycle, not
+        # GENERATING a candidate list. Measured: a user asking "what should we learn
+        # next?" got "nothing is queued" even though the drive had thin topics to
+        # offer, because the background thread had not started. `force=True` (an
+        # explicit question) reads the same selector without the budget gate.
+        if not self._curiosity_drive_enabled:
             return []
+        if not self._bg_learning_active and not force:
+            return []
+
+        # ── QUALITY GATE on candidates ────────────────────────────────
+        # Measured over a 5-minute burst: 149 topics tried, and the list was
+        # dominated by scraped page chrome and foreign-language tokens
+        # ("sources", "archived", "google", "site", "guides", "zijn", "het")
+        # plus "philosophy" every single cycle. A curiosity drive that spends
+        # its budget on web boilerplate learns nothing and looks busy; this gate
+        # is what makes the choice of WHAT to learn meaningful.
+        _BOILERPLATE = frozenset("""
+            sources source archive archived google site site map access access
+            guides guide allowed require requires permits permission years year
+            events event data analysis problem problems types type people person
+            science biology philosophy psychology rules rule single utterance
+            definition definitions meaning meanings explained explanation
+            overview summary overviews search results result page pages here
+            click home menu login sign contact privacy terms cookie cookies
+            index main content article read more share print email
+        """.split())
+
+        def _worth_learning(label: str) -> bool:
+            w = (label or "").strip().lower()
+            if len(w) < 4 or w in _BOILERPLATE:
+                return False
+            # A TOPIC IS A THING. Measured proposals: 'early' (an adverb),
+            # 'response' and 'structure' (this system's own vocabulary). The shared
+            # closed-class test is the same one node creation uses.
+            try:
+                from ravana.language.comprehension import _ADVERBIALS
+                if w in _ADVERBIALS:
+                    return False
+            except Exception:
+                pass
+            if w.endswith("ly") and w not in ("family", "ally", "supply", "reply",
+                                              "july", "italy", "monopoly"):
+                return False
+            # Adjectives are descriptions, not things to research: measured
+            # proposals included 'global' and 'north'. Morphology plus the seeded
+            # adjective list, the same test the extraction path uses.
+            try:
+                from ravana.chat.constants import KNOWN_ADJS
+                if w in KNOWN_ADJS:
+                    return False
+            except Exception:
+                pass
+            if w.endswith(("ous", "ful", "ive", "ical", "ary", "ish", "less",
+                           "able", "ible", "al", "ic")):
+                return False
+            if w in ("response", "responses", "output", "input", "token", "tokens",
+                     "concept", "concepts", "node", "nodes", "edge", "edges",
+                     "graph", "label", "labels", "value", "values", "string",
+                     "text", "result", "results", "system", "systems", "user",
+                     "users", "thing", "things", "example", "examples"):
+                return False
+            if not w.isalpha():
+                return False
+            # A topic must be a word the language model of this system knows:
+            # a token outside the embedding vocabulary is page noise, not a
+            # concept ("zijn", "het" from a Dutch page).
+            try:
+                if self._glove_vector(w) is None:
+                    return False
+            except Exception:
+                return False
+            # "Already has a definition" is NOT "already known": measured, every
+            # sampled label in the graph had one, so this test rejected the whole
+            # candidate set and the selector returned nothing at all. A concept
+            # is well covered only when the description is substantial AND the
+            # node has a real typed neighbourhood; a thin one-liner plus two
+            # edges is exactly the gap worth researching.
+            try:
+                _d = ((self._definitions or {}).get(w) or "").strip()
+            except Exception:
+                _d = ""
+            # A NAMED GAP, not an unknown unknown: there must already be
+            # something to attach new knowledge to. Measured, without this the
+            # drive researched "behind", "below", "called", "including",
+            # "months" -- words with no conceptual structure at all.
+            _is_subject = False
+            _is_object = False
+            try:
+                _lp = getattr(self, "_learned_props", None)
+                if _lp is not None:
+                    _keys = list(getattr(_lp, "_keys", ()))
+                    _is_subject = any(k[0] == w for k in _keys)
+                    if not _is_subject:
+                        # A referent the system has USED as an object is known:
+                        # it named a category in a relation it asserted.
+                        _is_object = any(
+                            w in str(k[2]).lower().replace(",", " ").split()
+                            for k in _keys[:4000])
+            except Exception:
+                _is_subject = False
+                _is_object = False
+            # MEASURED SEPARATOR (no word list): a research target must be
+            # something the system has already asserted a proposition ABOUT --
+            # i.e. it appears as a SUBJECT in its own store. Measured counts:
+            #   junk  found 0, next 0, outside 0, parts 0, feature 0
+            #   good  estuary 1, marl 1, wetland 1, basalt 4, lichen 2
+            # This is the information-gap condition stated operationally: a gap
+            # requires a KNOWN referent, so an unknown unknown is not researchable
+            # and a bare label is not a concept. Nothing here is authored -- the
+            # learnable set is derived from what the system already believes.
+            # A REFERENT counts if the system has USED it -- as the subject of
+            # something it asserted, or as the object (a category it named in a
+            # relation). Measured: 2318 target tokens have no proposition of
+            # their own, and after the closed-class filters that is thousands of
+            # real referents ("capital", "state", "region") the drive never
+            # looked at. This is the same information-gap condition, one hop out.
+            if not (_is_subject or _is_object):
+                return False
+            # Relation vocabulary and participles are grammar, not referents:
+            # "including", "used", "different" entered the pool as OBJECT tokens
+            # because every row's tail contains them.
+            if w.endswith("ing") or w in self._RELATION_WORD_TOKENS \
+                    or w in self._CHROME_TOKENS:
+                return False
+            # Adjectives are a closed morphological class, not knowledge.
+            if re.search(r"(ous|ful|ive|ical|ary|ish|less|able|ible)$", w):
+                return False
+            # Closed-class words that reached the store as "subjects" through
+            # sloppy earlier extraction are not concepts either.
+            try:
+                from .curiosity import _SKIP as _FUNC_WORDS
+                if w in _FUNC_WORDS:
+                    return False
+            except Exception:
+                pass
+            # Don't keep pouring cycles into a topic that has never paid off.
+            try:
+                if int((getattr(self, "_barren_topics", {}) or {}).get(w, 0)) >= 2:
+                    return False
+            except Exception:
+                pass
+            if len(_d) >= 60:
+                _deg = 0
+                try:
+                    for nid in (self._concept_keywords or {}).get(w, [])[:2]:
+                        _deg += len(list(self.graph.get_outgoing(nid))[:20])
+                        _deg += len(list(self.graph.get_incoming(nid))[:20])
+                except Exception:
+                    _deg = 0
+                if _deg >= 3:
+                    return False
+            return True
 
         candidates: List[Tuple[str, float]] = []
         seen_topics = set()
@@ -2882,6 +4161,48 @@ class WebLearningMixin(ResponseGenMixin):
             novelty_weight = 0.5 + dr * 0.5  # range: 0.5 (fully explored) to 1.0 (fully dormant)
             candidates.append((label, novelty_weight))
             seen_topics.add(label)
+
+        # Source 6: THIN-KNOWLEDGE SUBJECTS -- the direct operationalisation of
+        # "what I know least about among things I know exist". Measured pool:
+        # 232 subjects with no definition, 587 with a single proposition, 748 with
+        # either. Without this source the selector starved to zero candidates,
+        # because every other source samples the GRAPH while the gap lives in the
+        # proposition store.
+        try:
+            _lp = getattr(self, "_learned_props", None)
+            if _lp is not None:
+                _supp = {}
+                for _k in getattr(_lp, "_keys", ()):
+                    _supp[_k[0]] = _supp.get(_k[0], 0) + 1
+                _defs = getattr(self, "_definitions", {}) or {}
+                _thin = []
+                for _sub, _n in _supp.items():
+                    if _sub in seen_topics or len(_sub) < 4:
+                        continue
+                    _d = (_defs.get(_sub) or "").strip()
+                    if _n <= 1 or len(_d) < 60:
+                        # least-known first: fewest rows, shortest description
+                        _thin.append((_sub, (1.0 / (1 + _n)) + (1.0 if len(_d) < 60 else 0.0)))
+                # OBJECT-ONLY REFERENTS: named in a relation, never described.
+                # This is the largest untapped pool (2318 target tokens) and it
+                # is exactly what the information-gap condition asks for -- known
+                # referent, zero knowledge of its own.
+                _obj_only = []
+                for _key in getattr(_lp, "_keys", ()):
+                    for _tok in str(_key[2]).lower().replace(",", " ").split():
+                        if (len(_tok) >= 4 and _tok.isalpha() and _tok not in _supp
+                                and _tok not in seen_topics):
+                            _obj_only.append(_tok)
+                for _tok in dict.fromkeys(_obj_only):
+                    if len(_obj_only) > 4000:
+                        break
+                    _thin.append((_tok, 1.4))
+                _thin.sort(key=lambda kv: -kv[1])
+                for _sub, _w in _thin[:200]:
+                    candidates.append((_sub, min(2.5, 1.0 + _w * 0.5)))
+                    seen_topics.add(_sub)
+        except Exception:
+            pass
 
         # Generate targeted queries for top contradiction candidates
         # Skip already-explored pairs to prevent "good vs bad debate" repetition
@@ -2965,13 +4286,22 @@ class WebLearningMixin(ResponseGenMixin):
                 self._recent_curiosity_selections = []
 
         # ----- DIVERSITY: Penalize recently selected topics -----
-        # Use background cycle count if turn_count isn't advancing
-        current_turn = self._bg_learning_cycles if self._bg_learning_cycles > 0 else self.turn_count
+        # ONE monotonic stage counter for selections. Mixing chat turns with
+        # background cycles made `recency` NEGATIVE whenever the two domains
+        # disagreed (a stamp of 12 chat turns read against cycle 1), and
+        # 0.2 ** -11 is a multiplier of ~49 million -- the "penalty" became a
+        # reward, so the selector re-picked the same four concepts every cycle
+        # forever. Measured before the fix: 4 cycles x 4 picks returned
+        # life/substance/water/philosophy all 16 times.
+        if not hasattr(self, "_curiosity_step"):
+            self._curiosity_step = 0
+        self._curiosity_step += 1
+        current_turn = self._curiosity_step
         self._bg_learning_cycles += 1
         # Clean old entries
         self._recent_curiosity_selections = [
             (t, turn) for t, turn in self._recent_curiosity_selections
-            if current_turn - turn < self._curiosity_selection_cooldown
+            if max(0, current_turn - turn) < self._curiosity_selection_cooldown
         ]
         recently_selected = {t for t, _ in self._recent_curiosity_selections}
         
@@ -2982,22 +4312,117 @@ class WebLearningMixin(ResponseGenMixin):
                 # Decay weight exponentially based on recency
                 for t, turn in self._recent_curiosity_selections:
                     if t == topic:
-                        recency = current_turn - turn
-                        # Stronger penalty: 0.2^recency instead of 0.3^recency
-                        penalty = 0.2 ** recency  # 0.2, 0.04, 0.008...
-                        weight = weight * penalty
+                        weight = weight * _recency_penalty(current_turn, turn)
                         break
             penalized_candidates.append((topic, weight))
-        candidates = penalized_candidates
+        # HARD ROTATION. The exponential penalty scaled weights but left the
+        # ORDER unchanged when every top candidate had been selected before, so
+        # the same five concepts were re-picked deterministically (measured:
+        # 'structure, drugs, depressurization' three picks in a row). A topic
+        # selected within the cooldown is excluded outright -- one rule, testable.
+        # A COOLDOWN, not a permanent ban: excluding everything ever selected
+        # emptied the pool after two cycles ("no topics selected; stopping").
+        _now_turn = int(getattr(self, "_curiosity_step", 0))
+        _too_recent = {t for t, _turn in self._recent_curiosity_selections
+                       if _now_turn - _turn <= 8}
+        candidates = [(t, w) for t, w in penalized_candidates
+                      if t not in _too_recent and _worth_learning(t)]
 
         # EPSILON-GREEDY: 35% chance to pick random unvisited concept (pure exploration)
         epsilon = 0.35
-        unvisited_labels = [l for l in all_labels if l not in seen_topics and len(l) >= 3]
+        # The random pick was the largest single source of junk requests; the
+        # same gate applies to it, so "explore" means explore CONCEPTS.
+        unvisited_labels = [l for l in all_labels
+                            if l not in seen_topics and len(l) >= 3
+                            and _worth_learning(l)]
         if unvisited_labels and self.rng.random() < epsilon:
             random_topic = self.rng.choice(unvisited_labels)
             candidates.append((random_topic, 0.5))  # low weight but could be picked
             if self._trace_enabled:
                 print(f"  [curiosity] epsilon-exploration: {random_topic}")
+
+        # ── NAMEABILITY BAND ──────────────────────────────────────────────
+        # A research target has to be a NAMED gap, not an unknown unknown. Both
+        # extremes waste a background cycle: a concept with no structure at all
+        # is a bare label, so whatever comes back has nothing to attach to
+        # (this is where the "no_chain" / "already knew the words" statuses came
+        # from — the selector was pointing the crawler at the least-structured
+        # nodes), and a fully-known concept has no gap to close.
+        # Lower bound = the point below which a node has essentially no edges;
+        # upper bound = the point above which nothing is unknown about it.
+        import os as _os
+        _NAME_MIN_CONF, _NAME_MAX_CONF = 0.15, 0.85
+        if _os.environ.get("RAVANA_NAMEABILITY", "1") == "0":
+            _NAME_MIN_CONF, _NAME_MAX_CONF = 0.0, 1.0
+        try:
+            # A label is only NAMEABLE if it names something. Function words and
+            # their inflections ("called", "made", "first") reached the selector
+            # as graph nodes and were researched as if they were concepts; the
+            # closed class is a legitimate constant, so it is filtered here
+            # rather than trusted to the learner.
+            try:
+                from ravana.learn.dialogue_memory import _STOPWORDS as _FUNC
+            except Exception:
+                _FUNC = frozenset()
+
+            def _lemmas(w: str):
+                yield w
+                for suf, cut in (("ing", 3), ("ed", 2), ("es", 2), ("s", 1)):
+                    if len(w) > len(suf) + 2 and w.endswith(suf):
+                        yield w[:-cut]
+                if w.endswith("ied"):
+                    yield w[:-3] + "y"
+
+            # `_STOPWORDS` covers 176 function words and stops at the
+            # prepositions: measured, the selector went on to research "often",
+            # "much", "known", "important", "three", "found", "early". Those are
+            # still closed-class (adverb / quantifier / numeral / participle),
+            # not concepts, so the class is extended here rather than trusting
+            # the learner to filter them.
+            _FUNC_EXTRA = frozenset("""
+                often much very many few several most more less least only
+                just also too even still yet again almost quite rather really
+                three four five six seven eight nine ten first second third
+                important different similar various common general specific
+                known found made given taken seen called early late long short
+                big small large little good bad best worst new old same other
+                global local general basic main whole part whole overall
+                view type kind sort form way thing things something anything
+                much little enough such what which whose when where while
+                """.split())
+
+            def _nameable_label(w: str) -> bool:
+                if not w or len(w) < 3:
+                    return False
+                if w in _FUNC_EXTRA:
+                    return False
+                if _FUNC and any(l in _FUNC for l in _lemmas(w)):
+                    return False
+                # Ordinals / determiners are closed-class too.
+                if w in {"first", "second", "third", "last", "next", "other",
+                         "same", "many", "most", "some", "such", "very",
+                         "something", "anything", "nothing", "everything",
+                         "someone", "anyone", "everyone", "thing", "stuff",
+                         "itself", "myself", "yourself", "there", "here"}:
+                    return False
+                return True
+
+            _band, _outside = [], []
+            for _topic, _w in candidates:
+                if not _nameable_label(_topic):
+                    _outside.append((_topic, _w))
+                    continue
+                _c = self._get_concept_confidence(_topic)
+                (_band if _NAME_MIN_CONF <= _c <= _NAME_MAX_CONF else _outside).append(
+                    (_topic, _w))
+            if _band:
+                candidates = _band + _outside[:max(0, max_topics - len(_band))]
+                if self._trace_enabled:
+                    print(f"  [curiosity] nameability band "
+                          f"{_NAME_MIN_CONF}-{_NAME_MAX_CONF}: "
+                          f"{len(_band)} in band, {len(_outside)} excluded")
+        except Exception:
+            pass
 
         candidates.sort(key=lambda x: -x[1])
         selected = [topic for topic, _ in candidates[:max_topics]]

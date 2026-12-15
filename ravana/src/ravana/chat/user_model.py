@@ -40,14 +40,29 @@ USER_MODELS_DIR = os.path.join(_REPO_ROOT, "user_models")
 
 
 # Correction detection patterns — ACC conflict detection (Error-Related Negativity)
+# MEASURED DEFECT (2026-12-14): these patterns were PUNCTUATION- AND
+# APOSTROPHE-BRITTLE. "that's wrong" needed the apostrophe, "that is wrong" did
+# not match at all, and "\bwrong[!.]" could not match "wrong, bees eat honey not
+# nectar" -- a comma. The result: a clear correction ("that's wrong, bees eat
+# honey not nectar") was read as AGREEMENT ("glad you felt that — i'm listening"),
+# and nothing was retracted or stored. Patterns now match the WORD, with the
+# apostrophe optional and any following punctuation allowed. Questions are
+# excluded separately (a question is not a correction) unless it explicitly
+# accuses: "you're wrong about X?".
 _CORRECTION_DIRECT_PATTERNS = [
-    r"\bno[!,.]", r"that'?s wrong", r"that'?s not right", r"that'?s incorrect",
-    r"you'?re wrong", r"you are wrong", r"you'?re incorrect", r"you are incorrect",
-    r"not correct", r"actually[!,]", r"not true", r"that'?s false",
-    r"\bwrong[!.]", r"\bincorrect[!.]", r"\bmistake[!.]", r"\berror[!.]",
-    r"no[!,]\s+that", r"no[!,]\s+it", r"wait[!,]\s+",
-    r"that'?s not what", r"that is not what", r"that isn'?t what",
-    r"hold on[!,]",
+    r"\bno\b[!,.?]",
+    r"\bthat(?:'?s| is| was)\s+(?:just\s+)?(?:wrong|incorrect|not right|"
+    r"false|not true|mistaken)\b",
+    r"\byou(?:'?re| are| were)\s+(?:just\s+)?(?:wrong|incorrect|mistaken)\b",
+    r"\b(?:is|are|was|were)\s+not\s+(?:correct|right|true)\b",
+    r"\bnot\s+(?:correct|right|true)\b",
+    r"\bactually\b[!,.?]",
+    r"\b(?:wrong|incorrect|mistaken)\b(?=\s*[!,.?]|\s*$)",
+    r"\bno\b[!,]\s+(?:that|it)\b",
+    r"\bwait\b[!,.?]",
+    r"\bthat(?:'?s| is| was)\s+not\s+what\b",
+    r"\bthat(?:'?s| is)\s+not\s+what\b",
+    r"\bhold on\b[!,.]",
 ]
 
 # Patterns that explicitly supply a corrected fact
@@ -1269,6 +1284,17 @@ def _strip_obj_framers(obj: str) -> str:
 # "X is not Y, it's Z" where the CORRECTED value is the token after "it's"
 # (never the negation word). Handled separately because its group order is
 # (subject_attr, correct_value) which the generic 2-group branch would misread.
+#: A personal-fact extractor may only fire when the utterance actually refers to
+#: the user. Without this, any "X is not Y, it is Z" sentence in the world was
+#: mined as a fact about the user.
+_FIRST_PERSON_RE = re.compile(
+    r"\b(?:i|me|my|mine|myself|i'm|i've|i'd|our|ours)\b|\bmy\b|\bi'm\b", re.I)
+
+
+def _first_person_ref(text: str) -> bool:
+    return bool(_FIRST_PERSON_RE.search(text or ""))
+
+
 _CORRECTION_NAME_FACT_PATTERN = (
     r"(?:my\s+)?([\w'-]+?)(?:'s)?\s+(?:name\s+)?is\s+not\s+[\w'-]+"
     r"[,.]*\s+it'?s\s+([\w'-]+)"
@@ -6843,6 +6869,18 @@ class UserModel:
 
         q_clean = query.lower().strip()
 
+        # A QUESTION IS NOT A CORRECTION. "is that wrong?" asks; it does not
+        # assert. Only an explicit accusation counts inside a question
+        # ("you're wrong about X?").
+        _is_q = (q_clean.rstrip().endswith("?")
+                 or re.match(r"^(?:is|are|was|were|do|does|did|can|could|"
+                             r"what|why|how|who|where|which)\b", q_clean) is not None)
+        _accusation = re.search(
+            r"\b(?:you'?re|you are|that'?s|that is)\s+(?:wrong|incorrect|mistaken)\b",
+            q_clean) is not None
+        if _is_q and not _accusation:
+            return None
+
         # Stream 1: Direct correction patterns
         for pattern in _CORRECTION_DIRECT_PATTERNS:
             if re.search(pattern, q_clean, re.IGNORECASE):
@@ -6907,6 +6945,15 @@ class UserModel:
         E.g. \"2+2 is 4, not 5\" → (\"2+2\", \"is\", \"4\")
         """
         q_clean = query.lower().strip()
+        # PERSONAL-FACT SCOPE. This extractor writes to the USER's fact table,
+        # so it may only fire on a claim about the user. Measured: "no, a
+        # zorblat is not blue, it is a green bird" was mined as the personal
+        # fact "your zorblat is a." -- a world claim stored in the wrong table
+        # AND with the wrong value ("a", from "a green bird"). A correction
+        # with no first-person reference belongs to the proposition store,
+        # which is where world facts live.
+        if not _first_person_ref(q_clean):
+            return
         # D3 (round v3): "X's name is not Y, it's Z" / "X is not Y, it's Z".
         # The corrected value is the token after "it's" (group 2); the subject
         # attribute is group 1 (e.g. "sister's"). The negation word "not" is

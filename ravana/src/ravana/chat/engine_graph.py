@@ -640,6 +640,51 @@ class GraphMixin:
                 pass
         return updated
 
+    def _record_definition(self, concept: str, text: str, source: str,
+                           ctx=None) -> None:
+        """Write a definition candidate with provenance, append-only.
+
+        Falls back to a plain dict write when the store is absent (bare engine
+        in unit tests). Every web/corpus path should call this rather than
+        assigning into `_definitions`, so the selection rule sees where a value
+        came from.
+        """
+        if not concept or not isinstance(text, str) or not text.strip():
+            return
+        # A CONCEPT IS A NOUN PHRASE, NOT A CLAUSE. Measured: a definition was
+        # stored under the concept "plants grow" (verb included), and an answer
+        # then recited "Plants grow is A plant life cycle is …". The last token of
+        # a concept must not be a verb; the shared detector decides, and the write
+        # is simply refused (the surrounding path falls through).
+        _toks = (concept or "").strip().lower().split()
+        if len(_toks) > 1:
+            _last, _prev = _toks[-1], _toks[-2]
+            _isv = getattr(getattr(self, "comprehender", None), "_is_verb", None)
+            # Only a CLAUSE is refused, not a noun phrase whose head happens to be
+            # verb-capable. Measured false positive: "speed of light" was refused
+            # because 'light' is a verb -- and the whole web-direct-answer path then
+            # withheld a valid snippet. A clause has a subject immediately before
+            # the verb; a noun phrase has a function word ("speed OF light").
+            _FUNC = {"of", "in", "on", "for", "the", "a", "an", "at", "by", "with",
+                     "and", "or", "to", "from", "as"}
+            if _prev not in _FUNC and _isv is not None:
+                try:
+                    if _isv(_last, ""):
+                        return
+                except Exception:
+                    pass
+        st = getattr(self, "_definition_store", None)
+        if st is None:
+            self._definitions[concept] = text.strip()
+            return
+        st.add(concept, text.strip(), source=source, ctx=ctx)
+        best = st.best(concept)
+        if best:
+            try:
+                dict.__setitem__(self._definitions, concept, best)
+            except Exception:
+                self._definitions[concept] = best
+
     def _glove_vector(self, label: str) -> Optional[np.ndarray]:
         """Look up a label in GloVe, project to self.dim, return unit vector.
 
@@ -1658,12 +1703,12 @@ class GraphMixin:
                 try:
                     if (self._definition_quality(v)
                             > self._definition_quality(self._definitions[k]) + 0.01):
-                        self._definitions[k] = v
+                        self._record_definition(k, v, source="web")
                         repaired += 1
                 except Exception:
                     pass
                 continue
-            self._definitions[k] = v
+            self._record_definition(k, v, source="web")
             if k in saved_curated:
                 self._curated_definitions.add(k)
             added += 1

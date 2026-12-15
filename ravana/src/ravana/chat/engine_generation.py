@@ -405,13 +405,16 @@ class GenerationMixin:
                 discourse_context.previous_verb = getattr(frame, 'verb_concept', None) or getattr(frame, 'verb_phrase', None) or None
                 discourse_context.discourse_type = intent.type
 
-                sentence = self.surface_realizer.realize(
-                    frame=frame,
-                    discourse_context=discourse_context,
-                    dopamine_tone=self._dopamine_tone,
-                    cerebellar_ngram=self.cerebellar_ngram,
-                    discourse_marker=intent.discourse_marker,
-                )
+                try:
+                    sentence = self.surface_realizer.realize(
+                        frame=frame,
+                        discourse_context=discourse_context,
+                        dopamine_tone=self._dopamine_tone,
+                        cerebellar_ngram=self.cerebellar_ngram,
+                        discourse_marker=intent.discourse_marker,
+                    )
+                except Exception:
+                    sentence = ""
 
                 # VSA Schema Library realization integration
                 try:
@@ -439,13 +442,21 @@ class GenerationMixin:
                     vsa_sentence = self.schema_library.realize_sentence(vsa_schema, fillers, embeddings)
                     if vsa_sentence and getattr(self, '_trace_enabled', False):
                         print(f"  [trace] VSA Schema realized: {vsa_sentence}")
-                    # P5: the VSA realization used to be computed and
-                    # DISCARDED (only a trace print). Use it as a surface
-                    # FALLBACK — only when the primary realizer produced
-                    # nothing — so it can add a surface without ever
-                    # overriding a working one.
-                    if vsa_sentence and not str(sentence or "").strip():
-                        sentence = vsa_sentence
+                    # P5: use VSA realization as a surface fallback when the primary
+                    # realizer produced nothing or word salad (and VSA itself is clean).
+                    _primary_bad = not str(sentence or "").strip()
+                    if not _primary_bad:
+                        try:
+                            _primary_bad = _is_word_salad(str(sentence), subject=ctx.subject)
+                        except Exception:
+                            _primary_bad = False
+                    if _primary_bad and vsa_sentence:
+                        try:
+                            _vsa_ok = not _is_word_salad(str(vsa_sentence), subject=ctx.subject)
+                        except Exception:
+                            _vsa_ok = True
+                        if _vsa_ok:
+                            sentence = vsa_sentence
                 except Exception as e:
                     if getattr(self, '_trace_enabled', False):
                         print(f"  [trace] VSA realization skipped: {e}")
@@ -676,13 +687,13 @@ class GenerationMixin:
     def _metacognitive_review(self):
         pass
 
-    def _update_cerebellar_ngram(self, hops_list):
+    def _update_cerebellar_ngram(self, hops_list, successful: bool = True):
         chain_labels = []
         for hop in hops_list:
             if isinstance(hop, tuple) and len(hop) >= 2:
                 chain_labels.append(hop[0])
                 chain_labels.append(hop[1])
-        self.cerebellar_ngram.learn_chain(chain_labels, successful=True, chain_hops=hops_list)
+        self.cerebellar_ngram.learn_chain(chain_labels, successful=successful, chain_hops=hops_list)
 
     def _assess_response_quality(self, response: str, strategy: str, ctx) -> float:
         """
@@ -1060,32 +1071,6 @@ class GenerationMixin:
             except Exception:
                 enc = None
         gvec = self._glove_vector(subj) if hasattr(self, "_glove_vector") else None
-    def _prop_binder_exclude(self, prop: str) -> set:
-        """Exclusion set of binder dims for a property (Plan: learned, Item 6).
-
-        Starts from the hand-authored ``_PROP_TO_BINDER`` map (the stable seed)
-        and extends it with the DOMINANT Lancaster sensorimotor dimension of the
-        property, projected from its GloVe vector via the trained
-        LancasterEncoder (data/lancaster_encoder.npz). For any property word the
-        probe's top 11-D dim IS the binder — so the exclusion generalizes beyond
-        the ~11 hand-authored properties. Falls back to the hand map alone when
-        the probe is unavailable (day-one behavior preserved).
-        """
-        _excl = set(self._PROP_TO_BINDER.get((prop or "").lower(), ()))
-        try:
-            from ravana.ontology.attribute_encoder import LANCASTER_TO_BINDER
-            _lv = self._lancaster_vector(prop) if hasattr(self, "_lancaster_vector") else None
-            if _lv is not None and len(_lv) == len(self._LANCASTER_ORDER):
-                import numpy as np
-                _i = int(np.argmax(_lv))
-                _ldim = self._LANCASTER_ORDER[_i]
-                for _bdim in LANCASTER_TO_BINDER.get(_ldim, []):
-                    _excl.add(_bdim)
-        except Exception:
-            pass
-        return _excl
-
-
         # G3 (Lancaster): prefer the HUMAN Lancaster 11-D norms for the
         # cross-modal dimension — they discriminate strongly (hand Hand_arm=4.4
         # vs trust=0.45) where the merged 65-D probe is variance-compressed.
@@ -1173,6 +1158,32 @@ class GenerationMixin:
         except Exception:
             pass
         return None
+
+
+    def _prop_binder_exclude(self, prop: str) -> set:
+        """Exclusion set of binder dims for a property (Plan: learned, Item 6).
+
+        Starts from the hand-authored ``_PROP_TO_BINDER`` map (the stable seed)
+        and extends it with the DOMINANT Lancaster sensorimotor dimension of the
+        property, projected from its GloVe vector via the trained
+        LancasterEncoder (data/lancaster_encoder.npz). For any property word the
+        probe's top 11-D dim IS the binder — so the exclusion generalizes beyond
+        the ~11 hand-authored properties. Falls back to the hand map alone when
+        the probe is unavailable (day-one behavior preserved).
+        """
+        _excl = set(self._PROP_TO_BINDER.get((prop or "").lower(), ()))
+        try:
+            from ravana.ontology.attribute_encoder import LANCASTER_TO_BINDER
+            _lv = self._lancaster_vector(prop) if hasattr(self, "_lancaster_vector") else None
+            if _lv is not None and len(_lv) == len(self._LANCASTER_ORDER):
+                import numpy as np
+                _i = int(np.argmax(_lv))
+                _ldim = self._LANCASTER_ORDER[_i]
+                for _bdim in LANCASTER_TO_BINDER.get(_ldim, []):
+                    _excl.add(_bdim)
+        except Exception:
+            pass
+        return _excl
 
     def _top_sensorimotor_dim(self, word: str):
         """G3 (Lancaster): pick the most salient SENSORY (cross-modal) dimension
@@ -2139,6 +2150,8 @@ class GenerationMixin:
         # pollute the subject. "explain quantum entanglement like i am five"
         # must ground to "quantum entanglement", not "... like i am five".
         _text = self._strip_eli5_tail(text).lower()
+        # Clear stale dual-stream parse from previous turn
+        self._last_comprehension = None
         # Strategy A: Use PrefrontalWorkspace question type detection to parse semantic payload
         qtype = "general"
         query_phrase = ""
@@ -2300,6 +2313,39 @@ class GenerationMixin:
                  and w.strip(".,!?") not in self.TOPIC_SKIP_WORDS
                  and w.strip(".,!?") not in STOP_WORDS
                  and not (_fc is not None and _fc.is_function(w.strip(".,!?")))]
+        # Dual-stream comprehension is the AUTHORITATIVE reader of the turn
+        # (ventral construction chunk + dorsal argument structure).  It answers
+        # two questions the bag-of-words filter cannot: what speech act is this
+        # ("is it true that…" = verify, "are you familiar with X" = epistemic),
+        # and what is the REFERENT (Given) the turn is about.  Without this, the
+        # topic fell out of raw token filtering and produced subjects like
+        # "true", "something", "familiar" and "next".
+        _comp = getattr(self, "comprehender", None)
+        if _comp is not None:
+            try:
+                _parse_src = text if (text and len(_clauses) < 2) else _phrase_for_words
+                _parsed = _comp.parse(_parse_src)
+                _act = getattr(_parsed, "speech_act", "statement")
+                self._last_comprehension = _parsed
+                if _parsed.focus:
+                    _focus_toks = [w for w in _parsed.focus.split() if len(w) > 1]
+                    _phrase_toks = set(re.findall(r"[a-z']+", _phrase_for_words.lower()))
+                    if _focus_toks and (
+                        not _phrase_toks
+                        or any(w.lower() in _phrase_toks for w in _focus_toks)
+                    ):
+                        words = _focus_toks
+                elif _act in ("social", "greeting", "farewell", "gratitude",
+                              "affect", "self_query", "request",
+                              "verify", "epistemic", "imperative", "yesno"):
+                    # A speech act with no named referent ("how are you?",
+                    # "can you help me?", "is it true that…") must NOT be
+                    # given an invented topic from residual tokens.
+                    words = []
+                    return ("", 0.0, "no_referent")
+            except Exception:
+                pass
+
         # Growth path: a candidate topic RAVANA can ground (concept node,
         # embedding, or stored fact) is a real referent; one it cannot is
         # counted, and demoted to grammatical after repeated failures.
@@ -2676,6 +2722,12 @@ class GenerationMixin:
         """
         # Use the multi-strategy query grounder
         topic, confidence, method = self._ground_query(text)
+        if method == "no_referent":
+            # The comprehender classified the turn as a speech act with no
+            # named referent ("how are you?", "what do you want to learn
+            # next?").  A topic invented here from residual tokens becomes the
+            # subject of the reply ("Next 's about me"), so abstain instead.
+            return ("", text)
         if topic and confidence >= 0.5:
             return (topic, text)
         # Prefer low-confidence ground_query result over question/skip words

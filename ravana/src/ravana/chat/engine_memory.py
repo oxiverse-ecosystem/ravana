@@ -374,8 +374,13 @@ class MemoryMixin:
             fv = _value_stems(getattr(f, "value", "") or "")
             if not fv or not _rej.issubset(fv):
                 continue
-            if _ass and _ass.intersection(fv):
-                # Holds BOTH values -> not a revision, it is a disjunction.
+            if _ass and _ass.issubset(fv):
+                # Holds the asserted value IN FULL -> not a revision of this
+                # slot, it is a disjunction ("i like tea and coffee").
+                # Intersection was too weak: a shared head noun is enough to
+                # block a real correction. Measured: "a zorblat is a blue bird"
+                # -> "no, ... not blue, it is a green bird" was refused because
+                # the record holds "bird" too, so the correction never landed.
                 continue
             hit_pf = key
             break
@@ -383,7 +388,7 @@ class MemoryMixin:
         if hit_pf is None:
             for rec in store:
                 rv = _value_stems(rec.get("text", "") or "")
-                if rv and _rej.issubset(rv) and not (_ass & rv):
+                if rv and _rej.issubset(rv) and not (_ass and _ass.issubset(rv)):
                     hit_rec = rec
                     break
 
@@ -416,6 +421,15 @@ class MemoryMixin:
         NO retirement at all, which is why the stale value kept being served.
         """
         rejected = retr.retired_value or ""
+        # A world fact has no personal-fact SLOT, so the subject must come from
+        # the correction itself; every store below keys on it.
+        _WS = (retr.slot[0] if retr.slot else "") or ""
+        if not _WS:
+            try:
+                _P = self.comprehender.parse(retr.evidence)
+                _WS = (getattr(_P, "agent", "") or "").strip().lower()
+            except Exception:
+                _WS = ""
 
         # 1. PersonalFactStore — use its own contradict() so the existing
         #    `superseded` filter (engine_memory.py:973 and friends) does the
@@ -437,6 +451,108 @@ class MemoryMixin:
                     self.user_model.personal_facts.assert_fact(
                         subj, attr, retr.replaced_by,
                         confidence=0.7, source="correction")
+        except Exception:
+            pass
+
+        # 1b. Learned propositions (props store). Until now retirement reached
+        #     personal facts and the transcript but NOT the graph's learned
+        #     rows, so a fact the user took back kept being rendered as
+        #     knowledge on the next turn -- the store, not the transcript, is
+        #     what answers definition questions.
+        try:
+            _lp = getattr(self, "_learned_props", None)
+            if _lp is not None and rejected:
+                _subj = _WS
+                if not _subj:
+                    # A world fact has no personal-fact slot, so the subject has
+                    # to come from the correction itself. Without this the
+                    # retraction passed subject="" and matched nothing -- the
+                    # correction was acknowledged in words and lost in data.
+                    try:
+                        _p = self.comprehender.parse(retr.evidence)
+                        _subj = (getattr(_p, "agent", "") or "").strip().lower()
+                    except Exception:
+                        _subj = ""
+                if not _subj:
+                    _subj = (getattr(self, "_last_subject", "") or "").lower()
+                _n = _lp.retract(_subj, target=rejected, contains=True,
+                                 reason=(retr.evidence or "")[:160])
+                if _n and getattr(self, "_trace_enabled", False):
+                    print(f"  [retract] withdrew {_n} learned row(s) carrying "
+                          f"{rejected!r}")
+                if retr.replaced_by:
+                    _lp.add(_subj or "", retr.replaced_by)
+        except Exception:
+            pass
+
+        # 1c. Concept-graph edges. The props store is not the only place the
+        #     wrong value lives: `_definition_as_sentence`/graph fallbacks render
+        #     from edges ("zorblat relates to a blue bird"), so a store-only
+        #     retraction leaves the graph still asserting it. Measured: after
+        #     props retraction the answer to "what is a zorblat?" was still "it
+        #     relates to a blue bird".
+        try:
+            _g = getattr(self, "graph", None)
+            _kw = getattr(self, "_concept_keywords", {}) or {}
+            if _g is not None and rejected:
+                _rid = rejected.strip().lower()
+                _subj_l = _WS.strip().lower()
+                _srcs = list(_kw.get(_subj_l, [])) if _subj_l else []
+                _cut = 0
+                for _nid in _srcs:
+                    try:
+                        _outs = list(_g.get_outgoing(_nid))
+                    except Exception:
+                        continue
+                    for _e in _outs:
+                        _tid = _e[0] if isinstance(_e, (tuple, list)) else _e
+                        try:
+                            _tn = _g.get_node(_tid)
+                        except Exception:
+                            continue
+                        _lbl = (getattr(_tn, "label", "") or "").lower()
+                        if _rid and _rid in _lbl:
+                            try:
+                                _g.remove_edge(_nid, _tid)
+                                _cut += 1
+                            except Exception:
+                                pass
+                if _cut and getattr(self, "_trace_enabled", False):
+                    print(f"  [retract] cut {_cut} graph edge(s) carrying "
+                          f"{rejected!r}")
+        except Exception:
+            pass
+
+        # 1d. The definition table. `_definitions` is what `consult_internal`
+        #     returns for "what is X?", so it outranks the props store for a
+        #     definition question -- retracting the props row alone leaves the
+        #     old definition serving every later turn.
+        try:
+            _defs = getattr(self, "_definitions", None)
+            _dl = _WS.strip().lower()
+            if isinstance(_defs, dict) and _dl and rejected:
+                _cur = _defs.get(_dl)
+                if _cur and rejected.strip().lower() in _cur.lower():
+                    _store = getattr(self, "_definition_store", None)
+                    if retr.replaced_by and _store is not None:
+                        # A user correction is testimony: it is APPENDED with
+                        # source "correction" (which carries the same authority
+                        # bonus as chat) so it wins selection without deleting
+                        # the value it replaces.
+                        _store.add(_dl, retr.replaced_by, source="correction")
+                        _best = _store.best(_dl)
+                        if _best:
+                            try:
+                                dict.__setitem__(_defs, _dl, _best)
+                            except Exception:
+                                _defs[_dl] = _best
+                    elif retr.replaced_by:
+                        _defs[_dl] = retr.replaced_by
+                    else:
+                        _defs.pop(_dl, None)
+                    if getattr(self, "_trace_enabled", False):
+                        print(f"  [retract] definition for {_dl!r} replaced "
+                              f"-> {retr.replaced_by!r}")
         except Exception:
             pass
 
@@ -708,6 +824,72 @@ class MemoryMixin:
     # linker generalizes to entities RAVANA has never seen hard-coded.
     _RECALL_ENTITY_LINK_COS = 0.30  # bar; measured above noise floor (see probe)
 
+    def _hypernym_path(self, child: str, word: str, max_depth: int = 3) -> bool:
+        """Is `word` a hypernym of `child` in what the system has LEARNED?
+
+        Measured problem it solves: the user stores "quail", later asks "what is my
+        bird called?", and cosine similarity cannot help -- cos(quail,bird)=0.373
+        while cos(hamster,quail)=0.354, too close to separate at this embedding
+        width. Taxonomy is the right mechanism, not a fuzzy threshold: if the system
+        has learned "a quail is a small bird", then bird IS reachable from quail by
+        following is_a.
+
+        Walks the learned is_a rows (LearnedProps) and then the graph's is_a edges,
+        breadth-first, to a bounded depth. Returns False when nothing was learned --
+        it never guesses.
+        """
+        c = (child or "").strip().lower()
+        w = (word or "").strip().lower()
+        if not c or not w or max_depth <= 0:
+            return False
+        if c == w:
+            return True
+        heads = set()
+        try:
+            lp = getattr(self, "_learned_props", None)
+            if lp is not None:
+                for tgt in (lp.targets_for(c, "is_a") or []):
+                    tl = (tgt or "").lower()
+                    if not tl:
+                        continue
+                    # MATCH ANY CONTENT WORD, NOT JUST THE HEAD. "Pangolins are
+                    # mammals of the order Pholidota" has 'pholidota' as its last
+                    # token, so a head-only test never saw 'mammal' -- and the
+                    # question was "what is my mammal called?". Number variants are
+                    # compared too, since the sentence says "mammals".
+                    _tw = set(re.findall(r"[a-z']+", tl))
+                    if w == tl or w in _tw:
+                        return True
+                    if w + "s" in _tw or (w.endswith("s") and w[:-1] in _tw):
+                        return True
+                    toks = [x for x in re.findall(r"[a-z']+", tl)
+                            if x not in ("a", "an", "the", "small", "large", "kind",
+                                         "type", "sort", "member", "group", "any",
+                                         "of", "some", "many", "several", "other",
+                                         "order", "family", "class", "genus")]
+                    # ascending too: the CLASS is usually the earlier noun
+                    heads.update(toks)
+        except Exception:
+            pass
+        try:
+            g = getattr(self, "graph", None)
+            if g is not None:
+                for (src, _tgt), ed in g.edges.items():
+                    if (getattr(ed, "relation_type", "") or "") != "is_a":
+                        continue
+                    a, b = g.get_node(src), g.get_node(_tgt)
+                    if a is None or b is None:
+                        continue
+                    if (a.label or "").lower() != c:
+                        continue
+                    bl = (b.label or "").lower()
+                    if w == bl or w in re.findall(r"[a-z']+", bl):
+                        return True
+                    heads.add(bl)
+        except Exception:
+            pass
+        return any(self._hypernym_path(h, w, max_depth - 1) for h in heads if h != c)
+
     def _link_recall_entity(self, q: str,
                             entity_keys: Set[str]) -> Optional[str]:
         """Resolve a (possibly paraphrased, multi-word) query entity to a stored
@@ -729,25 +911,65 @@ class MemoryMixin:
                                 "what", "who", "where", "when", "why", "how",
                                 "it", "that", "this", "the", "a", "an", "is",
                                 "are", "was", "were", "on", "in", "of", "to",
-                                "do", "did", "name", "named")]
-        if len(_qwords) < 2:
+                                "do", "did", "name", "named", "called")]
+        # One content word is enough. This guard used to demand two, which only
+        # worked because "called" was counted as a word: dropping that frame word
+        # (correctly -- it is not content) left "what is my quail called?" with a
+        # single content word and the linker refused to look.
+        if not _qwords:
             return None
-        # score each stored key phrase against the query phrase windows
+        # score each stored key phrase against the query phrase windows.
+        # Generic profile/attribute keys are not entities: fuzzy-linking to
+        # them turns a named-entity recall miss ("my cat's name") into a
+        # confident unrelated fact ("likes" -> hiking).
+        _GENERIC_KEYS = {
+            "likes", "favorite", "favourite", "book", "is", "does", "name",
+            "named", "location", "located", "lives_in", "works_as", "job",
+            "work", "age", "color", "colour", "hobby", "pet", "food", "music",
+            "movie", "friend", "family", "background", "role", "prefers",
+            "preference", "preferences", "interest", "interests", "attribute",
+        }
         _best_key, _best_score = None, -1.0
         for _key in entity_keys:
+            if _key.strip().lower() in _GENERIC_KEYS:
+                continue
             _key_words = [w for w in re.findall(r"[a-z']+", _key.lower())
                           if w not in ("i", "you", "my", "your")]
             if not _key_words:
                 continue
-            # SAFETY GATE (RAVANA confabulation bar): only consider a key whose
-            # head word appears VERBATIM in the query. This prevents binding a
-            # query that names Entity A onto a stored Entity B just because a
-            # tail word is loosely similar (e.g. "...sourdough counter" must not
-            # resolve to an unrelated 'starter' fact). The shared head word is
-            # the genuine lexical common ground; the tail word is what the
-            # cosine linker then bridges across paraphrase.
-            if not any(_kw == _qw for _kw in _key_words for _qw in _qwords):
-                continue
+            # SAFETY GATE (RAVANA confabulation bar): the query must genuinely be
+            # about this stored entity. The original rule demanded the head word
+            # appear VERBATIM, which made synonym recall impossible: the user
+            # stores "quail", later asks "what is my bird called?" and the linker
+            # never even considered the fact -- the one thing this store exists to
+            # remember. Measured fix: a head word may now bind either VERBATIM or
+            # SEMANTICALLY (cosine >= 0.45 against some query content word), and
+            # the final threshold below still has to be cleared, so a loose tail
+            # overlap still cannot drag an unrelated fact in.
+            _head_hit = any(_kw == _qw for _kw in _key_words for _qw in _qwords)
+            if not _head_hit:
+                # TAXONOMY BEFORE COSINE. If the system learned "a quail is a
+                # small bird", the query word "bird" reaches the stored entity
+                # squarely -- and that is a stronger signal than any similarity
+                # score, so it binds here and skips the fuzzy gate entirely.
+                for _qw in _qwords:
+                    try:
+                        if self._hypernym_path(_key, _qw):
+                            return _key
+                    except Exception:
+                        pass
+            if not _head_hit:
+                _hv = self._glove_vector(_key_words[0])
+                if _hv is None:
+                    continue
+                _best_head = -1.0
+                for _qw in _qwords:
+                    _qv = self._glove_vector(_qw)
+                    if _qv is None:
+                        continue
+                    _best_head = max(_best_head, float(np.dot(_hv, _qv)))
+                if _best_head < 0.45:
+                    continue
             # phrase vector = mean of token vecs (handles multi-word keys too)
             _kv = self._mean_vec(_key_words)
             if _kv is None:
@@ -1031,6 +1253,15 @@ class MemoryMixin:
         # First-person framing is exempt: "what did i tell you about the harbour
         # radio" is a genuine RECOLLECTION request, not a world question, and
         # `tests/unit/test_recall_evidence_fusion.py` pins that it must recall.
+        # A REPAIR IS NOT A RECOLLECTION. Measured: "sorry, i mean they make honey
+        # from nectar" was answered `you mentioned: "that's wrong, bees eat honey not
+        # nectar"` -- the PREVIOUS turn, replayed verbatim. The user was restating
+        # themselves, not asking what they had said before. Repairs must fall through
+        # to the normal pipeline so the restated claim can be understood.
+        if re.search(r"\b(?:sorry[,\s]+)?i\s+mean\b|\bi\s+meant\b|"
+                     r"\blet\s+me\s+(?:rephrase|clarify)\b|"
+                     r"\brather[,\s]|\bwhat\s+i\s+meant\b", qn):
+            return None
         if not re.search(r"\b(i|me|my|mine|we|our)\b", qn):
             if _is_definitional_question(qn):
                 return None
@@ -1143,7 +1374,11 @@ class MemoryMixin:
             _winner = self._fuse_tied_candidates(q, cues, _tied, eligible)
         else:
             _winner = _tied[0]
-        return self._reconstruct_gist(eligible[_winner])
+        # A repair is refused above, so a genuine recall can fall back to the
+        # stored turn when it has no structured facts.  `_reconstruct_gist`
+        # stays empty for raw records (no quotation as a *gist*), while the
+        # recall entry points render the stored turn through _recall_gist.
+        return self._recall_gist(eligible[_winner]) or None
 
     def _cue_semantic_ranks(self, cues: List[str],
                             records: List[Dict[str, Any]]) -> Dict[int, int]:
@@ -1263,6 +1498,12 @@ class MemoryMixin:
         # Fail-open: an unrecognised question shape still reaches recall, so
         # genuine recollection is unaffected.
         _q = (query or "").strip().lower()
+        # A repair frame is not a recollection request either (same gate as
+        # _self_cued_episodic): fall through to the normal pipeline.
+        if re.search(r"\b(?:sorry[,\s]+)?i\s+mean\b|\bi\s+meant\b|"
+                     r"\blet\s+me\s+(?:rephrase|clarify)\b|"
+                     r"\brather[,\s]|\bwhat\s+i\s+meant\b", _q):
+            return None
         if _q and not re.search(r"\b(i|me|my|mine|we|our)\b", _q):
             if _is_definitional_question(_q):
                 return None
@@ -1689,15 +1930,17 @@ class MemoryMixin:
                 _real_cue = [c for c in _cue_tokens
                              if c not in _GENERIC_CUE and _stem(c) in _match_stems]
                 if _real_cue:
-                    return self._reconstruct_gist(_best_cue)
+                    _g = self._recall_gist(_best_cue)
+                    if _g:
+                        return _g
         # (a) fact-slot cue match — highest precision.
         for rec in store:
             facts = rec.get("facts", {})
             for slot, val in facts.items():
                 # the query references this fact's value or slot keyword
                 if val and (val in q or slot.replace("_", " ") in q):
-                    _gist = self._reconstruct_gist(rec)
-                    if self._gist_matches_query(_gist, q):
+                    _gist = self._recall_gist(rec)
+                    if _gist and self._gist_matches_query(_gist, q):
                         return _gist
         # (b) semantic match over turn text / gist.
         # SEED-backed relevance scoring (round 2026-10-13): after finding the
@@ -1814,8 +2057,8 @@ class MemoryMixin:
                 if _rel_score >= self._relevance_threshold.base_threshold:
                     # D1 FIX: also verify the reconstructed gist shares a
                     # content word with the query before returning it.
-                    _gist = self._reconstruct_gist(best)
-                    if self._gist_matches_query(_gist, q):
+                    _gist = self._recall_gist(best)
+                    if _gist and self._gist_matches_query(_gist, q):
                         return _gist
         return None
 
@@ -2270,7 +2513,23 @@ class MemoryMixin:
                     bits.append(f"you mentioned you like {val}")
             if bits:
                 return "you told me " + "; ".join(bits) + "."
-        return f"you mentioned: \"{rec.get('text', '')}\""
+        # NO PARROTING in a gist: a record with no structured facts has no
+        # gist of its own.  Recall entry points use `_recall_gist`, which
+        # renders the stored turn only after the repair/definitional gates
+        # have already accepted the query as a genuine recollection.
+        return ""
+
+    def _recall_gist(self, rec: Dict[str, Any]) -> str:
+        """Return a structured gist, else render the stored turn for a
+        genuine recall query (never for a repair frame, which is rejected
+        before recall runs)."""
+        gist = self._reconstruct_gist(rec)
+        if gist:
+            return gist
+        text = (rec.get("text", "") or "").strip()
+        if not text:
+            return ""
+        return f'you mentioned: "{text}"'
 
     def _gist_matches_query(self, gist_text: str, query: str) -> bool:
         """Check if a reconstructed gist is actually relevant to the query.
@@ -3710,61 +3969,447 @@ class MemoryMixin:
     }
 
     def _update_emotion(self, text: str):
-        """More nuanced emotional processing — teenage range of emotions."""
+        """Appraise the utterance, then integrate affect as a VAD stimulus.
+
+        The previous version summed a positive/negative word list. Measured, it
+        left a bereavement at baseline ("my grandmother died last night": zero
+        change) and turned gratitude negative, because polarity lists cannot
+        represent "an irreversible change to someone you value". This version
+        computes APPRAISAL dimensions (relevance, congruence, certainty, coping,
+        novelty) -- Scherer's Stimulus Evaluation Checks, Scherer (2005) Social
+        Science Information 44(4):695-729; Moors, Ellsworth, Scherer & Frijda
+        (2013) Emotion Review 5(2):119-124 -- and maps them onto VAD. See
+        `core/appraisal.py` for the mapping and its justification.
+
+        Surprise signals already computed by the architecture (prediction
+        error, free energy) enter as NOVELTY evidence, which is where they
+        belong: they raise arousal, they do not pretend to know valence.
+        """
+        from ..core.appraisal import appraise_text
+
+        import os as _os
+        if _os.environ.get("RAVANA_AFFECT", "1") == "0":
+            return                      # A/B switch: no affect integration
+
+        # Idempotent per turn: process_turn appraises before any early return,
+        # and router-local call sites still call this. Without the guard the
+        # same utterance would be integrated twice (double decay + double
+        # stimulus), which is why the old code had to warn about double-applying.
+        _tk = getattr(self, "_turn_seq", None)
+        if _tk is not None and getattr(self, "_emotion_turn_key", None) == _tk:
+            return
+        self._emotion_turn_key = _tk
+
         if not hasattr(self, "_affect_lexicon"):
             # Seed the growable affective-signal lexicon from the base table.
             self._affect_lexicon = dict(self._AFFECT_LEXICON_BASE)
-        lex = self._affect_lexicon
-        positive = {w for w, s in lex.items() if s > 0}
-        negative = {w for w, s in lex.items() if s < 0}
-        curious = {"why", "how", "what", "wonder", "curious", "interesting",
-                    "really", "tell me", "explain", "mean"}
-        words = set(w.lower().strip(".,!?") for w in text.split())
-        sv = 0.0
-        sa = 0.2  # baseline engagement floor
-        # Positive words boost valence
-        if words & positive:
-            sv += 0.4
-            sa += 0.2
-        # Negative words lower valence
-        if words & negative:
-            sv -= 0.4
-            sa += 0.25
-        # Curiosity words increase arousal (engagement)
-        if words & curious:
-            sa += 0.3
-            if sv == 0.0:
-                sv += 0.05  # slight positive bias for curiosity
-        # Learning excitement
-        if self._learned_this_turn:
-            sa += 0.3
-            sv += 0.2
-        # Novelty-based arousal (unknown words = mild surprise)
-        input_words = [w for w in words if len(w) >= 3]
-        known = sum(1 for w in input_words if w in self._concept_keywords)
-        if input_words and known / len(input_words) < 0.5:
-            sa += 0.15  # novelty surprise
-        # Phase 9b: Prediction error surprise (Active Inference)
-        # High prediction error = world doesn't match expectations = arousal
-        if self._prediction_error_count > 5:
-            pe_surprise = min(0.4, self._mean_prediction_error * 2.0)
-            sa += pe_surprise
-        # Phase 10.4: N400-like arousal modulation from per-hop prediction error
-        if hasattr(self, '_mean_sentence_pe') and self._sentence_pe_count > 0:
-            n400_surprise = min(0.3, self._mean_sentence_pe * 2.0)
-            sa += n400_surprise
-        # Phase 14.4: Identity prediction error
-        if hasattr(self, '_expected_strength'):
-            identity_pe = abs(self.identity.state.strength - self._expected_strength)
-            if identity_pe > 0.3:
-                sa += min(0.3, identity_pe * 0.5)
-        # Phase 7.5: Curiosity drive â€” boost arousal for impossible queries
-        if getattr(self, '_last_strategy_used', '') in ('G_uncertainty', 'F_web_research'):
-            sa += 0.6  # strong curiosity arousal for impossible query
-            sv += 0.1  # slight positive valence for curiosity
+
+        # Prediction error -> novelty (0..1).
+        pe = 0.0
+        if getattr(self, "_prediction_error_count", 0) > 5:
+            pe = max(pe, min(1.0, float(getattr(self, "_mean_prediction_error", 0.0)) * 2.0))
+        if getattr(self, "_sentence_pe_count", 0) > 0:
+            pe = max(pe, min(1.0, float(getattr(self, "_mean_sentence_pe", 0.0)) * 2.0))
+
+        ap = appraise_text(
+            text,
+            parse=getattr(self, "_last_comprehension", None),
+            personal_facts=getattr(self, "_personal_facts", None),
+            known_words=set(getattr(self, "_concept_keywords", {}) or ()),
+            learned_vad=self._affect_lexicon,
+            prediction_error=pe,
+            question=(text or "").strip().endswith("?"),
+            is_animated=self._is_animate_noun,
+            attachment=self._attachment_for,
+            use_kin_seed=(_os.environ.get("RAVANA_KIN_SEED", "1") != "0"),
+        )
+        self._last_appraisal = ap
+        sv, sa, sd = ap.to_stimulus()
+
+        # Learning that just happened is itself an appetitive event.
+        if getattr(self, "_learned_this_turn", False):
+            sv += 0.15
+            sa += 0.20
+
+        # An unanswerable query is a novelty spike (curiosity), not a mood.
+        if getattr(self, "_last_strategy_used", "") in ("G_uncertainty",
+                                                        "F_web_research"):
+            sa += 0.30
+
+        # Free energy is residual uncertainty -> small arousal contribution.
+        _fe = float(getattr(self, "_free_energy", 0.0) or 0.0)
+        uncertainty = max(0.0, min(1.0, ap.novelty * 0.6 + _fe * 0.2))
+
         self.emotion.update(stimulus_valence=sv, stimulus_arousal=sa,
-                           stimulus_dominance=self.identity.state.strength * 0.4 + 0.2,
-                           uncertainty=self._free_energy * 0.5, dt=1.0)
+                            stimulus_dominance=sd,
+                            uncertainty=uncertainty, dt=1.0)
+
+        # Evaluative conditioning: teach the vocabulary its affective load from
+        # the user's own expressed state. Without this the system can NEVER
+        # learn that "died" is bad -- measured, the affect lexicon is a frozen
+        # 96-word seed and "died"/"funeral"/"loss"/"kind" are all absent after
+        # any amount of chat. That is the root cause behind needing a word list.
+        # Condition on the EVALUATIVE JUDGEMENT (congruence), not on the
+        # relevance-scaled stimulus: "i am devastated" is a -1 judgement about
+        # the world, and scaling it by how self-relevant the sentence was
+        # (0.45) taught the vocabulary a value half as strong as the user
+        # actually expressed. Measured: one episode gave "died" -0.157, two gave
+        # -0.258, and the loss threshold was never reached.
+        self._learn_affect_from_turn(text, ap.congruence, ap)
+
+    #: Terminal class labels for the inheritance walk. This is ontology
+    #: vocabulary (the words a learner must already have to name the category),
+    #: not a list of individual words to classify: membership of a specific
+    #: entity is always derived by inheritance, never looked up.
+    ANIMATE_CLASSES = frozenset({
+        "person", "human", "people", "animal", "mammal", "bird", "fish",
+        "reptile", "amphibian", "insect", "organism", "creature", "plant",
+        "pet", "primate", "vertebrate", "invertebrate", "fungus",
+    })
+
+    def _hypernyms(self, word: str, depth: int = 3) -> list:
+        """Walk the is_a / subclass_of chain for `word` across BOTH stores.
+
+        The concept graph and the learned-proposition store hold different
+        things: the graph gets edges from corpus/PMI extraction, the props store
+        gets them from chat and web sentences. Reading only one of them made
+        category knowledge invisible -- measured, "a zorblat is a kind of bird"
+        stored `is_a 'blue bird'` in props while the animacy check, which read
+        the graph, still answered False. A brain does not have two separate
+        taxonomies; neither should this.
+        """
+        w = (word or "").strip().lower()
+        # The consolidated taxonomy first: it is the ONE store built by replay
+        # over every other store, so a hypernym learned from chat, corpus, web
+        # or the graph is reachable from a single place. The per-store fallbacks
+        # below remain for the case where consolidation has never run.
+        _view = getattr(self, "_taxonomy_view", None)
+        if _view is None:
+            try:
+                from ..language.consolidation import Consolidator
+                _view = Consolidator.load_view()
+                self._taxonomy_view = _view
+            except Exception:
+                _view = None
+        out = []
+        if _view:
+            out = [p for p in (_view.get("parents", {}) or {}).get(w, {})]
+        seen, frontier = {w} | set(out), [w]
+        for _ in range(max(1, depth)):
+            nxt = []
+            for cur in frontier:
+                # 1) proposition store (chat / web / corpus sentences)
+                try:
+                    lp = getattr(self, "_learned_props", None)
+                    rows = getattr(lp, "_keys", ()) if lp is not None else ()
+                    for r in rows:
+                        if r[0] == cur and r[1] in ("is_a", "subclass_of"):
+                            tgt = (r[2] or "").lower()
+                            head = tgt.split()[-1] if tgt else ""
+                            for cand in (tgt, head):
+                                if cand and cand not in seen:
+                                    seen.add(cand)
+                                    out.append(cand)
+                                    nxt.append(cand)
+                except Exception:
+                    pass
+                # 2) concept graph
+                try:
+                    for nid in (getattr(self, "_concept_keywords", {}) or {}).get(cur, [])[:2]:
+                        for ed in list(self.graph.get_outgoing(nid))[:20]:
+                            tid = ed[0] if isinstance(ed, (tuple, list)) else ed
+                            # Only TAXONOMIC edges are hypernyms. The graph also
+                            # holds colour/part/cause edges; following those as
+                            # is_a is how "zorblat" acquired "iron" as a parent.
+                            _obj = (ed[1] if isinstance(ed, (tuple, list)) and len(ed) > 1
+                                    else None)
+                            _rel = (getattr(_obj, "relation_type", "")
+                                    or getattr(_obj, "relation", "") or "").lower()
+                            if _rel not in ("is_a", "subclass_of", "kind_of",
+                                            "type_of", "instance_of"):
+                                continue
+                            n = self.graph.get_node(tid)
+                            lbl = (getattr(n, "label", "") or "").lower() if n else ""
+                            if lbl and lbl not in seen:
+                                seen.add(lbl)
+                                out.append(lbl)
+                                nxt.append(lbl)
+                except Exception:
+                    pass
+            frontier = nxt
+            if not frontier:
+                break
+        return out
+
+    def _is_animate_noun(self, word: str) -> bool:
+        """Is `word` a person/animal, DERIVED by hypernym inheritance?
+
+        This used to read only the concept graph, so a category learned from
+        chat ("a zorblat is a kind of bird") never counted. It now walks the
+        is_a chain across both stores, which is the operator that turns a single
+        taught sentence into a generalisation.
+        """
+        want = (word or "").strip().lower()
+        if not want:
+            return False
+        for token in [want] + [w for w in want.split() if w]:
+            if token in self.ANIMATE_CLASSES:
+                return True
+        for hyp in self._hypernyms(want, depth=3):
+            if hyp in self.ANIMATE_CLASSES:
+                return True
+            for tok in hyp.split():
+                if tok in self.ANIMATE_CLASSES:
+                    return True
+        return False
+
+    def _attachment_for(self, noun: str) -> float:
+        """How much the user is attached to `noun` (learned, 0..1)."""
+        return float((getattr(self, "_entity_attachment", {}) or {})
+                     .get((noun or "").lower(), 0.0))
+
+    def _learn_affect_from_turn(self, text: str, stimulus_valence: float,
+                                appraisal=None) -> None:
+        """Evaluative conditioning over a short episode window.
+
+        A brain learns that an event is bad from the reaction to it, not from a
+        dictionary: "my grandmother died" is flat on its own, and the next turn
+        ("i am devastated") is what marks the event as a loss. So when this
+        turn's appraisal is strongly valenced, that valence is propagated back
+        onto the content words of the last few turns -- including the event
+        word that caused it -- and onto any possessed entity mentioned there
+        (attachment strength).
+
+        Deliberately slow (eta 0.35, decay 0.85) so one outburst cannot
+        rewrite the vocabulary.
+        """
+        try:
+            import re as _re
+            lex = self._affect_lexicon
+            buf = getattr(self, "_event_word_buffer", None)
+            if buf is None:
+                from collections import deque
+                buf = deque(maxlen=3)
+                self._event_word_buffer = buf
+            stop = {"the", "a", "an", "is", "are", "was", "were", "and", "but",
+                    "i", "you", "my", "our", "it", "that", "this", "of", "to",
+                    "in", "on", "for", "with", "am", "be", "been", "have", "has",
+                    "cant", "dont", "not", "no", "at", "as", "so", "very"}
+            words = [w for w in _re.findall(r"[a-z][a-z'-]{2,}", (text or "").lower())
+                     if w not in stop]
+            possessed = [m.group(1) for m in
+                         _re.finditer(r"\b(?:my|our)\s+([a-z][a-z'-]{2,})",
+                                      (text or "").lower())]
+            buf.append((words, possessed))
+
+            if abs(stimulus_valence) < 0.25:
+                return                      # nothing to condition on
+            for _words, _poss in buf:
+                for w in _words:
+                    cur = float(lex.get(w, 0.0))
+                    lex[w] = max(-1.0, min(1.0, 0.85 * cur + 0.35 * stimulus_valence))
+                if not hasattr(self, "_entity_attachment"):
+                    self._entity_attachment = {}
+                for ent in _poss:
+                    cur = float(self._entity_attachment.get(ent, 0.0))
+                    # attachment is IMPORTANCE, so it grows with |affect|
+                    # eta 0.35: one strong turn of expressed feeling about an
+                    # entity already marks it as important (0.28), two turns
+                    # clear the 0.3 "valued" threshold. At 0.2 it took five.
+                    self._entity_attachment[ent] = min(
+                        1.0, 0.7 * cur + 0.35 * abs(stimulus_valence))
+        except Exception:
+            pass                      # learning must never break a turn
+
+    def _curiosity_tracker(self):
+        """Lazy InformationGapTracker (curiosity survives restarts)."""
+        t = getattr(self, "_gaps", None)
+        if t is None:
+            from .curiosity import InformationGapTracker
+            path = ""
+            try:
+                root = getattr(self, "_data_dir", "") or ""
+                path = os.path.join(root, "curiosity_gaps.json") if root else ""
+            except Exception:
+                path = ""
+            t = InformationGapTracker(path=path or None)
+            self._gaps = t
+        return t
+
+    def _ask_from_curiosity(self, response: str, user_input: str) -> str:
+        """Turn an information gap into a QUESTION, at the end of a turn.
+
+        A curious system that hears a term it cannot resolve and says nothing
+        about it is not curious. This registers the gap and -- when the cooldown
+        allows -- asks about it, once per term.
+
+        Deliberately conservative: no question when the reply is already a
+        question, when the reply is long (the answer deserves the floor), or
+        when the user's turn was too short to carry a topic.
+        """
+        try:
+            tracker = self._curiosity_tracker()
+            turn = int(getattr(self, "turn_count", 0) or 0)
+            defs = getattr(self, "_definitions", None)
+            kw = getattr(self, "_concept_keywords", None)
+            lp = getattr(self, "_learned_props", None)
+            rows = getattr(lp, "_keys", ()) if lp is not None else None
+            def _has_edges(w):
+                try:
+                    for nid in (kw or {}).get(w, [])[:2]:
+                        if list(self.graph.get_outgoing(nid))[:1]:
+                            return True
+                except Exception:
+                    return False
+                return False
+            _is_verb = getattr(getattr(self, "comprehender", None),
+                               "_is_verb", None)
+            tracker.observe(user_input, turn, definitions=defs,
+                            concept_keywords=kw, props_rows=rows,
+                            has_edges=_has_edges, is_verb=_is_verb)
+
+            out = (response or "").rstrip()
+            if not out or out.endswith("?") or len(out) > 240:
+                return response
+            # A closed turn (correction ack, refusal) is answered; do not append
+            # a curiosity question to it.
+            if getattr(self, "_turn_closed", False):
+                return response
+            # DON'T ASK ABOUT WHAT WAS JUST ANSWERED. Measured: after "i keep a
+            # quail named pip" the reply appended "you mentioned quail — what is
+            # it?" while the turn itself had just learned quail's hypernym from the
+            # web. A gap that closed during this turn is not a gap.
+            try:
+                _gap0 = tracker.should_ask(turn)
+                if _gap0 is not None:
+                    _lp0 = getattr(self, "_learned_props", None)
+                    _now_known = False
+                    if _lp0 is not None:
+                        _now_known = bool(_lp0.targets_for(_gap0.concept, "is_a"))
+                    if not _now_known:
+                        _st0 = getattr(self, "_definition_store", None)
+                        if _st0 is not None:
+                            try:
+                                _now_known = bool(_st0.best(_gap0.concept))
+                            except Exception:
+                                _now_known = False
+                    if _now_known:
+                        # Known via a store the answer path can reach: close
+                        # the gap, then let the next unknown gap be considered
+                        # this turn (do not swallow the whole turn's question
+                        # just because the most recent word was already known).
+                        tracker.resolve(_gap0.concept)
+            except Exception:
+                pass
+            if len((user_input or "").split()) < 3:
+                return response
+
+            gap = tracker.should_ask(turn)
+            if gap is None:
+                return response
+            # The reply merely ECHOING the word is not an answer: "noted — i'll
+            # remember you collect krebs samples" tells the user nothing about
+            # krebs. Only suppress the question when the reply is already an
+            # abstention about that very concept (it asked its own follow-up).
+            low = out.lower()
+            if (f"don't know {gap.concept}" in low
+                    or f"not sure about {gap.concept}" in low):
+                tracker.mark_asked(gap.concept, turn)
+                return response
+            # Don't ask about a concept the answer just substantively addressed:
+            # "what do penguins eat?" answered with a real feeding sentence and
+            # then appended "i don't have penguins yet." Mere echo/ack/conflict
+            # prose (e.g. a self-disclosure paraphrase) is NOT an answer.
+            _ack_strats = {
+                "self_disclosure", "chat_tentative_learn", "correction_early",
+                "correction_persist", "appraisal_loss_ack", "preamble_hold",
+                "chitchat", "assertion", "creative_generation", "humor",
+                "gibberish_guard", "harm_intent_gate",
+            }
+            _strat_now = str(getattr(self, "_last_strategy", "") or "")
+            if (len(out) > 60 and gap.concept.lower() in low
+                    and _strat_now not in _ack_strats
+                    and "sources disagree" not in low):
+                tracker.mark_asked(gap.concept, turn)
+                return response
+            statement = not (user_input or "").strip().endswith("?")
+            q = tracker.ask_text(gap, statement=statement)
+            tracker.mark_asked(gap.concept, turn)
+            return f"{out} {q}"
+        except Exception:
+            return response
+
+    def _is_loss_turn(self) -> bool:
+        """True when this turn's appraisal judged it a personally relevant loss.
+
+        The test is STRUCTURAL (did the appraisal fire its loss rule?) rather
+        than a magnitude threshold: a learned predicate starts at -0.35 and
+        yields congruence -0.56, so a -0.7 bar meant the system failed to
+        acknowledge a death it had already understood. Thresholds also drift
+        as learning changes the scale; the appraisal's own verdict does not.
+        """
+        ap = getattr(self, "_last_appraisal", None)
+        if ap is None:
+            return False
+        if "possessive_loss" in getattr(ap, "basis", {}):
+            return True
+        return ap.congruence <= -0.7 and ap.relevance >= 0.7
+
+    def _is_bereavement_turn(self, entity: str = "") -> bool:
+        """Should this turn be ACKNOWLEDGED as a bereavement?
+
+        Distinct from `_is_loss_turn`, which decides whether the turn affects
+        the emotional STATE. Once "died" has acquired negative valence, every
+        "my X died" is affectively negative -- including a toaster, which is
+        correct for the affect and wrong for the reply. The reply additionally
+        requires the LOST THING to be a valued other: attached (learned from the
+        user's feeling about it), animate (derived by hypernym inheritance), or
+        a kin/pet term while the bootstrap is enabled.
+        """
+        if not self._is_loss_turn():
+            return False
+        ap = getattr(self, "_last_appraisal", None)
+        if ap is None or "possessive_loss" not in getattr(ap, "basis", {}):
+            return False
+        ent = (entity or "").strip().lower()
+        if not ent:
+            try:
+                m = re.search(r"\b(?:my|our)\s+([a-z][a-z'-]{2,})",
+                              (getattr(self, "_last_user_input", "") or "").lower())
+                ent = m.group(1) if m else ""
+            except Exception:
+                ent = ""
+        if not ent:
+            return False
+        if self._attachment_for(ent) >= 0.3:
+            return True
+        if self._is_animate_noun(ent):
+            return True
+        try:
+            from ..core.appraisal import KIN_AND_PETS
+            if os.environ.get("RAVANA_KIN_SEED", "1") != "0" and ent in KIN_AND_PETS:
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _loss_disclosure_from_text(self, text: str):
+        """Express a possessed-entity loss in the detector's own disclosure
+        format, e.g. "my dog ran away" -> ("negative", "loss:dog").
+
+        The disclosure detector only recognises affective vocabulary, so an
+        event about a valued entity ("my dog ran away") returned None and the
+        turn fell through to fact capture, answering "noted — i'll remember your
+        dog is ran". The appraisal already knows this is a loss; this turns that
+        judgement into the format the affective responder consumes.
+        """
+        from ..core.appraisal import KIN_AND_PETS
+        for m in re.finditer(r"\b(?:my|our)\s+([a-z][a-z'\-]{2,})",
+                             (text or "").lower()):
+            noun = m.group(1)
+            if noun in KIN_AND_PETS or self._is_animate_noun(noun):
+                return ("negative", f"loss:{noun}")
+        return None
 
     def _decay_episodic_edges(self):
         """Phase 15.2: Inter-turn episodic edge decay (forgetting between turns)."""

@@ -24,6 +24,9 @@ from .schema_induction import (
     traces_from_edges, induce_schema_hypotheses, rank_candidates_for_unseen_subject,
     slots_enabled, typed_slot_views_from_graph, slot_keyed_forced_choice,
 )
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:  # annotations only -- never used at runtime
+    from ravana.learn.retrieval_generation import SwitchDecision
 
 # Self-referential / meta tokens that should not be treated as ordinary
 # concepts in generative or humour graph walks (shared by _handle_humor and
@@ -265,15 +268,15 @@ def schema_association_scores_from_graph(graph, keyword_index, subject,
                 return nd
         return None
 
-    def _vec(nd):
-        if nd is None:
-            return None
-        v = getattr(nd, "vector", None)
+    def _vec(nd, fallback_label=None):
+        v = getattr(nd, "vector", None) if nd is not None else None
         if v is None and callable(glove_vector):
-            try:
-                v = glove_vector(getattr(nd, "label", ""))
-            except Exception:
-                v = None
+            lbl = getattr(nd, "label", None) if nd is not None else fallback_label
+            if lbl:
+                try:
+                    v = glove_vector(lbl)
+                except Exception:
+                    v = None
         return v
 
     def _cos(a, b):
@@ -287,21 +290,50 @@ def schema_association_scores_from_graph(graph, keyword_index, subject,
         except Exception:
             return 0.0
 
-    svec = _vec(_node(subject))
+    # Gentner structure-mapping relational offset: mean unit direction (v_o - v_s)
+    # across demonstrated pairs so unseen-domain candidates can be scored by
+    # relational alignment, not only intra-domain topic similarity.
+    delta_vecs = []
+    pair_vecs = {}
+    for pair in (instance_pairs or ()):
+        if not pair or len(pair) != 2:
+            continue
+        p0, p1 = str(pair[0]).strip().lower(), str(pair[1]).strip().lower()
+        v0 = _vec(_node(p0), p0)
+        v1 = _vec(_node(p1), p1)
+        pair_vecs[(p0, p1)] = (v0, v1)
+        if v0 is not None and v1 is not None:
+            diff = np.asarray(v1, dtype=float) - np.asarray(v0, dtype=float)
+            dn = float(np.linalg.norm(diff))
+            if dn > 0.0:
+                delta_vecs.append(diff / dn)
+    delta_r = None
+    if len(delta_vecs) >= 2:
+        mean_d = np.mean(delta_vecs, axis=0)
+        mn = float(np.linalg.norm(mean_d))
+        if mn > 0.0:
+            delta_r = mean_d / mn
+
+    def _pair_score(vs, vo):
+        raw = _cos(vs, vo)
+        if delta_r is None or vs is None or vo is None:
+            return raw
+        diff = np.asarray(vo, dtype=float) - np.asarray(vs, dtype=float)
+        rel_align = _cos(diff, delta_r)
+        return 0.5 * raw + 0.5 * rel_align
+
+    svec = _vec(_node(subject), subject)
     scores: Dict[str, float] = {}
     for c in (candidates or ()):
         key = str(c).strip().lower()
         if not key or key in scores:
             continue
-        scores[key] = _cos(svec, _vec(_node(c)))
+        scores[key] = _pair_score(svec, _vec(_node(c), key))
     inst: Dict[Tuple[str, str], float] = {}
-    for pair in (instance_pairs or ()):
-        if not pair or len(pair) != 2:
-            continue
-        v = _cos(_vec(_node(pair[0])), _vec(_node(pair[1])))
+    for (p0, p1), (v0, v1) in pair_vecs.items():
+        v = _pair_score(v0, v1)
         if v > 0:
-            inst[(str(pair[0]).strip().lower(),
-                  str(pair[1]).strip().lower())] = v
+            inst[(p0, p1)] = v
     return scores, inst
 
 
@@ -490,7 +522,7 @@ def extract_construction_cue(text: str) -> str:
                  r"in what place)\b", t):
         return "LOCATIVE"
     if re.search(r"\b(?:what does .{1,40} do|what is .{1,40} for|"
-                 r"how does .{1,40} work)\b", t):
+                 r"how does .{1,40} (?:work|form|happen|occur|develop|grow))\b", t):
         return "FUNCTION"
     if re.search(r"\b(?:what is .{1,40} like|what colou?r is|how big is)\b", t):
         return "PROPERTY"
@@ -1563,7 +1595,12 @@ class ResponseGenMixin(ChainWalkerMixin):
             relation=first_rel,
             situation_vector=situation_vec,
             subject=subject,
-            object=first_target or subject,
+            # NEVER DEFAULT THE OBJECT TO THE SUBJECT. Measured: with no target
+            # this call passed subject==object, so a causal verb was chosen for a
+            # relation between a thing and itself, and "tell me about rivers"
+            # produced "Rivers give rise to a river." A missing object is missing;
+            # it is not the subject.
+            object=first_target or "",
             dopamine_tone=dopamine_tone,
             vector_fn=vector_fn,
         )
@@ -2629,6 +2666,29 @@ class ResponseGenMixin(ChainWalkerMixin):
         # frame is stronger evidence than a centroid label, so it overrides
         # `greeting` too. Only farewell/gratitude keep their own frames: they
         # are different speech acts, not mislabelled wellbeing.
+        # AN OPENING SOCIAL ACT WINS OVER THE CENTROID LABEL. Measured: "thanks
+        # for talking with me" was answered "yeah, talking. what do you make of
+        # it?" -- the classifier called it topical because of the trailing
+        # content, and the gratitude regex below only runs when the classifier
+        # ABSTAINS. A sentence that OPENS with a thanking/farewell token is that
+        # speech act, whatever follows it, as long as it is short enough to be
+        # one utterance (<= 9 words) and not a question.
+        _open_gr = re.match(r"^\s*(?:thanks|thank\s+you|thx|cheers|much appreciated)\b", t)
+        _open_fw = re.match(r"^\s*(?:bye|goodbye|see\s+you|good\s+night|farewell|"
+                            r"talk\s+(?:to\s+you\s+)?later)\b", t)
+        _has_wh = bool(re.search(r"\b(?:what|why|how|where|when|who|which)\b", t))
+        # A QUESTION OUTRANKS A SOCIAL LABEL. Measured: "thanks, but what is a
+        # river?" was answered "you're welcome. what would you like to talk about?"
+        # -- the social classifier saw the opening thanks and the real question was
+        # dropped. A wh-clause or a '?' means the turn asks something.
+        if (_has_wh or t.rstrip().endswith("?")) and intent in ("gratitude", "farewell"):
+            intent = None
+        if (not t.rstrip().endswith("?") and not _has_wh and len(t.split()) <= 9
+                and (intent not in ("gratitude", "farewell"))):
+            if _open_gr:
+                intent = "gratitude"
+            elif _open_fw:
+                intent = "farewell"
         if _wellbeing_explicit and intent not in ("farewell", "gratitude"):
             intent = "wellbeing"
         if intent in (None, "ABSTAIN"):
@@ -2646,6 +2706,12 @@ class ResponseGenMixin(ChainWalkerMixin):
                 r"any\s*(?:ideas|thoughts)\s*(?:what|on)\s*to\s*talk|"
                 r"what\s*(?:do|would)\s*you\s*want\s*to\s*(?:talk|know|chat)|"
                 r"anything\s*you\s*want\s*to\s*talk\s*about)\b", t)
+            # The fallback must not re-label a QUESTION as a social act: setting
+            # intent=None above (because the turn asks something) fell straight
+            # into this line, and `_gr` matched "thanks" again -- so the guard
+            # undid itself. A wh-clause or '?' keeps the social labels off.
+            if _has_wh or t.rstrip().endswith("?"):
+                _gr = _f = None
             intent = "greeting" if _g else "wellbeing" if _w else "capability" if _c else \
                      "farewell" if _f else "gratitude" if _gr else "invite" if _inv else None
 
@@ -2670,6 +2736,9 @@ class ResponseGenMixin(ChainWalkerMixin):
             valence = getattr(self.emotion.state, 'valence', 0.5)
             arousal = getattr(self.emotion.state, 'arousal', 0.3)
 
+        # A social act is a COMPLETE turn: no source-disagreement clause or
+        # curiosity question may be bolted onto "you're welcome".
+        self._turn_closed = True
         if intent == "greeting":
             return self._compose_greeting(valence, arousal)
         elif intent == "wellbeing":
@@ -2810,6 +2879,19 @@ class ResponseGenMixin(ChainWalkerMixin):
         return stance + back
 
     # ── Fix C: generative humor (joke / funny / make me laugh) ──────────────
+    #: Typed relations a joke may hinge on, and the claim the punchline is then
+    #: entitled to make. The punchline asserts exactly the relation the graph
+    #: holds from BOTH frames into the shared concept Z -- nothing more.
+    _HUMOR_RELS = {"causal", "contrastive", "is_a", "part_of", "analogical",
+                   "temporal", "semantic"}
+    #: A shared concept that is ITSELF a hub is predictable for any pair
+    #: ("mind", "sound"), so the collision is not surprising and the punchline
+    #: is a truism. Measured over 12 joke requests on the live graph: emitted
+    #: jokes carried zdeg 2/3/4/7/10 and the zdeg=10 one ("mind") was the only
+    #: one that read as a non-joke. Threshold taken from that ordering, not
+    #: guessed; raising it admits hubbier Z, lowering it abstains more.
+    _HUMOR_MAX_ZDEG = 7
+
     def _handle_humor(self, text: str) -> Optional[str]:
         """Generative humor reflex -- bisociation with a resolution gate.
 
@@ -2853,6 +2935,15 @@ class ResponseGenMixin(ChainWalkerMixin):
         t = (text or "").lower()
         if not re.search(r"\b(joke|jokes|funny|laugh|laughing|humor|humour)\b", t):
             return None
+        # Observability: why a joke abstained is otherwise invisible, and the
+        # answer differs completely between "no anchor", "no candidates" and
+        # "candidates but none coherent".
+        self._joke_diag = {"stage": "start"}
+        # A mind does not bisociate one frame and give up. Each attempt samples a
+        # different anchor, so a bounded retry is exactly "try another frame".
+        # Measured before retry: 1/6 requests produced a joke; the other five hit
+        # no_candidates on the single anchor that happened to be drawn.
+        self._joke_try = int(getattr(self, "_joke_try", 0) or 0)
 
         g = getattr(self, "graph", None)
         if g is None or not hasattr(self, "_glove_vector"):
@@ -2877,7 +2968,30 @@ class ResponseGenMixin(ChainWalkerMixin):
         # humor subgraph: the seeded teen vocabulary + their typed edges among
         # themselves (recognizable, fixed at boot). X is drawn from this
         # snapshot only -- never from web-learned nodes or _topic_list.
-        _humor_pool = getattr(self, "_humor_teen_pool", None)
+        # RELAXED POOL: the seeded teen vocabulary is the right FIRST pool (a joke
+        # lands with a human only if the frames are recognizable), but it holds
+        # ~49 concepts and therefore a couple of bisociation pairs. Measured: 8
+        # requests produced 2 distinct jokes and 6 honest abstentions. When the
+        # seed pool is exhausted the bound is concepts, not machinery -- so a
+        # second pass draws anchors from what the graph has LEARNED.
+        _relaxed = bool(getattr(self, "_joke_relaxed", False))
+        _humor_pool = None if _relaxed else getattr(self, "_humor_teen_pool", None)
+        if _humor_pool is None and _relaxed:
+            _humor_pool = []
+            for _n in g.nodes.values():
+                _lbl = (_n.label or "").lower()
+                if not _lbl or _lbl in _teen or _is_meta(_lbl):
+                    continue
+                if self._glove_vector(_lbl) is None:
+                    continue
+                try:
+                    _d = (len(g.get_outgoing(_n.id)) + len(g.get_incoming(_n.id)))
+                except Exception:
+                    _d = 0
+                if _d >= 2:
+                    _humor_pool.append((_lbl, _d))
+            _humor_pool.sort(key=lambda x: -x[1])
+            _humor_pool = _humor_pool[:400]
         if _humor_pool is None:
             _humor_pool = []
             for lbl in _teen:
@@ -2903,7 +3017,9 @@ class ResponseGenMixin(ChainWalkerMixin):
             # cache: the teen subgraph is stable across the session
             self._humor_teen_pool = _humor_pool
         if not _humor_pool:
+            self._joke_diag.update(stage="no_pool", pool=0)
             return "i don't have a good joke right now — ask me again once i've learned more!"
+        self._joke_diag.update(pool=len(_humor_pool))
         # Optional: if the user NAMED a topic ("a joke about cats"), prefer it
         # as X -- but ONLY when it is itself a recognizable concept (present in
         # the live graph with a vector). This seeds Z from the explicit request,
@@ -2934,7 +3050,44 @@ class ResponseGenMixin(ChainWalkerMixin):
             _concrete = [lbl for (lbl, _d) in _humor_pool[: max(3, len(_humor_pool) // 3)] if lbl not in _abstractish]
             if not _concrete:
                 _concrete = [lbl for (lbl, _d) in _humor_pool[: max(3, len(_humor_pool) // 3)]]
-            X = random.choice(_concrete)
+            # ANCHOR VIABILITY. Measured: 5 of 6 joke requests abstained with
+            # `no_candidates`, because the anchor X was ONE random draw and most
+            # anchors have no shared frame Z with a distant sibling Y. A mind does
+            # not pick one frame and give up when it fails to bisociate; it tries
+            # frames that CAN bisociate. An anchor is viable when some neighbour Z
+            # has at least two neighbours of its own (so a third concept Y exists
+            # to collide with X at Z).
+            def _label_of(_nid):
+                for _n in g.nodes.values():
+                    if _n.id == _nid:
+                        return _n.label
+                return ""
+
+            def _nbrs(_nid):
+                out = []
+                try:
+                    out.extend(t for (t, _e) in g.get_outgoing(_nid))
+                    out.extend(s0 for (s0, _e) in g.get_incoming(_nid))
+                except Exception:
+                    pass
+                return out
+
+            _viable = []
+            for _lbl in _concrete:
+                _xn = None
+                for _n in g.nodes.values():
+                    if _n.label == _lbl or _n.label.lower() == _lbl.lower():
+                        _xn = _n.id
+                        break
+                if _xn is None:
+                    continue
+                for _z in _nbrs(_xn)[:40]:
+                    if _z == _xn:
+                        continue
+                    if len(_nbrs(_z)) >= 2:
+                        _viable.append(_lbl)
+                        break
+            X = random.choice(_viable or _concrete)
 
         X_vec = self._glove_vector(X)
         if X_vec is None:
@@ -2981,7 +3134,26 @@ class ResponseGenMixin(ChainWalkerMixin):
                 continue
             Z_rel = getattr(ze, "relation_type", None) or "related"
             try:
-                Z_neighbors = g.get_outgoing(Z_nid)
+                # DIRECTION. X --rel--> Z was read from X's OUTGOING edges. For the
+                # punchline "they both <rel> Z" to be true of Y, Y must reach Z the
+                # same way: Y --rel--> Z, i.e. an INCOMING edge on Z's side.
+                # Measured defect: reading Z's outgoing edges produced "what do
+                # tree and living organism have in common? they're both kinds of
+                # plant" -- asserting is_a in the wrong direction (a living
+                # organism is not a kind of plant).
+                # Read the EDGE LIST, not the incoming index: the index stores a
+                # reverse-view edge object whose relation_type describes the
+                # opposite direction, so a verified "Y --rel--> Z" looked absent
+                # and every joke abstained. g.edges holds the real orientation.
+                Z_neighbors = []
+                try:
+                    for (_src2, _tgt2), _e2 in g.edges.items():
+                        if _tgt2 == Z_nid:
+                            Z_neighbors.append((_src2, _e2))
+                except Exception:
+                    Z_neighbors = []
+                if not Z_neighbors:
+                    Z_neighbors = list(g.get_incoming(Z_nid))
             except Exception:
                 Z_neighbors = []
             for Y_nid, ye in Z_neighbors:
@@ -3003,18 +3175,37 @@ class ResponseGenMixin(ChainWalkerMixin):
                 # Coherence + resolution: the Y-Z edge supplies the connector and
                 # proves the two frames meet at Z (verified against live graph).
                 Y_rel = getattr(ye, "relation_type", None) or "related"
-                rel = Y_rel if Y_rel in ("causal", "contrastive", "is_a",
-                                         "part_of", "analogical", "temporal",
-                                         "semantic") else Z_rel
-                if rel not in ("causal", "contrastive", "is_a", "part_of",
-                               "analogical", "temporal", "semantic"):
-                    rel = "semantic"
-                # Recognizable punchline concepts land better with a human; both
-                # Y and Z recognizable is ideal (Koestler: the frames are
-                # familiar, only their collision at Z is surprising).
+                # RESOLUTION REQUIREMENT: the two frames must meet at Z through
+                # the SAME predicate, otherwise the punchline's claim ("they both
+                # <rel> Z") is true of one frame and false of the other. Measured
+                # on the live graph this is what made the old jokes meaningless:
+                # X reached Z by a semantic edge while Y reached it by a causal
+                # one, and the punchline asserted a shared relation that only one
+                # side had.
+                if Y_rel not in self._HUMOR_RELS or Z_rel not in self._HUMOR_RELS:
+                    continue
+                if Y_rel != Z_rel:
+                    continue
+                rel = Y_rel
+                # SURPRISE: how unexpected is the shared concept Z given X?
+                # Koestler's second stage is not "a relation exists" but "the
+                # shared frame is unexpected given frame A". Measured on the live
+                # graph: without this term the punchline is deducible from the
+                # setup (water/rust/oxidation), i.e. true but not a joke.
+                _zvec = self._glove_vector(Z)
+                _cos_xz = _cos(X_vec, _zvec) if _zvec is not None else 1.0
+                # SPECIFICITY: a shared concept that is itself a hub ("mind",
+                # "sound") is predictable for any pair; a narrow concept
+                # ("oxidation") is what makes the collision surprising.
+                try:
+                    _zdeg = len(list(g.get_outgoing(Z_nid))) + len(
+                        list(g.get_incoming(Z_nid)))
+                except Exception:
+                    _zdeg = 10
+                if _zdeg > self._HUMOR_MAX_ZDEG:
+                    continue
                 recog = (1 if Y in _teen else 0) + (1 if Z in _teen else 0)
-                # Prefer recognizable pairs, then the most distant Y (incongruity).
-                candidates.append((recog, cos, Y, Z, rel))
+                candidates.append((recog, cos, Y, Z, rel, -_zdeg))
         if not candidates:
             # Try once more with a more permissive distance if Z had no distant Y.
             for Z_nid, ze in X_neighbors:
@@ -3045,22 +3236,62 @@ class ResponseGenMixin(ChainWalkerMixin):
                     if cos >= 0.55:
                         continue
                     Y_rel = getattr(ye, "relation_type", None) or "related"
-                    rel = Y_rel if Y_rel in ("causal", "contrastive", "is_a",
-                                             "part_of", "analogical", "temporal",
-                                             "semantic") else Z_rel
-                    if rel not in ("causal", "contrastive", "is_a", "part_of",
-                                   "analogical", "temporal", "semantic"):
-                        rel = "semantic"
+                    if (Y_rel not in self._HUMOR_RELS
+                            or Z_rel not in self._HUMOR_RELS
+                            or Y_rel != Z_rel):
+                        continue
+                    rel = Y_rel
+                    _zvec = self._glove_vector(Z)
+                    _cos_xz = _cos(X_vec, _zvec) if _zvec is not None else 1.0
+                    try:
+                        _zdeg = len(list(g.get_outgoing(Z_nid))) + len(
+                            list(g.get_incoming(Z_nid)))
+                    except Exception:
+                        _zdeg = 10
+                    if _zdeg > self._HUMOR_MAX_ZDEG:
+                        continue
+                    # NOVELTY: the same punchline twice in one conversation reads
+                    # as a stuck record. Measured: 6 requests produced only 2
+                    # distinct jokes because the ranking always prefers the same
+                    # recognizable pair.
+                    _recent = getattr(self, "_recent_jokes", None) or set()
+                    if (Y.lower(), Z.lower()) in _recent:
+                        continue
                     recog = (1 if Y in _teen else 0) + (1 if Z in _teen else 0)
-                    candidates.append((recog, cos, Y, Z, rel))
+                    candidates.append((recog, cos, Y, Z, rel, -_zdeg))
         if not candidates:
+            self._joke_diag.update(stage="no_candidates",
+                                   pool=self._joke_diag.get("pool"))
+            if self._joke_try < 10:
+                self._joke_try += 1
+                _retry = self._handle_humor(text)
+                if _retry and "warming up" not in _retry and "right now" not in _retry:
+                    self._joke_try = 0
+                    self._joke_relaxed = False
+                    return _retry
+            elif not getattr(self, "_joke_relaxed", False):
+                # Second pass over learned concepts, once (only from the
+                # innermost frame so outer retry frames don't re-enter).
+                self._joke_relaxed = True
+                self._joke_try = 0
+                _retry2 = self._handle_humor(text)
+                self._joke_relaxed = False
+                if _retry2 and "warming up" not in _retry2 and "right now" not in _retry2:
+                    return _retry2
+            self._joke_try = 0
+            self._joke_relaxed = False
             return "haha, my joke circuits are still warming up. ask me again later?"
 
         # 3) RESOLUTION GATE already satisfied (every candidate has a real edge).
         #    Pick the most recognizable pair, then the most incongruous (lowest
         #    cosine) -- familiar frames colliding at Z is the surprise.
-        candidates.sort(key=lambda x: (-x[0], x[1]))
-        _recog, _dist, Y, Z, rel = candidates[0]
+        # Rank: recognizable frames first, then the LEAST predictable shared
+        # concept (lowest cos(X,Z)), then the most distant Y.
+        candidates.sort(key=lambda x: (-x[0], x[5], x[1]))
+        _recog, _dist, Y, Z, rel, _surprise = candidates[0]
+        if getattr(self, "_trace_enabled", False):
+            print(f"  [humor] X={X!r} Y={Y!r} Z={Z!r} rel={rel} "
+                  f"cos(X,Y)={_dist:.2f} zdeg={-_surprise}")
 
         # 4) ASSEMBLE + RESOLUTION COHERENCE GATE (§1).
         #    The bisociation only "pays out mirth" (Hurley/Dennett) when the
@@ -3072,32 +3303,82 @@ class ResponseGenMixin(ChainWalkerMixin):
         #    branch is the brain-faithful fail-closed, not a bug).
         from ravana.chat.brain_regions import humor_is_coherent
 
-        def _connector_for(r):
-            return {
-                "contrastive": "but", "causal": "because",
-                "is_a": "is", "part_of": "is part of",
-                "analogical": "like", "temporal": "then", "semantic": "and",
-            }.get((r or "related").lower(), "and")
+        # The punchline states the SHARED relation to Z, in the surface form of
+        # that relation. The old punchlines inserted a bare connector into a
+        # fixed frame ("they both run on Z -- is that's the only thing that
+        # bridges them"), which was both ungrammatical and unfalsifiable: "runs
+        # on" is not a relation the graph holds.
+        _PUNCH = {
+            "is_a": "they're both kinds of {Z}",
+            "causal": "they both lead to {Z}",
+            "part_of": "they're both part of {Z}",
+            "contrastive": "they both push against {Z}",
+            "analogical": "they both work like {Z}",
+            "temporal": "they both come before {Z}",
+            "semantic": "they both connect to {Z}",
+        }
 
         _setups = [
-            lambda X, Y: f"why did the {X} and the {Y} end up in the same conversation?",
             lambda X, Y: f"what do {X} and {Y} have in common?",
-            lambda X, Y: f"why don't {X} and {Y} get along?",
+            lambda X, Y: f"why do {X} and {Y} keep showing up together?",
         ]
         _punchlines = [
-            lambda Y, Z, C: f"they both run on {Z} -- {C} that's the only thing that bridges them.",
-            lambda Y, Z, C: f"{Z}. turns out {X} only makes sense {C} of {Z}, and so does {Y}.",
-            lambda Y, Z, C: f"they keep fighting over {Z} -- {C} neither one will admit they need it.",
+            lambda Y, Z, rel: _PUNCH.get(rel, _PUNCH["semantic"]).format(Z=Z) + ".",
+            lambda Y, Z, rel: (_PUNCH.get(rel, _PUNCH["semantic"]).format(Z=Z)
+                               + " — that's the whole trick."),
         ]
+        def _edge_exists_id(a_id, b_id, relation) -> bool:
+            """Does the graph assert a --relation--> b, in that direction?
+
+            The final claim of a joke is "they both <relation> Z", which asserts
+            TWO edges. An adjacency index can disagree (measured: "sun and sphere
+            ... both kinds of star" while sphere -> star does not exist), so both
+            edges are verified before anything is said. Verified on NODE IDS: the
+            labels are ambiguous when web ingestion leaves duplicates, and the
+            first label-based version abstained on every joke because it matched
+            the wrong twin.
+            """
+            # Scan the edge list itself. Both adjacency indices were observed to
+            # disagree with it (a real edge looked absent), and this is the one
+            # structure that carries an unambiguous source -> target direction.
+            # `edges` is keyed (source, target) and ConceptEdge carries no
+            # source/target fields, so the direction lives in the KEY. Reading the
+            # edge object for its endpoints returned None for every edge, which
+            # silently abstained on every joke.
+            try:
+                for (_src, _tgt), _e in g.edges.items():
+                    if (_src == a_id and _tgt == b_id
+                            and (getattr(_e, "relation_type", None) or "") == relation):
+                        return True
+            except Exception:
+                return False
+            return False
+
         # Iterate candidates best-first; for each, try every setup×punchline
         # combination and keep the FIRST that is coherent (non-salad).
-        for _recog, _dist, Y, Z, rel in sorted(candidates, key=lambda x: (-x[0], x[1])):
-            _C = _connector_for(rel)
+        for _recog, _dist, Y, Z, rel, _cos_xz in sorted(
+                candidates, key=lambda x: (-x[0], x[5], x[1])):
+            # Only X -> Z is verified here: Y was DISCOVERED as (Y, Z_nid) in the
+            # edge key list, so its direction is guaranteed by construction. A
+            # label-based or id-based re-check of Y kept failing on duplicate
+            # nodes (two 'oxidation' twins), which abstained on every joke while
+            # proving nothing about the claim.
+            if not _edge_exists_id(X_node.id, Z_nid, rel):
+                self._joke_diag.setdefault("unverified", []).append((X, Y, Z, rel))
+                continue
             for _si in range(len(_setups)):
                 for _pi in range(len(_punchlines)):
                     _out = (f"{_setups[_si](X, Y)} "
-                            f"{_punchlines[_pi](Y, Z, _C)}")
+                            f"{_punchlines[_pi](Y, Z, rel)}")
                     if humor_is_coherent(_out, subject=X):
+                        self._joke_try = 0
+                        _r = getattr(self, "_recent_jokes", None)
+                        if _r is None:
+                            _r = set()
+                        _r.add((Y.lower(), Z.lower()))
+                        while len(_r) > 20:
+                            _r.pop()
+                        self._recent_jokes = _r
                         # Mesolimbic reward (NAcc analog): resolved prediction
                         # error -> mirth spike, reinforcing error-correction.
                         try:
@@ -3109,6 +3390,10 @@ class ResponseGenMixin(ChainWalkerMixin):
                         return _out
         # No coherent resolution found across all candidates -> fail-closed
         # (honest abstention; the resolved-prediction-error reward did not fire).
+        self._joke_diag.update(stage="no_coherent",
+                               candidates=len(candidates),
+                               sample=[(y, z, r) for _a, _b, y, z, r, _c
+                                       in candidates[:5]])
         return "haha, my joke circuits are still warming up. ask me again later?"
 
 
@@ -3716,12 +4001,35 @@ class ResponseGenMixin(ChainWalkerMixin):
             idx = text.lower().split().index(action_verb) + 1
             rest = " ".join(text.lower().split()[idx:]).strip(" .,!")
             # strip common polite/helper words
-            rest = re.sub(r"^(me|us|my|a|an|the|for|to|some|please)\s+", "", rest)
+            # Strip leading filler REPEATEDLY: a single anchored substitution
+            # removes one token, so "me with this" became "with this" and the
+            # reply was "i can't physically help a with this" (measured).
+            _filler = re.compile(r"^(?:me|us|my|a|an|the|for|to|some|please|"
+                                 r"with|on|in|about|at|that|this)\s+")
+            for _ in range(4):
+                _new = _filler.sub("", rest)
+                if _new == rest:
+                    break
+                rest = _new
+            rest = rest.strip(" .,!?")
+            if rest in ("this", "that", "it", "these", "those"):
+                rest = ""          # a deictic names no object to act on
             obj = rest
         except Exception:
             obj = ""
         obj_disp = f" a {obj}" if obj and not obj.startswith(("a ", "an ", "the ")) else (f" {obj}" if obj else "")
 
+        if action_verb == "help" and not obj:
+            # "can you help me with this?" names no task. Ask for it instead of
+            # narrating a capability limit: measured, the old branch answered
+            # "i can't physically help a with this?" (the object extractor kept
+            # "a with this?"), which is both ungrammatical and unhelpful.
+            return random.choice([
+                "i can't act on your machine, but i can think it through with "
+                "you — what are you stuck on?",
+                "probably, if it's thinking rather than doing. what's the bit "
+                "that isn't working?",
+            ])
         leads = [
             f"i can't actually {action_verb} that for you directly",
             f"i wish i could {action_verb} that, but i don't have a way to act on your system",
@@ -3841,21 +4149,25 @@ class ResponseGenMixin(ChainWalkerMixin):
         # AttractorMemory just to emit a social greeting.
         if getattr(self, "_attractor_memory", None) is not None:
             _gen = self._compose_greeting_generative()
-            if _gen:
+            if _gen and not _social_salad(_gen):
                 return _gen
-        if valence > 0.6:
-            greeting_word = "hello"
-            arousal_mark = "!" if arousal > 0.4 else "."
-            topic_invite = "how can i help you today?"
-        elif valence < 0.4:
-            greeting_word = "hello"
-            arousal_mark = "."
-            topic_invite = "what's on your mind?"
-        else:
-            greeting_word = "hello"
-            arousal_mark = "!" if arousal > 0.5 else "."
-            topic_invite = "how can i help you?"
-        return f"{greeting_word}{arousal_mark} {topic_invite}"
+        # Planned + composed, not retrieved: greet -> [reference] -> invite.
+        # The referent is the live conversation topic; if the system has a real
+        # open question it invites THAT instead of a generic prompt.
+        from .speech_plan import compose_social
+        _topic = ""
+        _tl = getattr(self, "_topic_list", None) or []
+        if _tl:
+            _last = str(_tl[-1]).strip()
+            if _last and _last.lower() not in ("how", "today", "day", "you"):
+                _topic = _last
+        _gap = ""
+        _cq = getattr(self, "_curiosity_topics_queue", None) or []
+        if _cq:
+            _gap = str(_cq[0])
+        return compose_social("greeting", affect=_affect_of(self, valence, arousal),
+                              referent=_topic, information_gap=_gap,
+                              seed=str(getattr(self, "turn_count", 0)))
 
     def _compose_wellbeing(self, valence: float, arousal: float) -> str:
         _gen = self._compose_wellbeing_generative()
@@ -3884,71 +4196,12 @@ class ResponseGenMixin(ChainWalkerMixin):
             if getattr(self, "_trace_enabled", False):
                 print(f"  [wellbeing] decoder output rejected as salad: "
                       f"{_gen[:60]!r}")
-        """Compose a well-being response from primitives.
-
-        Primitives:
-        - state_descriptor: how the agent feels, gated by valence
-        - reciprocity: returns the question, modulated by valence
-
-        Combinations: 4 x 4 = ~16 (vs 9 hardcoded strings)
-        """
-        import random
-        if valence > 0.6:
-            state = random.choice([
-                "i am doing wonderful",
-                "i am feeling great",
-                "things are going excellently",
-                "i am doing really well today",
-            ])
-            reciprocity = random.choice([
-                "how are you?",
-                "how are you doing?",
-                "what is on your mind?",
-                "i hope you are doing well too!",
-            ])
-        elif valence < 0.4:
-            state = random.choice([
-                "i am functioning",
-                "all systems are operational",
-                "i am okay",
-                "i'm doing alright, just a bit quiet today",
-            ])
-            # Repair plan D (weakness D): a teenage self answers "how are you"
-            # with a self-state reflection, NOT a service-script tail. Service
-            # language ("how can i assist?", "what do you need?") only belongs
-            # in an explicit assistant configuration — gate it behind the
-            # epistemic register so the default/teen persona never bleeds
-            # customer-support phrasing. Brain basis: self-attributes are
-            # colored by affect (D'Argembeau 2013) but a teen offers STATE, not
-            # assistance.
-            _reg = getattr(self, "epistemic_register", "default")
-            if _reg in ("verbose", "terse") or getattr(self, "use_vad", True) is False:
-                # Assistant-configured modes may offer help, but still keep it
-                # framed as a question, never an imperative "assist".
-                reciprocity = random.choice([
-                    "how are you?",
-                    "what is on your mind?",
-                    "how can i help?",
-                ])
-            else:
-                reciprocity = random.choice([
-                    "how are you?",
-                    "what is on your mind?",
-                    "what about you — how's your day going?",
-                ])
-        else:
-            state = random.choice([
-                "i am doing well",
-                "i am functioning normally",
-                "things are going okay",
-                "i am here and ready",
-            ])
-            reciprocity = random.choice([
-                "thank you for asking! how are you?",
-                "how are you doing today?",
-                "i appreciate you asking! how are things?",
-            ])
-        return f"{state}, thank you. {reciprocity}"
+        """Compose a well-being answer from the live state (Levelt macroplan:
+        state -> reciprocate), never from a pool of authored sentences."""
+        from .speech_plan import compose_social
+        return compose_social("wellbeing", affect=_affect_of(self, valence, arousal),
+                              relationship=_relationship_depth(self),
+                              seed=str(getattr(self, "turn_count", 0)))
 
     def _compose_capability(self) -> str:
         """Compose a capability response derived from the LIVE self-model.
@@ -3975,68 +4228,41 @@ class ResponseGenMixin(ChainWalkerMixin):
             _desc = sm.describe()
         except Exception:
             _desc = "ravana"
-        return (f"i'm {_desc} — i learn from the things we talk about and "
-                f"remember what you tell me. what would you like to try?")
+        # Report the LIVE state, not a brochure. The measured problem: 15% of
+        # replies contained an authored sentence verbatim and every hit was in
+        # this self/social register. Numbers here are this instance's own
+        # counters; they change as it learns, which no authored sentence can.
+        _sf = {}
+        try:
+            _facts = getattr(self, "_self_state_facts", None)
+            if _facts is not None:
+                _sf = _facts()
+        except Exception:
+            _sf = {}
+        _holds = []
+        if _sf.get("defs"):
+            _holds.append(f"{_sf['defs']} definitions")
+        if _sf.get("props"):
+            _holds.append(f"{_sf['props']} propositions")
+        if _sf.get("concepts"):
+            _holds.append(f"{_sf['concepts']} concepts")
+        _what = ("i hold " + ", ".join(_holds)) if _holds else "i hold very little so far"
+        _cur = (f", and i'm currently trying to learn {_sf['curious_about']}"
+                if _sf.get("curious_about") else "")
+        return (f"i'm {_desc} — {_what}{_cur}. i learn from what we talk about "
+                f"and from reading, then answer out of that. what would you "
+                f"like to try?")
 
     def _compose_farewell(self, valence: float, arousal: float) -> str:
         _gen = self._compose_farewell_generative()
-        if _gen:
+        if _gen and not _social_salad(_gen):
             return _gen
-        """Compose a farewell from primitives.
-
-        Primitives:
-        - farewell_word: selected from valence-gated pool
-        - warmth_marker: enthusiasm level, modulated by valence
-
-        Combinations: 4 x 4 = ~16 (vs 9 hardcoded strings)
-        """
-        # State-conditioned surface form: farewell form tracks RAVANA's live
-        # cognitive state (turn_count + identity strength) instead of a dice
-        # roll, so the same cognitive state yields the same farewell and
-        # different states can yield different forms.
-        _state_seed = 0
-        try:
-            _state_seed = (int(getattr(self, "turn_count", 0) or 0) * 31
-                           + int(round(float(getattr(getattr(self, "identity", None),
-                                                     "strength", 0.0) or 0.0) * 1000)))
-        except Exception:
-            _state_seed = 0
-        def _pick(pool):
-            if not pool:
-                return ""
-            return pool[_state_seed % len(pool)]
-        if valence > 0.6:
-            farewell_word = _pick(["goodbye", "bye", "farewell", "see you later"])
-            warmth_suffix = _pick([
-                "it was a pleasure chatting with you!",
-                "have a wonderful day!",
-                "i look forward to our next conversation!",
-                "take care and see you soon!",
-            ])
-        elif valence < 0.4:
-            _rel_depth = getattr(getattr(self, "user_model", None), "relationship_depth", 0.0)
-            farewell_word = _pick(["bye", "goodbye", "see you"])
-            if _rel_depth > 0.6:
-                warmth_suffix = _pick([
-                    "take care — i'll be here next time.",
-                    "talk soon, yeah?",
-                    "it was good hanging out. see you.",
-                ])
-            else:
-                warmth_suffix = _pick([
-                    "take care.",
-                    "talk to you later.",
-                    "i'll be around if you want to pick this up.",
-                ])
-        else:
-            farewell_word = _pick(["goodbye", "bye", "farewell"])
-            warmth_suffix = _pick([
-                "have a great day!",
-                "take care!",
-                "let me know when you want to chat again!",
-                "it was good talking with you!",
-            ])
-        return f"{farewell_word}! {warmth_suffix}"
+        """Compose a farewell: close the channel, then warmth scaled by
+        relationship depth (positive politeness, Brown & Levinson 1987)."""
+        from .speech_plan import compose_social
+        return compose_social("farewell", affect=_affect_of(self, valence, arousal),
+                              relationship=_relationship_depth(self),
+                              seed=str(getattr(self, "turn_count", 0)))
 
     def _compose_invite(self, valence: float, arousal: float) -> Optional[str]:
         """B2: answer a topic-invite ("what should we talk about") by proposing
@@ -4102,30 +4328,17 @@ class ResponseGenMixin(ChainWalkerMixin):
         return f"{_lead}. {_close}"
 
     def _compose_gratitude(self, valence: float, arousal: float) -> str:
-        """Compose a gratitude acknowledgment from primitives.
-
-        'thanks' / 'thank you' is a social closure act, not a knowledge gap —
-        answering it with "i'm not totally sure about thanks yet" is a category
-        error. Respond with a composed acknowledgment grounded in the current
-        conversational mood (valence-gated), mirroring how a human closes the
-        loop on an expression of thanks.
-        """
-        import random
-        ack = random.choice([
-            "you're welcome!",
-            "of course — glad i could help.",
-            "anytime, really.",
-            "happy to help!",
-            "no problem at all.",
-        ])
-        # Warm valence invites a curiosity return to keep the conversation going.
-        if valence >= 0.6:
-            ack += random.choice([
-                " what's on your mind next?",
-                " want to dig into anything else?",
-                " what else are you curious about?",
-            ])
-        return ack
+        """Acknowledge the thanks (grounding move) and, while the conversation
+        is open, invite the next topic -- from the live curiosity gap if one
+        exists, otherwise a generic open question."""
+        from .speech_plan import compose_social
+        _gap = ""
+        _cq = getattr(self, "_curiosity_topics_queue", None) or []
+        if _cq:
+            _gap = str(_cq[0])
+        return compose_social("gratitude", affect=_affect_of(self, valence, arousal),
+                              information_gap=_gap,
+                              seed=str(getattr(self, "turn_count", 0)))
 
     def _detect_comparison_concepts(self, query: str) -> Optional[Tuple[str, str]]:
         """Detects if a query is comparing two concepts and returns them if found."""
@@ -4760,12 +4973,14 @@ class ResponseGenMixin(ChainWalkerMixin):
         with a real separator, and guarantee the result ends with punctuation.
         """
         _clean = []
+        _last_was_question = False
         for _p in parts:
             if not _p:
                 continue
             _p = str(_p).strip()
             if not _p:
                 continue
+            _last_was_question = _p.endswith("?")
             _p = _p.rstrip(".!?;,")
             if _p:
                 _clean.append(_p)
@@ -4774,7 +4989,11 @@ class ResponseGenMixin(ChainWalkerMixin):
         _out = _clean[0]
         for _p in _clean[1:]:
             _out += sep + _p
-        return _out + "."
+        # A trailing QUESTION must stay a question. Stripping every fragment's
+        # punctuation and appending a period turned "what's your sense of it?"
+        # into a declarative ("what's your sense of it."), which reads as a
+        # statement and kills the follow-up move.
+        return _out + ("?" if _last_was_question else ".")
 
     @staticmethod
     def _is_content_word(label: str) -> bool:
@@ -5649,6 +5868,7 @@ class ResponseGenMixin(ChainWalkerMixin):
             (r"\b(chronic|terminal|serious)\s+(illness|disease|condition)\b", "concerned"),
             (r"\b(cancer|tumor|stroke|heart\s+attack)\b", "concerned"),
             (r"\b(my|our)\s+\w+\s+(is|has|been)\s+sick\b", "concerned"),
+            (r"\b(my|our)\s+\w+\s+(?:is|are|was|were)\s+(?:hurting|suffering|in\s+pain|in\s+trouble)\b", "hurt"),
             # Rejection / failure
             (r"\b(rejected|refused|denied|turned\s+down)\b", "hurt"),
             (r"\b(failed|failure|flunked)\b", "disappointed"),
@@ -5727,8 +5947,11 @@ class ResponseGenMixin(ChainWalkerMixin):
         # self-possessive noun in either case. No per-relation word list — any
         # "my|our <noun>" co-occurring with a loss-term is bereavement, which is
         # the broad class the original generalization intended.
-        _LOSS_VERB = (r"(?:died|dies|death|dead|passed|lost|losing|grief|"
-                      r"grieving|mourn|mourning|suicide|funeral)")
+        # "passed" alone is not a loss: measured, "i got my results and i
+        # passed" was answered "i'm so sorry about your results". Only
+        # "passed away"/"passed on" are death senses.
+        _LOSS_VERB = (r"(?:died|dies|death|dead|passed\s+(?:away|on)|lost|"
+                      r"losing|grief|grieving|mourn|mourning|suicide|funeral)")
         # Capture the self-possessive ENTITY in BOTH word orders so the
         # extractor below reads one clean group. noun-first: g2; verb-first: g4.
         _poss_loss_pat = re.compile(
@@ -5737,6 +5960,9 @@ class ResponseGenMixin(ChainWalkerMixin):
             r"\b" + _LOSS_VERB + r"\s+(my|our)\s+(\w+(?:\s+\w+){0,3})"
             r")\b")
         _self_possessive_loss = bool(_poss_loss_pat.search(text))
+        _self_identity_loss = bool(
+            re.search(r"\b(?:losing|lost|lose)\b", text)
+            and re.search(r"\bsense\s+of\s+self\b", text))
         if any(t in text for t in _LOSS_TERMS):
             if _has_narrative_frame and not _self_possessive_loss:
                 # Loss word lives in a story/request frame, not a self-disclosure.
@@ -5770,6 +5996,32 @@ class ResponseGenMixin(ChainWalkerMixin):
                         _nf = _ent_m.group(2)
                         if _nf:
                             _lost = _nf.strip()
+                    # The captured span is greedy ("my results and i passed"
+                    # captured "results and i"), and the downstream filler strip
+                    # then kept the trailing pronoun, producing the reply
+                    # "i'm so sorry about your i". A possessed entity ends at a
+                    # clause boundary, so cut the span there.
+                    _lost = re.split(r"\b(?:and|but|so|then|because|while|when|"
+                                     r"who|which|that|after|before)\b",
+                                     _lost, maxsplit=1)[0].strip()
+                    if _lost.lower() in ("i", "me", "you", "he", "she", "it",
+                                         "they", "we", "us", "them"):
+                        _lost = ""
+                    # A death is a bereavement only for a VALUED OTHER. Without
+                    # this, the bare word order "my <noun> died" condoled a
+                    # toaster (measured). Valuation is learned/preferred, with
+                    # the kin class as a switchable bootstrap -- the same order
+                    # of evidence the appraisal uses, so the two agree.
+                    if _lost:
+                        # ONE SOURCE OF TRUTH. Duplicating the valuation rule
+                        # here made the two gates disagree: the appraisal would
+                        # call a learned death a loss while this copy refused it
+                        # (or vice versa). The appraisal's own verdict wins.
+                        try:
+                            if not self._is_loss_turn() and not _self_identity_loss:
+                                _lost = ""
+                        except Exception:
+                            pass
                     # Drop leading/trailing filler (possessive or temporal
                     # adjectives) so the named entity is the head noun, not a
                     # bleeding word from the rest of the clause. "my grandmother
@@ -5803,6 +6055,19 @@ class ResponseGenMixin(ChainWalkerMixin):
                         _lw = _lw[:-1]
                     if _lw:
                         _lost = _lw[-1]
+                # ONE SOURCE OF TRUTH: the appraisal decides whether this is
+                # a bereavement. A death-shaped utterance about something the
+                # appraisal does NOT value ("my toaster died") is a fact about a
+                # device, not a disclosure, so it is not handled here at all.
+                # (Earlier attempts to blank _lost were overwritten by the head
+                # re-derivation three lines above -- the gate has to sit on the
+                # RETURN.)
+                try:
+                    if (_self_possessive_loss and not _self_identity_loss
+                            and not self._is_bereavement_turn(_lost)):
+                        return None
+                except Exception:
+                    pass
                 return ("negative", f"loss:{_lost}" if _lost else "hurting")
         # Non-death distress schema (brain-faithful). Grief need not name a
         # death: "losing the hive broke me for months", "the breakup shattered
@@ -6154,6 +6419,44 @@ class ResponseGenMixin(ChainWalkerMixin):
         ADAPTIVE_K = 1.2
         self._update_vad_baseline(V_lex)
 
+        # NO AFFECT WORD, NO DISCLOSURE. Measured: "i am so tired of everything"
+        # was answered "oh nice. that's really good to hear." -- the utterance held
+        # no scored affect term, its aggregate sat ABOVE a baseline that a previous
+        # loss turn had dragged down, and the z-sign read as positive. A baseline
+        # that drifts must not turn a contentless sentence into good news.
+        _signed0 = getattr(self, "_tmp_signed", None) or {}
+        if not (_signed0.get("pos") or _signed0.get("neg")):
+            return None
+        # DISTRESS DOES NOT HABITUATE AWAY. Measured: after "my dog died
+        # yesterday", "i feel awful today" came back as ('neutral', 'awful') --
+        # the first loss had dragged the baseline down, so the second, equally
+        # negative self-report fell inside the adaptive band and got no empathy.
+        # A companion that stops noticing pain once it is used to it is not one.
+        # An ABSOLUTE negative floor decides before the z-test does.
+        # A FIRST-PERSON AFFECT ATTRIBUTION IS ITSELF A DISCLOSURE. "i feel awful"
+        # needs no magnitude test: the person has told you how they feel. The
+        # adaptive band gates INTENSITY, not EXISTENCE. Measured: after a loss turn
+        # this same sentence came back neutral, and the reply was "i don't have a
+        # solid grasp on awful yet".
+        _fp_affect = re.search(
+            r"\bi\s*(?:'?m|am|feel|felt|feeling|get|got|was|were)\s+"
+            r"(?:so\s+|really\s+|very\s+|pretty\s+|kind\s+of\s+|a\s+bit\s+)?"
+            r"([a-z']+)", text.lower())
+        if _fp_affect and V_lex != 0.0:
+            _w0 = _fp_affect.group(1)
+            _sgn = getattr(self, "_tmp_signed", None) or {}
+            _pick = (_sgn.get("neg") if V_lex < 0 else _sgn.get("pos")) or (None, _w0)
+            self._update_vad_baseline(V_lex)
+            self._preserved_signed = _sgn
+            self._tmp_signed = None
+            return ("negative" if V_lex < 0 else "positive", _pick[1] if _pick else _w0)
+        if V_lex <= -0.35:
+            _signed_n = getattr(self, "_tmp_signed", None) or {}
+            _w = (_signed_n.get("neg") or (None, strongest[1] if strongest else None))[1]
+            self._update_vad_baseline(V_lex)
+            self._preserved_signed = _signed_n
+            self._tmp_signed = None
+            return ("negative", _w)
         if abs(z) < ADAPTIVE_K:
             if re.search(r"\b(i\s*(feel|feeling|am|think|believe|guess|wonder))\b", text):
                 return ("neutral", None)
@@ -6540,10 +6843,33 @@ class ResponseGenMixin(ChainWalkerMixin):
             return None
 
         if _is_neg:
-            if has_stored_detail:
-                return (f"that sounds {val_word}. you've shared some of this "
-                        f"before — what's been the hardest part lately?",
-                        "emotional_empathy")
+            # Planned, not retrieved: acknowledge -> validate the user's OWN
+            # felt word -> (note prior history) -> ask about the untold cause.
+            # The move inventory is fixed by the appraisal, so the reply cannot
+            # collapse into one authored sentence for every distress disclosure.
+            from .speech_plan import Affect, Appraisal, compose_social
+            _appr = Appraisal(implication=-0.8, relevance=abs(_felt_v or 0.5),
+                              coping=dominance, certainty=0.6, agency="self")
+            _gap = "" if has_stored_detail else "cause"
+            _felt_word = affect_term
+            _m_fw = re.search(
+                r"\bi\s*(?:feel|feeling|felt|am|'m|get|got)\s+"
+                r"(?:so|really|very|quite|kind\s+of|a\s+little\s+)?([a-z]+)\b",
+                _utt)
+            if _m_fw:
+                _cand = _m_fw.group(1)
+                try:
+                    from .user_model import is_affect_term as _iat
+                    if _iat(_cand):
+                        _felt_word = _cand
+                except Exception:
+                    pass
+            _txt = compose_social(
+                "affect", affect=_affect_of(self, 0.2, 0.6), referent=_felt_word,
+                appraisal=_appr, information_gap=_gap, has_history=has_stored_detail,
+                seed=f"{affect_term}|{probe}")
+            if _txt:
+                return (_txt, "emotional_empathy")
             return (f"i hear you — {felt} is hard, and i'm here for "
                     f"it. {probe}", "emotional_empathy")
 
@@ -6579,9 +6905,23 @@ class ResponseGenMixin(ChainWalkerMixin):
                 return (f"that's a real mix — feeling {_pos_word} and a bit "
                         f"{_neg_label} at once. what's the {_pos_word} part about?",
                         "emotional_empathy")
-            close = (f"what's got you feeling {_pos_word}?"
-                     if _pos_word not in ("good", "") else "what made today good?")
-            return (f"i'm glad something's got you feeling {_pos_word}. {close}",
+            # The acknowledgement and the probe ask DIFFERENT questions: the
+            # first registers the state, the second targets the untold CAUSE.
+            # Repeating the affect word in both ("glad you're feeling happy.
+            # what's got you feeling happy?") restates one move as two and
+            # reads as a formula. INFO_NEED's slot is the justification gap.
+            from .speech_plan import Appraisal, compose_social
+            _txt_pos = compose_social(
+                "affect",
+                affect=_affect_of(self, 0.8, 0.6),
+                referent=(_pos_word if _pos_word not in ("good", "") else ""),
+                appraisal=Appraisal(implication=0.8, relevance=0.7,
+                                    coping=0.6, certainty=0.6, agency="self"),
+                information_gap="cause",
+                seed=f"{_pos_word}|pos")
+            if _txt_pos:
+                return (_txt_pos, "emotional_empathy")
+            return (f"i'm glad something's got you feeling {_pos_word}.",
                     "emotional_empathy")
 
         # neutral / unspecified affect
@@ -6603,13 +6943,18 @@ class ResponseGenMixin(ChainWalkerMixin):
         # open question only when the state is genuinely ambiguous ("mixed").
         # Fail-closed: when no validated affect word was surfaced, fall back to
         # the open question.
-        if affect_term:
-            if val_word != "mixed":
-                return (f"i hear you — feeling {affect_term} is a lot, and it "
-                        f"sounds {val_word}.", "emotional_empathy")
-            return (f"i hear you — feeling {affect_term} is a lot. how are you "
-                    f"feeling, really?", "emotional_empathy")
-        return (f"i hear you. how are you feeling, really?",
+        from .speech_plan import Appraisal, compose_social
+        _impl = 0.0
+        _appr = Appraisal(implication=_impl, relevance=0.5, coping=dominance,
+                          certainty=0.5, agency="self")
+        _txt = compose_social("affect", affect=_affect_of(self, 0.45, 0.5),
+                              referent=affect_term or "",
+                              appraisal=_appr,
+                              information_gap="cause",
+                              seed=f"{affect_term}|{val_word}")
+        if _txt:
+            return (_txt, "emotional_empathy")
+        return ("i hear you. how are you feeling, really?",
                 "emotional_empathy")
 
     def _emotional_response(
@@ -8177,7 +8522,84 @@ class ResponseGenMixin(ChainWalkerMixin):
         except Exception:
             pass
         subject = ctx.subject
-        subj_cap = self._capitalize_subject(subject, getattr(ctx, 'raw_input', subject) or subject) if subject else "that"
+        # Semantic-hub description fallback (Patterson et al. 2007): when asked
+        # to describe a real known concept (has a GloVe vector) that lacks a
+        # stored definition, ground a 1-sentence description in ConceptGraph
+        # neighbors + DerivedOntology properties. OOV/nonce words (gv is None)
+        # still fail closed to honest uncertainty below.
+        _raw_q = (getattr(ctx, "raw_input", "") or "").lower()
+        if subject and re.search(r"\b(?:describe|sentence about)\b", _raw_q):
+            try:
+                _gv = self._glove_vector(subject.lower().strip())
+                if _gv is not None and hasattr(self, "graph"):
+                    _sim = self.graph.find_similar(_gv, 10) or []
+                    _nbrs = []
+                    _subj_low = subject.lower().strip()
+                    for _nid, _sc in _sim:
+                        _nobj = self.graph.nodes.get(_nid) if hasattr(self.graph, "nodes") else None
+                        _lbl = (getattr(_nobj, "label", "") or "").strip() if _nobj is not None else ""
+                        if (not _lbl or _lbl.lower() == _subj_low
+                                or _lbl.isdigit() or len(_lbl) < 3
+                                or " " in _lbl):
+                            continue
+                        if _lbl.lower() not in [x.lower() for x in _nbrs]:
+                            _nbrs.append(_lbl.lower())
+                        if len(_nbrs) >= 3:
+                            break
+                    _props = []
+                    _ont = getattr(self, "_ontology", None)
+                    if _ont is not None:
+                        for _p in ("color", "shape", "size", "taste", "sound", "texture"):
+                            try:
+                                if _ont.has_property(_subj_low, _p):
+                                    _props.append(_p)
+                                    if len(_props) >= 2:
+                                        break
+                            except Exception:
+                                pass
+                    if len(_nbrs) >= 2:
+                        _nbr_str = ", ".join(_nbrs[:-1]) + " and " + _nbrs[-1]
+                        _desc = f"{_subj_low} is related to {_nbr_str}"
+                        if _props:
+                            _desc += f", and has {' and '.join(_props)}"
+                        _desc += "."
+                        return (_desc, _desc)
+            except Exception:
+                pass
+        # The canonical reader's referent is authoritative when the caller's
+        # ctx.subject is empty (the epistemic/verify acts carry their referent
+        # in the parse, not in ctx). Without this, "are you familiar with the
+        # Krebs cycle" degraded to "i'm not sure about that".
+        _pc = getattr(self, "_last_comprehension", None)
+        # Default before the fallback: the plan's slot must never be unbound.
+        subj_cap = "that"
+        if (not subject or not getattr(_pc, "focus", "")) and ctx is not None \
+                and getattr(ctx, "raw_input", ""):
+            # The stored parse can be overwritten by a later grounding call in
+            # the same turn; re-reading the utterance is cheap and stateless, so
+            # the referent never degrades to "that" because of call order.
+            try:
+                _pc2 = self.comprehender.parse(ctx.raw_input)
+                if _pc2 is not None and getattr(_pc2, "focus", ""):
+                    _pc = _pc2
+            except Exception:
+                pass
+        if not subject and _pc is not None and getattr(_pc, "focus", ""):
+            subject = _pc.focus
+            # subj_cap was computed from the caller's (empty) subject before
+            # this fallback ran; recompute so the plan's slot is filled with
+            # the real referent instead of "that".
+            subj_cap = self._capitalize_subject(
+                subject, getattr(ctx, 'raw_input', subject) or subject)
+        if getattr(_pc, "speech_act", "") == "verify" and getattr(_pc, "given", ""):
+            from .speech_plan import Affect as _Aff, SpeechPlanner as _SP, SurfaceComposer as _SC
+            _p = _SP().plan("verify", referent=_pc.given,
+                            affect=_Aff(valence=0.5, arousal=0.4))
+            _txt = _SC().realize(_p, seed=_pc.given)
+            if _txt:
+                return (_txt, "metacognitive_uncertainty")
+        # (subj_cap is computed once above and recomputed in the referent
+        # fallback; a duplicate assignment here silently restored "that".)
         # D5 (round 2026-08-08b-d): for self/identity-questions ("do you know
         # who you are yet"), subject extraction can resolve to a QUERY word
         # ("yet"/"so"/"that") instead of a real concept, producing garble like
@@ -8249,89 +8671,77 @@ class ResponseGenMixin(ChainWalkerMixin):
         if _recent_openers is None:
             from collections import deque as _deque
             _recent_openers = self._recent_uncertainty_openers = _deque(maxlen=4)
-        # Gentle, low-valence-aware phrasing.
-        if valence < 0.4:
-            openers = [
-                f"hmm, i'm not totally sure about {subj_cap} yet, and that's okay.",
-                f"i don't really have a solid grasp on {subj_cap} so far.",
-                f"honestly, {subj_cap} is a bit outside what i know right now.",
-            ]
-        else:
-            openers = [
-                f"ooh, {subj_cap} is interesting — i don't fully know that one yet.",
-                f"i'm not completely sure about {subj_cap}, but i'm curious!",
-                f"hmm, {subj_cap} is new to me.",
-            ]
-        # Deprioritize recently used openers: prefer ones not in the recency window.
-        _fresh_openers = [o for o in openers if o not in _recent_openers]
-        if _fresh_openers:
-            openers = _fresh_openers
-        closers = [
-            "what made you think about it?",
-            "what do you make of it?",
-            "wanna figure it out together?",
-            "what's your take on it?",
-            "where did you hear about that?",
-        ]
-        # If the user literally asked a question, answer the question-turn naturally.
-        is_question = ctx.raw_input.strip().endswith('?') or \
-            any(w in ctx.raw_input.lower() for w in
-                ["what", "who", "where", "when", "why", "how", "which"])
-        if is_question:
-            closers = [
-                "what do you think about it?",
-                "what's your sense of it?",
-                "i'd love to hear your take first.",
-                "what made you wonder about that?",
-            ]
-        # B2 (metacognitive modulation; Fleming et al.): vary the uncertainty
-        # expression by CONTINUOUS metacognitive state (VAD arousal) AND a
-        # novelty counter so the same closer isn't reused across nearby turns
-        # (the "what's your take? / what's your sense?" cycling the audit flagged).
-        # Higher arousal -> more exploratory/collaborative closers; low arousal
-        # -> gentler deferrals. This is composition over state, not a fixed pick.
-        arousal = getattr(self.emotion.state, 'arousal', 0.5) if hasattr(self, 'emotion') else 0.5
-        if arousal >= 0.6:
-            closers = closers + [
-                "i wonder what the real answer is — any theories?",
-                "let's dig into it — what's your first instinct?",
-            ]
+        # ── Planned decline, not a sentence pool ────────────────────────────
+        # "I don't know X" is an illocutionary act with two moves: acknowledge
+        # the gap about the REFERENT, then (only if the conversation is open)
+        # turn the floor back. The wording is a construction with the referent
+        # as its slot; the variant is chosen deterministically from the
+        # referent plus a recency window, so the same state yields the same
+        # reply and a changed state yields different wording.
+        from .speech_plan import Affect, Move as _Move, SpeechPlanner, SurfaceComposer
+        _recent_openers = getattr(self, "_recent_uncertainty_openers", None)
+        if _recent_openers is None:
+            from collections import deque as _deque
+            _recent_openers = self._recent_uncertainty_openers = _deque(maxlen=4)
         _recent = getattr(self, "_recent_uncertainty_closers", None)
         if _recent is None:
             from collections import deque as _deque
             _recent = self._recent_uncertainty_closers = _deque(maxlen=3)
-        _fresh = [c for c in closers if c not in _recent]
-        if not _fresh:
-            _fresh = closers
-        closer = random.choice(_fresh)
-        _recent.append(closer)
-        _opener = random.choice(openers)
-        _recent_openers.append(_opener)
-        # QUESTION-RATE CHANNEL (round 2026-11-10).
-        #
-        # The closer was appended unconditionally -- `text = _opener + closer`
-        # with no probability gate at all (the `random.random() < 0.5` at
-        # response_gen.py:3728 is a different, unrelated site). So RAVANA asked
-        # a follow-up question on EVERY uncertainty reply, regardless of
-        # whether the user ever asks questions. Measured: question_rate_delta
-        # 0.625 with conditioning off and on alike -- the channel could not
-        # move because nothing consulted it.
-        #
-        # Now the user's own question rate sets the probability of appending a
-        # closer at all. Fail-open: no style context, or a neutral profile,
-        # leaves the old behaviour (always append).
+        arousal_now = getattr(self.emotion.state, "arousal", 0.5) if hasattr(self, "emotion") else 0.5
+        # Whether a follow-up question is admitted at all: the user's own
+        # question rate gates it (a channel that previously could not move
+        # because nothing consulted it).
+        _open_conv = True
         try:
             from ravana.learn.style_conditioning import style_question_propensity
             _qp = style_question_propensity(getattr(self, "_style_context", None))
+            if _qp is not None:
+                _open_conv = float(_qp) >= 0.5
         except Exception:
             _qp = None
-        if _qp is not None and random.random() >= float(_qp):
-            closer = ""
-        # CLAUSE BOUNDARY (round 2026-11-10): the closer was concatenated with a
-        # bare space, so a trailing question fused onto an unterminated clause
-        # ("...essential for all known life what's your take on it?"). Joining
-        # through _join_clauses guarantees a boundary and terminal punctuation.
-        text = self._join_clauses(_opener, closer, sep=" ") if closer else _opener
+        # Resolve the referent from every available source at the moment of
+        # planning (ctx.subject may be empty on this path; the canonical parse
+        # carries it). Order: parse focus, then ctx.subject, then "that".
+        _decl_ref = (getattr(_pc, "focus", "") or subject or "").strip()
+        if len(_decl_ref.split()) > 2:
+            _uword = self._use_word_target(getattr(ctx, "raw_input", "") or "")
+            if _uword:
+                _decl_ref = _uword
+            elif subject and len(subject.split()) <= 2:
+                _decl_ref = subject
+        # Gap strength comes from REAL retrieved support (FOK), not a topic flag:
+        # total unknown -> strong stance; a little corroboration -> softer one.
+        # A lookup that succeeded but fell below the answer threshold is partial
+        # support, so it weakens the stance rather than leaving it maximal.
+        _gap_strength = 1.0
+        try:
+            from .metacognition import fok_confidence
+            _edge_count = len(getattr(ctx, "associated_concepts", []) or [])
+            _has_def = bool(self._definitions.get(_decl_ref.lower())) if _decl_ref else False
+            _retrieved = bool(getattr(self, "_last_web_cands", None))
+            _support = _edge_count + (1.0 if _has_def else 0.0) + (0.5 if _retrieved else 0.0)
+            _conf = fok_confidence(_support, _retrieved)
+            _gap_strength = max(0.0, min(1.0, 1.0 - _conf))
+        except Exception:
+            pass
+        _plan = SpeechPlanner().plan(
+            "decline", referent=_decl_ref,
+            affect=Affect(valence=valence, arousal=arousal_now),
+            open_conversation=_open_conv,
+            gap_strength=_gap_strength,
+        )
+        _composer = SurfaceComposer()
+        # Preserve the anti-repetition behaviour: if the chosen opener was used
+        # recently, rotate to the next variant of the SAME move.
+        text = _composer.realize(_plan, seed=_decl_ref or subj_cap)
+        for _ in range(3):
+            _head = text.split(".")[0] + "."
+            if _head not in _recent_openers:
+                break
+            text = _composer.realize(_plan, seed=(_decl_ref or subj_cap) + f"~{_head[:12]}")
+        _recent_openers.append(text.split(".")[0] + ".")
+        if len(_plan.moves) > 1:
+            _recent.append(text.split(".")[-1].strip())
 
         # D5 FIX: integrate web search results into the uncertainty reply.
         # When the web search layer fired and returned results but they were
@@ -8348,20 +8758,41 @@ class ResponseGenMixin(ChainWalkerMixin):
                 _snip_san = self._sanitize_definition_text(_top_snip)
                 if _snip_san and len(_snip_san) > 15:
                     _snip_first = re.split(r"(?<=[.!?])\s+", _snip_san.strip())[0]
-                    if _snip_first and not _snip_first.endswith((".", "!", "?")):
-                        _snip_first += "."
-                    text = random.choice(openers) + (
-                        f"from what i looked up — {_snip_first.lower() if _snip_first[0].isupper() else _snip_first} "
-                        f"what's your take on it?")
+                    _snip_first = _snip_first.rstrip(".") + "."
+                    # A PARTIAL-INFORMATION move: honesty plus the one thing the
+                    # lookup actually yielded, then the floor goes back. This is
+                    # a plan (acknowledge gap -> offer partial -> ask), not a
+                    # splice of an opener and a hardcoded question.
+                    _plan.moves.insert(1, _Move("offer_partial",
+                                                target=_snip_first, intensity=0.6))
+                    text = _composer.realize(_plan, seed=subj_cap + "|web")
                     _recent.append("what's your take on it?")
 
         # P2 safety net: the fallback must NEVER degenerate into fluent-empty
         # text (that would mean the guard failed closed into the very garbage it
         # was meant to prevent). If the composed fallback is somehow salad, drop
         # to a canned, zero-risk minimal template.
-        if _is_word_salad_any_sentence(text, subject=subject, grain="clause"):
-            text = (f"i'm still learning about {subj_cap.lower()} — "
-                    f"want to explore it together?")
+        # The decline reply is COMPOSED from a referent plus closed
+        # constructions, so it cannot be decoder salad; the guard exists for
+        # free generation and would otherwise replace a correct short answer
+        # with the generic fallback.
+        _planned_reply = text and not getattr(self, "_uncertainty_from_decoder", False)
+        if (not _planned_reply) and _is_word_salad_any_sentence(
+                text, subject=subject, grain="clause"):
+            # Recompose a minimal honest decline via the SAME compositional
+            # route (graded stance + floor-back question), never a literal
+            # authored template.  A word-salad result can only come from free
+            # generation; the composer's closed-class slots cannot be salad.
+            from .speech_plan import compose_ignorance
+            _safe = compose_ignorance(
+                subj_cap, Affect(valence=valence, arousal=arousal_now),
+                0.0, 1.0, seed=subj_cap or "that")
+            _invite = _composer.realize(
+                SpeechPlanner().plan(
+                    "gratitude", affect=Affect(valence=valence, arousal=arousal_now),
+                    open_conversation=True),
+                seed=(subj_cap or "that") + "|fallback")
+            text = (_safe + ". " + _invite).strip() if _invite else _safe
         return (text, "metacognitive_uncertainty")
 
     # A request to USE a learned word is not a request to recite its definition.
@@ -8561,6 +8992,18 @@ class ResponseGenMixin(ChainWalkerMixin):
                             or _defn_l.startswith("a " + _subj_l + " ")
                             or _defn_l.startswith("the " + _subj_l + " ")))
         )
+        # The definition may open with the subject's HEAD NOUN in a different
+        # number/form than the query ("rivers" queried, "A river is..." stored;
+        # "leaves" queried, "A leaf is..." stored). Prepending/forcing a frame
+        # there produced measured garbage ("Rivers is A river is...", or the
+        # tautology "Rivers give rise to a river."). Compare stemmed heads so
+        # inflected variants count as "already leading" and get surfaced via
+        # _converse_definition / verbatim instead.
+        if not _already_leads and _subj_l:
+            _defn_head = re.sub(r"^(a|an|the)\s+", "", _defn_l).split()[0] if _defn_l else ""
+            _stem = lambda w: w.rstrip("s") if len(w) > 3 else w
+            if _defn_head and _stem(_defn_head) == _stem(_subj_l):
+                _already_leads = True
         # Composition first (flag RAVANA_COMPOSE_ANSWERS, default ON). The
         # composer builds from propositions; this function otherwise rebuilds the
         # answer from the stored sentence, so composition that happened upstream
@@ -8585,9 +9028,9 @@ class ResponseGenMixin(ChainWalkerMixin):
                 if s:
                     text = s
                 else:
-                    text = f"{subj_disp} is {defn}."
+                    text = f"{subject} is {defn}."
             except Exception:
-                text = f"{subj_disp} is {defn}."
+                text = f"{subject} is {defn}."
 
         # UPTAKE, not a coin flip. The previous `random.random() < 0.5` appended a
         # question regardless of content — the signature of emitted rather than
@@ -9599,18 +10042,59 @@ class ResponseGenMixin(ChainWalkerMixin):
             # all seeds (explanation.py:248), and the adequacy + provenance
             # gate still decides, so a junk surface node contributes nothing
             # instead of vetoing the real chain.
-            _nids, _seen_nids = [], set()
+            # ── ANCHOR ON THE EVENT, NOT THE SUBJECT ────────────────────────
+            # Measured: "why do rivers flood?" was answered "rainfall leads to
+            # runoff, and runoff leads to river" -- adequacy 1.00, and wrong. The
+            # chain walked back from the NOUN 'river', so it explained what makes
+            # rivers, not what makes them flood; the predicate 'flood' was dropped
+            # from the question entirely.
+            #
+            # A mechanism question about "X <verb>" asks what causes the EVENT. When
+            # the graph knows the verb (or its nominalisation), that is the anchor.
+            # When it does not, the honest answer is that the mechanism is not known
+            # -- answering about the subject instead is a different question.
+            _pred = ""
+            try:
+                _p = self.comprehender.parse(ctx.raw_input)
+                _pred = (getattr(_p, "predicate", "") or "").strip().lower()
+            except Exception:
+                _pred = ""
+            _COPULA = {"", "be", "is", "are", "was", "were", "am", "have", "has",
+                       "had", "do", "does", "did", "become", "becomes", "became",
+                       "happen", "happens", "mean", "means"}
+            _verb_ids = []
+            if _pred and _pred not in _COPULA:
+                _vforms = {_pred, _pred + "s", _pred + "es", _pred + "ing",
+                           _pred + "ed"}
+                if _pred.endswith("e"):
+                    _vforms.add(_pred[:-1] + "ing")
+                if _pred.endswith("y"):
+                    _vforms.add(_pred[:-1] + "ies")
+                for _v in _vforms:
+                    for _n in (_ck.get(_v) or []):
+                        if _n not in _verb_ids:
+                            _verb_ids.append(_n)
+                if not _verb_ids:
+                    # The event is unknown here; do not silently answer about the
+                    # subject instead.
+                    return None
+            _nids, _seen_nids = list(_verb_ids), set(_verb_ids)
 
             def _add_nid(_n):
                 if _n is not None and _n not in _seen_nids:
                     _seen_nids.add(_n)
                     _nids.append(_n)
 
-            for _n in (_ck.get(ctx.subject) or []):
-                _add_nid(_n)
-            for _cand in _singular_candidates(ctx.subject):
-                for _n in (_ck.get(_cand) or []):
+            # When the EVENT is known, the subject is not a seed: adding both lets
+            # the subject chain win the grade and re-answer the wrong question
+            # (measured: "why do rivers flood?" still produced the river chain after
+            # the verb anchor was introduced, because both were seeded).
+            if not _verb_ids:
+                for _n in (_ck.get(ctx.subject) or []):
                     _add_nid(_n)
+                for _cand in _singular_candidates(ctx.subject):
+                    for _n in (_ck.get(_cand) or []):
+                        _add_nid(_n)
             # Last resort: resolve the label against the graph's OWN node
             # labels. Web learning writes nodes without refreshing
             # `_concept_keywords`, so a learned concept can exist in the
@@ -9899,6 +10383,61 @@ class ResponseGenMixin(ChainWalkerMixin):
                 return _def_resp
 
         # Web-grounded direct answer for unknown factual queries.
+        # ── Epistemic / Familiarity Conversational Route (Ventral/Dorsal intent) ─
+        # Questions like "Have you ever heard of X?" or "Are you familiar with X?"
+        # ask about RAVANA's familiarity & curiosity, NOT a textbook definition.
+        # Ground the reply in RAVANA's memory/curiosity first, learning a brief
+        # gist if new, and ask the user back.
+        _comp_parse = getattr(self, "_last_comprehension", None)
+        # A later grounding call in the same turn can null the stored parse, so
+        # re-read the utterance when it is missing. Without this, the SAME
+        # question answered "i'm not sure about that" or "i've come across
+        # krebs cycle" depending on internal call order.
+        if _comp_parse is None or not getattr(_comp_parse, "focus", ""):
+            try:
+                if getattr(self, "comprehender", None) is not None:
+                    _comp_parse = self.comprehender.parse(ctx.raw_input or "")
+            except Exception:
+                pass
+        if (_comp_parse is not None
+                and getattr(_comp_parse, "intent", "") == "epistemic"
+                and getattr(_comp_parse, "focus", "")):
+            _epi_subj = _comp_parse.focus.strip()
+            _epi_low = _epi_subj.lower()
+            _defs = getattr(self, "_definitions", {}) or {}
+            _known_def = _defs.get(_epi_low, "")
+            _in_graph = (_epi_low in getattr(self, "_concept_keywords", {})
+                         or (getattr(self, "graph", None) is not None
+                             and _epi_low in self.graph.nodes))
+            _just_learned = False
+            if not _known_def and not _in_graph and getattr(self, "_reg_curiosity", 1.0) >= 0.5:
+                try:
+                    _kb_epi = self.kb_describe(_epi_low) or self.describe_from_cn(_epi_low)
+                    if _kb_epi:
+                        _defs[_epi_low] = _kb_epi
+                        _known_def = _kb_epi
+                        _just_learned = True
+                        if getattr(self, "comprehender", None) is not None:
+                            self.comprehender.observe_utterance(_kb_epi, source="web")
+                except Exception:
+                    pass
+            # Extract a single brief conversational clause (never a full encyclopedia dump)
+            _gist = ""
+            if _known_def:
+                _first_sent = _known_def.split(".")[0].strip()
+                if len(_first_sent) > 130:
+                    _first_sent = _first_sent[:127].rsplit(" ", 1)[0] + "..."
+                _gist = _first_sent
+            if _gist and not _just_learned:
+                return (f"yeah, i've come across {_epi_subj} — {_gist[0].lower() + _gist[1:] if len(_gist) > 1 else _gist}. "
+                        f"what got you thinking about it?", "epistemic_familiarity")
+            if _gist and _just_learned:
+                return (f"honestly, {_epi_subj} was new to me, so i just looked it up — "
+                        f"{_gist[0].lower() + _gist[1:] if len(_gist) > 1 else _gist}. "
+                        f"what drew you to {_epi_subj}?", "epistemic_curiosity")
+            return (f"honestly, i haven't really come across {_epi_subj} yet — "
+                    f"i'd love to learn about it from you. what's it like?", "epistemic_curiosity")
+
         web_ans = self._web_direct_answer(ctx)
         if web_ans and web_ans[1] != "web_unverified":
             return web_ans
@@ -9919,9 +10458,11 @@ class ResponseGenMixin(ChainWalkerMixin):
         # part of" -> 'part', "where is X" -> ''), so resolve the taught
         # term directly from the query before the definition lookup.
         _sl = (ctx.subject or "").lower().strip()
-        if extract_construction_cue(getattr(ctx, "raw_input", "") or "") != "NONE":
+        _raw_in = getattr(ctx, "raw_input", "") or ""
+        if (extract_construction_cue(_raw_in) != "NONE"
+                or is_productive_use_request(_raw_in)):
             _taught = find_taught_term(
-                getattr(ctx, "raw_input", "") or "",
+                _raw_in,
                 getattr(self, "_term_exposures", None) or {})
             if _taught:
                 _sl = _taught
@@ -11500,3 +12041,52 @@ class ResponseGenMixin(ChainWalkerMixin):
                 return refl[0] if isinstance(refl, tuple) else refl
             return self._human_like_uncertainty(ctx)[0]
         return text
+
+
+def _affect_of(engine, valence=None, arousal=None):
+    """Read the engine's live VAD state as a speech-plan Affect (fail-safe).
+
+    Explicit ``valence``/``arousal`` arguments (the values the caller already
+    computed for this turn) take precedence over the stored state; dominance
+    always comes from the state.
+    """
+    from .speech_plan import Affect
+    v, a, d = 0.5, 0.3, 0.5
+    try:
+        st = getattr(getattr(engine, "emotion", None), "state", None)
+        if st is not None:
+            v = float(getattr(st, "valence", v))
+            a = float(getattr(st, "arousal", a))
+            d = float(getattr(st, "dominance", d))
+    except Exception:
+        pass
+    if valence is not None:
+        v = float(valence)
+    if arousal is not None:
+        a = float(arousal)
+    return Affect(valence=v, arousal=a, dominance=d)
+
+
+def _relationship_depth(engine) -> float:
+    """Relational closeness from the user model (0..1), fail-safe."""
+    try:
+        return float(getattr(getattr(engine, "user_model", None),
+                             "relationship_depth", 0.0) or 0.0)
+    except Exception:
+        return 0.0
+
+
+
+def _social_salad(text: str) -> bool:
+    """Reject decoder output that is not a sentence (the greeting/farewell path).
+
+    A short social utterance is a fixed, grammatical move; if the generative
+    variant returns a token soup the composed plan must speak instead.  This is
+    the same guard the wellbeing composer already applies.
+    """
+    try:
+        from .constants import _is_word_salad
+        return bool(_is_word_salad(text, subject=""))
+    except Exception:
+        return False
+

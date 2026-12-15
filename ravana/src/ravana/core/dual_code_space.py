@@ -21,7 +21,7 @@ so it cannot regress the production intent pipeline.
 from __future__ import annotations
 
 import os
-from typing import Dict, Optional, Tuple
+from typing import List, Dict, Optional, Tuple
 
 import numpy as np
 

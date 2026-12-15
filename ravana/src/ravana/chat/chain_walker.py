@@ -292,6 +292,42 @@ class ChainWalkerMixin:
                 pass
 
 
+    _NONCONCEPT_SUFFIX_EXCEPTIONS = {"family", "ally", "supply", "reply", "fly",
+                                     "only", "early", "holy", "ugly", "silly",
+                                     "jelly", "belly", "rally", "tally", "folly",
+                                     "monopoly", "anomaly", "italy", "july"}
+
+    def _glove_word_is_nonconcept(self, word: str) -> bool:
+        """True when a word is structurally not a CONCEPT (verb, adverb, preposition).
+
+        Used at node creation. Nothing here is a topic list: the tests are the
+        shared verb detector, English adverb morphology, and the closed-class
+        preposition/conjunction sets from the parser.
+        """
+        w = (word or "").lower().strip("'")
+        if not w:
+            return True
+        try:
+            from ravana.language.comprehension import (
+                _PREPOSITIONS, _CONJUNCTIONS, _ADVERBIALS)
+        except Exception:
+            _PREPOSITIONS, _CONJUNCTIONS, _ADVERBIALS = set(), set(), set()
+        if w in _ADVERBIALS:
+            return True
+        if w in _PREPOSITIONS or w in _CONJUNCTIONS:
+            return True
+        if w.endswith("ly") and w not in self._NONCONCEPT_SUFFIX_EXCEPTIONS:
+            return True
+        _comp = getattr(self, "comprehender", None)
+        _isv = getattr(_comp, "_is_verb", None)
+        if _isv is not None:
+            try:
+                if _isv(w, ""):
+                    return True
+            except Exception:
+                pass
+        return False
+
     def _auto_expand_concepts(self, text: str) -> int:
         """Phase 1.1+1.2: Auto-expand graph from user input.
 
@@ -308,6 +344,16 @@ class ChainWalkerMixin:
         meaningful = set()
         for w in words:
             wc = w.strip("'")
+            # A CONCEPT IS A THING, NOT A PART OF SPEECH. Measured: every word
+            # with a GloVe vector became a permanent graph node, so "next" became
+            # a concept -- and then steered topic continuity ("hello. we were on
+            # next."). The verb test and the closed-class lists already know the
+            # difference, so creation uses them rather than a new stoplist.
+            try:
+                if self._glove_word_is_nonconcept(wc):
+                    continue
+            except Exception:
+                pass
             if wc not in STOP_WORDS and wc not in WEB_GARBAGE and wc not in INAPPROPRIATE_WORDS and len(wc) >= 3:
                 # Never auto-expand keyboard-mashed gibberish (e.g. 'asdf',
                 # 'qwer') into permanent graph concepts.
@@ -1379,6 +1425,16 @@ class ChainWalkerMixin:
         meaningful = []
         for w in words:
             wc = w.strip("'")
+            # A CONCEPT IS A THING, NOT A PART OF SPEECH. Measured: every word
+            # with a GloVe vector became a permanent graph node, so "next" became
+            # a concept -- and then steered topic continuity ("hello. we were on
+            # next."). The verb test and the closed-class lists already know the
+            # difference, so creation uses them rather than a new stoplist.
+            try:
+                if self._glove_word_is_nonconcept(wc):
+                    continue
+            except Exception:
+                pass
             if wc not in STOP_WORDS and wc not in WEB_GARBAGE and wc not in INAPPROPRIATE_WORDS and len(wc) >= 3:
                 meaningful.append(wc)
         return meaningful
@@ -2855,6 +2911,31 @@ class ChainWalkerMixin:
         return chain
 
 
+    @staticmethod
+    def _looks_like_definition_string(text: str) -> bool:
+        """True when `text` is prose (a definition/sentence), not a short
+        concept label suitable as a SurfaceRealizer noun-phrase object.
+
+        The realizer binds its target as a noun phrase. Feeding it a whole
+        definition sentence makes it treat the definition's head noun as the
+        object of the current subject, yielding tautologies such as
+        "Rivers give rise to a river." from the definition "A river is a
+        natural stream ...". Detect the two hallmarks of prose: sentence
+        punctuation ('.', multi-word "is/are" copula) or excessive length.
+        Short labels like "water", "ocean current", "new job" pass through.
+        """
+        if not text:
+            return False
+        t = text.strip()
+        if len(t) > 60 or len(t.split()) > 10:
+            return True
+        if re.search(r"[.!?;]", t):
+            return True
+        # "X is ..." / "X are ...": a proposition, not a noun label
+        if re.search(r"\b(is|are|was|were|means|refers to)\b", t, re.I):
+            return True
+        return False
+
     def _try_surface_realize(self, subject: str, target: str,
                               relation: str = "semantic",
                               discourse_type: str = "explain",
@@ -2866,6 +2947,16 @@ class ChainWalkerMixin:
         Centralizes the SR try/except pattern to eliminate code duplication
         across all fallback paths in _graph_fallback_response.
         """
+        # SurfaceRealizer binds `target` as a NOUN PHRASE — a short concept
+        # label. Several callers pass a raw definition sentence here (e.g. the
+        # full "A river is a natural stream of fresh water..." string). Realizing
+        # that as the object of "rivers ... [semantic] ..." produced the measured
+        # tautology "Rivers give rise to a river." (a web-tagged self-relation).
+        # A prose definition is not a concept: refuse it so callers fall back to
+        # surfacing the definition verbatim (which is grounded, not confabulated).
+        if self._looks_like_definition_string(target):
+            return None
+
         try:
             if hasattr(self, 'syntactic_assembly') and hasattr(self, 'surface_realizer'):
                 frame = self.syntactic_assembly.bind_to_sentence(
@@ -3030,6 +3121,78 @@ class ChainWalkerMixin:
                 break
         return out
 
+    def _evidence_precision(self, subject: str, relation: str = "is_a"):
+        """How well is this claim sourced? None when unknown.
+
+        The realizer's free energy measures how surprising the WORDS are, not
+        how good the EVIDENCE is, so a fact the user asserted a second ago was
+        hedged ("it seems to me that zorblat relates to a green bird") while a
+        bare guess and a testimony came out with the same stance. Precision is a
+        property of the source; this returns it.
+        """
+        s = (subject or "").strip().lower()
+        if not s:
+            return None
+        try:
+            lp = getattr(self, "_learned_props", None)
+            if lp is not None and hasattr(lp, "_keys"):
+                for (k_s, k_r, k_t) in list(getattr(lp, "_keys", ())):
+                    if k_s == s and (relation is None or k_r == relation):
+                        ev = lp.evidence_for(k_s, k_r, k_t) if hasattr(
+                            lp, "evidence_for") else ""
+                        if ev:
+                            return 0.85   # a sentence backs it
+                        return 0.6
+        except Exception:
+            pass
+        try:
+            if s in getattr(self, "_concept_sources", {}):
+                return 0.6                # web-sourced
+        except Exception:
+            pass
+        return None
+
+    @staticmethod
+    def _definition_as_sentence(subject: str, definition: str):
+        """Render a stored definition as ONE well-formed sentence, or None.
+
+        The store holds two shapes: a noun phrase ("a domesticated descendant of
+        the wolf") and a full sentence that already carries its subject
+        ("photosynthesis leads to plants"). Prefixing a copula to the second
+        shape produced "photosynthesis is photosynthesis leads to plants" --the
+        subject duplicated, with a clause sitting where a noun phrase belongs.
+
+        Rules (deterministic, no content added):
+          * definition already opens with the subject -> use it verbatim;
+          * definition opens with a determiner -> "{subject} is {definition}";
+          * otherwise it is not a nominal predicate -> None, and the caller must
+            not fabricate a copula frame around it.
+        """
+        d = (definition or "").strip().rstrip(".")
+        subj = (subject or "").strip()
+        if not d or not subj:
+            return None
+        dl = d.lower()
+        sl = subj.lower()
+        if dl.startswith(sl) or dl.startswith(f"a {sl}") or dl.startswith(f"the {sl}"):
+            return d[:1].upper() + d[1:] + "."
+        first = d.split()[0].lower() if d.split() else ""
+        if first in ("a", "an", "the"):
+            # The definition may itself be a CLAUSE whose subject is the
+            # hypernym ("A metasyntactic variable is a specific word ...").
+            # Prefixing the copula then produced "quux is A metasyntactic
+            # variable is a specific word ...". The clause's own subject IS the
+            # predicate `is_a` asserts, so it is the noun phrase to use.
+            _m = re.match(
+                r"(?:(?P<det>a|an|the)\s+)?"
+                r"(?P<np>[A-Za-z][\w\-']*(?:\s+[A-Za-z][\w\-']*){0,4})"
+                r"\s+(?:is|are|was|were)\s+\S", d, re.I)
+            if _m and not _m.group("np").lower().startswith(sl):
+                return (f"{subj.capitalize()} is {_m.group('det').lower()} "
+                        f"{_m.group('np')}.")
+            return f"{subj.capitalize()} is {d}."
+        return None
+
     def _graph_fallback_response(self, ctx: CognitiveResponseContext) -> Tuple[str, str]:
         """Graph-walk fallback when decoder / syntactic pipeline are not enough.
 
@@ -3049,6 +3212,23 @@ class ChainWalkerMixin:
           intent type, not from random selection
         """
         subject = ctx.subject
+        # Publish this subject's provenance for the turn so every DiscourseState
+        # built downstream (composer, association sentences) inherits it.
+        try:
+            _prec = self._evidence_precision(subject)
+            if hasattr(self, "surface_realizer"):
+                self.surface_realizer.default_evidence_precision = _prec
+            # The composed/collision paths build their OWN SurfaceRealizer (a
+            # fresh SyntacticAssembly), so an instance attribute does not reach
+            # them. Measured: with the precision set only on the instance the
+            # answer stayed "it seems to me that ... relates to ...", and with
+            # the class attribute it became "Zorblat is connected to ...".
+            # The class default is therefore published for the turn and reset
+            # by the engine at the end of it.
+            from ravana.language.surface_realizer import SurfaceRealizer
+            SurfaceRealizer.default_evidence_precision = _prec
+        except Exception:
+            pass
         assocs = ctx.associated_concepts
 
         if not subject:
@@ -3080,9 +3260,16 @@ class ChainWalkerMixin:
             try:
                 # Route through surface realizer for the definition sentence
                 if hasattr(self, 'syntactic_assembly') and hasattr(self, 'surface_realizer'):
+                    # DEFINITION, so the relation is is_a (a `copula` frame),
+                    # not `semantic`. Bound as semantic, a stored definition was
+                    # realized as a vague association -- measured: "zorblat
+                    # connects with a green bird" for a row the store holds as
+                    # is_a. A speaker describing what something IS uses the
+                    # copula; "relates to" is what you say when you only know
+                    # that two things are connected.
                     frame = self.syntactic_assembly.bind_to_sentence(
                         subject=subject,
-                        relation="semantic",
+                        relation="is_a",
                         target=defn,
                         pos_map=getattr(self, '_concept_pos', {}),
                     )
@@ -3091,6 +3278,7 @@ class ChainWalkerMixin:
                         discourse_type="explain",
                         total_sentences=min(3, 1 + len(assocs)),
                         free_energy=0.2,
+                        evidence_precision=self._evidence_precision(subj_lower),
                     )
                     sentence = self.surface_realizer.realize(
                         frame=frame,
@@ -3112,7 +3300,8 @@ class ChainWalkerMixin:
                 elif sentence and len(sentence) > 10:
                     response = sentence
                 else:
-                    response = f"{subject.capitalize()} is {defn}."
+                    response = (self._definition_as_sentence(subject, defn)
+                                or sentence or "")
 
                 # Add association sentences via surface realizer
                 seen_assoc = {subj_lower}
@@ -3152,7 +3341,10 @@ class ChainWalkerMixin:
                     discourse_type="explain", free_energy=0.25, min_len=10)
                 if s:
                     return (s, "definition_with_assoc")
-                return (f"{subject.capitalize()} is {defn}.", "definition_with_assoc")
+                _fallback_sentence = self._definition_as_sentence(subject, defn)
+                if _fallback_sentence:
+                    return (_fallback_sentence, "definition_with_assoc")
+                return (sentence or "", "definition_with_assoc")
 
         # --- Priority 2: Known concept without definition ---
         if not assocs:

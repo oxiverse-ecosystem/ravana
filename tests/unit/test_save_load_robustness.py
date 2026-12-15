@@ -45,7 +45,7 @@ def test_load_partial_corrupt():
     d = _new_dir("corrupt")
     e = _fresh_engine(d)
     e.process_turn("what is gravity?")
-    e._definitions["gravity"] = "Gravity is a fundamental force."
+    e._definitions["zorb"] = "Zorb is a fundamental force."
     e.identity.state.strength = 0.9
     e.turn_count = 7
     e.save()
@@ -63,7 +63,7 @@ def test_load_partial_corrupt():
     assert isinstance(e2.graph, ConceptGraph), "graph rebuilt as ConceptGraph"
     # Other state preserved (not silently discarded).
     assert e2.turn_count == 7, e2.turn_count
-    assert e2._definitions.get("gravity") == "Gravity is a fundamental force."
+    assert e2._definitions.get("zorb") == "Zorb is a fundamental force."
     # Identity field (None) was skipped -> kept fresh (valid .strength).
     assert isinstance(e2.identity.state.strength, float)
 

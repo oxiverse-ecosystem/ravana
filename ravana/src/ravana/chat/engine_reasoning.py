@@ -57,6 +57,10 @@ from ravana.core.event_schema import EventSchemaLibrary
 from ravana.ontology import DerivedOntology
 from ravana.ontology.conceptnet import ConceptNetOntology
 
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:  # annotations only -- these names are never used at runtime
+    from ravana.chat.brain_regions import SelfModel
+
 # ── Reflective acknowledgment (round 2026-08-09g, D2) ─────────────────────
 # When a disclosure stored NO extractable attribute fact this turn (a pure
 # confession/feeling), the old code fell back to the hardcoded hollow ack
@@ -537,9 +541,20 @@ class ReasoningMixin:
                 return resp
         except Exception:
             pass
-        return (f"i don't think there's one clean answer to what {concept} really "
-                f"means — it's something each of us kind of arrives at. what does "
-                f"it mean to you?")
+        # NO AUTHORED ESSAY AS A FALLBACK. This used to return a fixed paragraph
+        # about "each of us kind of arrives at" it -- prose the system could never
+        # revise by learning. What it CAN say honestly is where the concept sits in
+        # what it has learned: its own associations, named.
+        _near = [str(l) for l, _sc in filtered
+                 if str(l).lower() not in (concept.lower(), "that")][:3]
+        if _near:
+            _list = (_near[0] if len(_near) == 1 else
+                     ", ".join(_near[:-1]) + " and " + _near[-1])
+            return (f"i don't have a settled definition for {concept} — what i have "
+                    f"is that it keeps coming up around {_list}. does that match "
+                    f"how you'd put it?")
+        return (f"i don't have anything settled on {concept} yet — how would you "
+                f"describe it?")
 
     def _snippet_topic_max_coherence(self, topic: str, snippet: str) -> float:
         """Max single-word GloVe cosine between `topic` and any content word in
@@ -2362,7 +2377,21 @@ class ReasoningMixin:
                         # phrase (e.g. "you do chai stall"), NOT a (attr, val)
                         # tuple — wrap it once. Content comes from the
                         # PersonalFactStore, not authored.
-                        ack = f"noted — i'll remember {_ack_fact}."
+                        # A LOSS IS NOT AN ATTRIBUTE. "my dog ran away" is not
+                        # "your dog is ran"; when the appraisal says this turn is
+                        # a personally relevant loss, acknowledge it instead of
+                        # filing an attribute.
+                        if self._is_loss_turn():
+                            _loss = self._loss_disclosure_from_text(user_input)
+                            _emot = (self._emotional_response(None, _loss)
+                                     if _loss is not None else None)
+                            if _emot:
+                                ack = (_emot[0] if isinstance(_emot, tuple)
+                                       else _emot)
+                            else:
+                                ack = f"noted — i'll remember {_ack_fact}."
+                        else:
+                            ack = f"noted — i'll remember {_ack_fact}."
                     else:
                         # No specific fact was mined this turn (the disclosure
                         # was a confession/feeling with no extractable
@@ -2375,7 +2404,14 @@ class ReasoningMixin:
                         # real, growing cognition — never authored prose. The
                         # sentiment word is DERIVED from the valence band, so
                         # the reply content comes from state, not a sentence.
-                        ack = _reflective_ack_from_vad(self)
+                        _poss_ack = re.search(
+                            r"\b(?:my|our)\s+([a-z][a-z'\-]{2,})",
+                            (user_input or "").lower(),
+                        )
+                        if _poss_ack:
+                            ack = f"got it — your {_poss_ack.group(1)}. how are you holding up with it?"
+                        else:
+                            ack = _reflective_ack_from_vad(self)
             elif parsed[0] == "favorite":
                 ack = f"noted! i'll remember your favorite {parsed[1]} is {parsed[2]}."
             elif parsed[0] == "name":

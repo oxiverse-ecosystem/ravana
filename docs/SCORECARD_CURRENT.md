@@ -40,11 +40,16 @@ No gate, threshold or rubric was relaxed to alter any verdict. A fake-oracle 1.0
 
 - **Turn Latency Optimization (PR #727):** Sparse content-addressable pre-filtering in `attribute_index.py`, offline/predictive-coding gating in `harm_intent_gate.py`, vectorized HRR pattern completion in `attractor_memory.py`, per-turn `_ground_query` memoization, and basal-ganglia greeting fast-path (Turn 1 `60.96s` → `0.86s`, Turn 2 `25.43s` → `0.16s`).
 - **Open-Verb SVO Learning & Brain-Grounded Fixes (PR #728):** Construction Grammar SVO extraction in `learned_props.py` (learns arbitrary verbs without a closed verb list), LIFG/basal-ganglia speech-act override, hippocampal entity-head fallback, `why`-query causal gate, and N400 proper-noun coherence filter.
+- **Roadmap P0/P4/P5, Quality, Speaking & RSI Repairs (2026-12-13):**
+  - **P0 (`scripts/train.py`):** Switched `--mode linggen` from `freeze_core=True` to `freeze_core=False` so the GRU sequence core and `cond_proj` update during training (`use_linggen` stays `False` by default until a full retrain clears the CE/coherence promotion gate).
+  - **P4 (`code_learning.py`, `engine.py`):** Added `explain_class`, `ast.Attribute` calls and `AugAssign`/`AnnAssign` tracking, and AST-explanation fallback when pasted-code sandbox tracing is unavailable.
+  - **P5 (`surface_realizer.py`, `engine_generation.py`, `engine.py`):** Removed premature `successful=True` cerebellar reinforcement inside `SurfaceRealizer.realize()`, wired post-emission `_emit_ok` verdict into `_update_cerebellar_ngram`, and expanded VSA fallback to trigger on word-salad outputs.
+  - **Proposition Quality (`proposition_composer.py`):** Fixed `pattern == "infobox"` noun-attribute rendering (`"Its capital is vienna."` instead of `"It capitals vienna."`), filtered bare compass `border_to` targets and 2-letter `is_a` symbols, and improved plural agreement.
+  - **Speaking & RSI (`response_gen.py`, `brain_regions.py`):** Added `ConceptGraph` + `DerivedOntology` semantic-hub description fallback for known concepts (failing closed on OOV words), skipped verb heads in `consult_internal`, and added Gentner structure-mapping relational offset (`delta_R`) scoring in `schema_association_scores_from_graph`.
 
 ## Other fronts
 
-Grounded **38** (historical 57 lost to a truncated pickle; unrecoverable
-provenance), thinking **20**, speaking **8**, frozen web **77** (stale).
+- **7-Front Offline (`n=60`, `scripts/measure_fronts.py`):** `conversation 93` · `grounded 35` · `opinions 90` · `thinking 10` · `speaking 7` *(pre-`find_similar` fix)* · `code 100` · `language learning 80` · **mean 59** (`72.2s` for 420 turns; G4 parity gate unrun without `--web`).
 The Lamp Test was removed as uninformative.
 
 ## Discipline

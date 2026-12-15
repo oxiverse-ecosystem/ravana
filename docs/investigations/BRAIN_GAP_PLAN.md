@@ -3681,3 +3681,14 @@ Forward relations are admitted as attributes by how many ENTITIES carry them, wh
 does, so distribution over rows is the right evidence, not phrasing.
 
 10 new unit tests (`tests/unit/test_attribute_index.py`), all network-free.
+
+
+---
+
+### P72 — Roadmap P0/P4/P5, Proposition Quality, Speaking & RSI Repairs (2026-12-13)
+
+- **P0 (`scripts/train.py`):** Switched `--mode linggen` from `freeze_core=True` to `freeze_core=False` so the GRU sequence core and `cond_proj` update during training (verified on `NeuralDecoder.train_on_sentence`: loss `2.568 -> 2.049`, `gru.W_h` delta `0.0032` in 15 steps). `use_linggen` stays `False` by default until a full retrain clears the CE/coherence promotion gate.
+- **P4 (`code_learning.py`, `engine.py`):** Added `explain_class`, `ast.Attribute` calls and `AugAssign`/`AnnAssign` tracking, plus AST-explanation fallback when pasted-code sandbox tracing is unavailable.
+- **P5 (`surface_realizer.py`, `engine_generation.py`, `engine.py`):** Removed premature `successful=True` cerebellar reinforcement inside `SurfaceRealizer.realize()`, wired post-emission `_emit_ok` verdict into `_update_cerebellar_ngram`, and expanded VSA fallback to recover from exceptions or word-salad outputs.
+- **Proposition Quality (`proposition_composer.py`):** Fixed `pattern == "infobox"` noun-attribute rendering (`"Its capital is vienna."`), filtered bare compass `border_to` targets and 2-letter `is_a` symbols, and improved plural agreement (`test_definition_proposition.py`: 15/15 passed).
+- **Speaking & RSI (`response_gen.py`, `brain_regions.py`):** Added `ConceptGraph.find_similar` + `DerivedOntology` semantic-hub description fallback for known concepts (failing closed on OOV nonce words), skipped verb heads in `consult_internal`, and added Gentner structure-mapping relational offset (`delta_R`) scoring in `schema_association_scores_from_graph` (`test_rsi_all_relations.py` + `test_schema_wiring.py`: 46/46 passed).

@@ -1,3 +1,4 @@
+from ravana.nn.rlm.relation_predictor import RELATION_TYPES
 """
 Plasticity - Hebbian, Anti-Hebbian, and Structural plasticity mechanisms.
 Handles: edge weight updates, relation vector updates, concept vector updates.

@@ -871,9 +871,10 @@ def _mode_linggen(args):
             max_concepts=2000, local_books=True, force=True)
         report = [f"[harvest] local_books concepts written: {n_harvest}"]
 
-    # 2) Longer grounded training. freeze_core=True protects the seed-language
-    #    core from drift; scheduled sampling + aux lambda close the exposure
-    #    gap and force the concept pointer through the network.
+    # 2) Longer grounded training. freeze_core=False lets the GRU sequence core,
+    #    cond_proj, and attention output_proj actually learn syntax (BRAIN_GAP_PLAN
+    #    P0 audit: freeze_core=True froze an untrained GRU); scheduled sampling +
+    #    aux lambda close the exposure gap and force the concept pointer through.
     SCHEDULED_EPS = 0.25
     AUX_LAMBDA = 0.5
     # Resume support: load the last checkpoint if there is one, so a run
@@ -893,7 +894,7 @@ def _mode_linggen(args):
         except Exception as _e:
             print(f"  [LingGen] checkpoint load failed: {_e}")
     trained, use_ling = train_decoder_grounded(
-        eng, nd, n_passes=40, pp=200, si=4, freeze_core=True,
+        eng, nd, n_passes=40, pp=200, si=4, freeze_core=False,
         scheduled_eps=SCHEDULED_EPS, aux_lambda=AUX_LAMBDA,
         checkpoint_path=ckpt)
     report.append(f"[train] trained={trained} use_linggen={use_ling} "

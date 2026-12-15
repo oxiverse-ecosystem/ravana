@@ -509,6 +509,37 @@ class TestSurfaceRealizer:
         ok = sr.realize(good, ctx)
         assert ok and "day" in ok, f"good frame mis-handled: {ok!r}"
 
+    def test_self_relation_across_number_is_not_asserted(self):
+        """A thing related to ITSELF across a number inflection says nothing.
+
+        Measured: \"tell me about rivers\" produced \"Rivers give rise to a
+        river.\" -- subject ('rivers') and object ('river') are the same concept
+        with a number change, so a causal verb was chosen between a thing and
+        itself and the tautology looked sourced. Both the realizer and the
+        syntactic composer must drop such a frame (return ''), while a genuinely
+        distinct object still realizes. Pin the bad input AND a good input so a
+        future edit cannot silence the whole path while fixing this.
+        """
+        ctx = DiscourseState(sentence_index=0, total_sentences=1)
+
+        sr = SurfaceRealizer()
+        bad = SyntacticFrame(
+            subject_concept="rivers", verb_phrase="give rise to",
+            object_concept="river", relation_type="causal")
+        assert sr.realize(bad, ctx) == "", "self-relation must be dropped"
+        good = SyntacticFrame(
+            subject_concept="rivers", verb_phrase="flow into",
+            object_concept="ocean", relation_type="causal")
+        out = sr.realize(good, ctx)
+        assert out and "ocean" in out, f"distinct object mis-handled: {out!r}"
+
+        sca = SyntacticCellAssembly()
+        assert sca.compose_sentence(bad, dopamine_tone=0.5) == "", \
+            "composer must drop a self-relation too"
+        composed = sca.compose_sentence(good, dopamine_tone=0.5)
+        assert composed and "ocean" in composed, \
+            f"composer mishandled a distinct object: {composed!r}"
+
     def test_realize_rejects_empty_object(self):
         """An empty object concept has nothing to realize -> return ''."""
         sr = SurfaceRealizer()

@@ -19,8 +19,12 @@ def engine():
 @pytest.mark.parametrize("q,expected_topic", [
     # Trailing adverb stripped: "cooking earlier" -> "cooking"
     ("i think cooking earlier is better", "cooking"),
-    # Head noun at end preserved: "raise kid care ocean" not "raise kid care"
-    ("how do you raise a kid to care about the ocean", "kid care ocean"),
+    # Head noun at end preserved. Contract change (deliberate): the canonical
+    # dual-stream reader now grounds this question on its REFERENT, the ocean,
+    # rather than the bag-of-words phrase "kid care ocean" -- the old
+    # expectation pinned the extractor's token soup, not the behaviour, and
+    # this test's own end-to-end case asserts "ocean" must be present.
+    ("how do you raise a kid to care about the ocean", "ocean"),
     # Regression guard: single-word topic still works
     ("what is the meaning of life", "life"),
 ])
@@ -49,7 +53,7 @@ def test_topic_extraction_end_to_end(engine):
     subj, _ = engine._extract_topic("i think cooking earlier is better", [])
     assert subj == "cooking", f"got {subj!r}"
 
-    # Head noun preserved
+    # Head noun (referent) preserved
     subj, _ = engine._extract_topic("how do you raise a kid to care about the ocean", [])
-    assert "ocean" in subj, f"head noun 'ocean' missing: {subj!r}"
+    assert subj == "ocean", f"referent 'ocean' expected, got {subj!r}"
     assert "raise" not in subj, f"leading verb 'raise' leaked: {subj!r}"

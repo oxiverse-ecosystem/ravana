@@ -68,9 +68,13 @@ class TestSelfReferenceRecall:
         e.process_turn("i love the autumn season because the air feels clean")
         out = e.process_turn("what are you")
         assert out is not None
-        # Must NOT be the autumn reply
-        assert "autumn" not in out.lower(), \
-            f"identity query regressed: got prior utterance instead of identity answer: {out!r}"
+        low = out.lower()
+        # Must be the identity answer, NOT the prior utterance from the ring buffer
+        # (note: identity answer may mention a queued curiosity topic like 'autumn').
+        assert "cognitive architecture" in low or "i'm ravana" in low, \
+            f"identity query regressed: expected identity answer, got: {out!r}"
+        assert not low.startswith(("i said:", "earlier i said:")), \
+            f"identity query regressed: intercepted by ring buffer: {out!r}"
 
     def test_no_confabulation_on_unrelated_topic(self):
         """A cued recall about a topic RAVANA never discussed must fall through

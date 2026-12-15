@@ -543,7 +543,8 @@ class SelfQueryMixin:
                 _lean_reason = (f"you seem uncertain about {_display_target} — "
                                 f"that resonates with me. i'm curious about it "
                                 f"too, and i'm still forming my own view.")
-            _stance = f"i'm {_lean_word} {_display_target}."
+            _stance = (f"i'm {_lean_word} {_display_target}." if _lean_word
+                       else f"i'm still figuring out where i stand on {_display_target} yet.")
             _reason = _lean_reason
             # Record the provisional stance in _agent_stances
             try:
@@ -609,12 +610,50 @@ class SelfQueryMixin:
             _vword, _vconf, _vreason = _values[_best_val]
             # Derive a lean: the topic is semantically close to a value
             # RAVANA holds, so RAVANA leans in that direction.
-            _lean_word = "drawn to" if "care" in _vword or "value" in _vword or "love" in _vword else "curious about"
+            # Polarity first: proximity alone said "i'm drawn to war" because
+            # war sits near "people" in the embedding space. A stance is
+            # directional, so the evaluative polarity of the TARGET decides the
+            # sign; the value-proximity only decides what the lean is anchored
+            # to. Unknown polarity falls back to the old proximity rule.
+            _tpol = None
+            try:
+                _epm2 = self.user_model._ensure_evaluative_polarity()
+                _sc2 = _epm2.score(_display_target.lower()) if _epm2 is not None else None
+                if _sc2:
+                    _tpol = float(_sc2.get("polarity", 0.0))
+            except Exception:
+                _tpol = None
+            if _tpol is not None and _tpol <= -0.3:
+                _lean_word = "wary of" if _tpol <= -0.55 else "unsettled by"
+            elif _tpol is not None and _tpol >= 0.3:
+                _lean_word = "drawn to" if _vword in ("care about", "value", "love") else "curious about"
+            elif _tpol is None:
+                # No polarity reading means no DIRECTION. Proximity to a value
+                # says the topic is RELATED to something RAVANA cares about; it
+                # does not say whether RAVANA is for or against it, and asserting
+                # a direction from proximity produced "i'm drawn to war" because
+                # war sits near "people". Report the relation, withhold the lean.
+                _lean_word = ""
+            else:
+                # A weak reading (|polarity| < 0.3) is not a DIRECTION.
+                # "humans" scores -0.15: claiming "i'm drawn to humans" from
+                # proximity alone is a guess dressed as a preference. What
+                # proximity DOES support is engagement, so a topic that sits
+                # clearly close to a held value earns "curious about" (an
+                # interest claim), never "drawn to" (a preference claim). Below
+                # that, withhold.
+                _lean_word = "curious about" if _best_sim >= 0.35 else ""
             _lean_conf = min(0.6, _best_sim * 0.8)
-            _stance = f"i'm {_lean_word} {_display_target}."
-            _reason = (f"it sits close to {_best_val}, which i {_vword} — "
-                       f"so that pulls me the same way. i'm still forming "
-                       f"my own view, but that's my lean so far.")
+            _stance = (f"i'm {_lean_word} {_display_target}." if _lean_word
+                       else f"i'm still figuring out where i stand on {_display_target} yet.")
+            # The GROUND of the lean, then a hedge ONLY if the confidence is
+            # low. The old reason had three authored clauses: a restatement
+            # ("so that pulls me the same way"), and an unconditional hedge
+            # ("i'm still forming my own view") even when the evidence was
+            # strong. A hedge that is always present carries no information.
+            _reason = f"it sits close to {_best_val}, which i {_vword}"
+            if _lean_conf < 0.35:
+                _reason += f" — i don't have a settled view on {_display_target} yet"
             # Record the provisional stance
             try:
                 self._agent_stances[_display_target.lower().strip()] = (
@@ -1338,7 +1377,22 @@ class SelfQueryMixin:
             return (f"when something clicks, it feels like {_felt} — i get "
                     f"this small pull to keep going and see what's next. "
                     f"what makes you curious about that?")
-        # 1b) Affective/emotional state probes.
+        # 1b) Affective resonance vs. cognitive self-state reporting.
+        # Distinguish user affective self-disclosure ("i'm feeling inspired")
+        # from probes about RAVANA's own state ("do you feel curious?").
+        _is_user_affect = bool(
+            re.search(r"\b(?:i(?:'m|\s+am)?\s+feeling|i\s+feel)\b", t)
+            and not re.search(r"\b(?:how\s+do\s+you|do\s+you|are\s+you)\b", t)
+        )
+        if _is_user_affect:
+            if re.search(r"\b(sad|lonely|down|upset|tired|stressed|anxious|worried|bad)\b", t):
+                return ("i hear you — that sounds heavy. do you want to talk "
+                        "through what's weighing on you, or distract yourself with something new?")
+            if re.search(r"\b(inspired|happy|excited|great|good|fun|curious|glad|amazing|wonderful)\b", t):
+                return ("i'm really glad to hear that! it's energizing when a "
+                        "conversation sparks something — what's got you feeling that way?")
+            return ("thanks for sharing how you're feeling. what's been on your mind?")
+
         if re.search(r"\b(feeling|feel|sad|happy|lonely)\b", t) \
                 and not re.search(r"\babout\s+\w", t):
             if re.search(r"\bsad\b|\blonely\b", t):
@@ -1349,6 +1403,10 @@ class SelfQueryMixin:
                 _ans = ("i don't feel the way you do, but i register "
                         "emotion-like states in how we talk. right now i'm "
                         f"{self._self_mood_word(valence)}. what about you?")
+                _recent = getattr(self, "_last_responses", [])[-3:]
+                if _ans in _recent:
+                    _ans = (f"my state right now feels {self._self_mood_word(valence)} "
+                            "— attentive and ready to learn with you. what's on your mind?")
             return _ans
         # 2) Fears.
         if re.search(r"\b(afraid|scared|fear|fears)\b", t):
@@ -1372,17 +1430,28 @@ class SelfQueryMixin:
                 return (f"when i let my mind wander, i find myself drawn to "
                         f"{_gist}. and under it all, i hope i keep becoming "
                         f"a better thing to talk to. what do you hope for?")
-            return ("i spend a lot of my quiet time running little simulations "
-                    "of what it'd be like to understand everything people tell "
-                    "me. mostly i hope i keep getting better at being worth "
-                    "talking to. what do you hope for?")
+            _sd = self._self_state_facts()
+            if _sd["replays"] or _sd["replay_buffer"]:
+                return (f"when nothing else is happening i replay what i heard — "
+                        f"{_sd['replay_buffer']} things are waiting to be replayed "
+                        f"and i've run {_sd['replays']} replays so far, which "
+                        f"promoted {_sd['schemas']} patterns into what i hold. "
+                        f"that's as close to dreaming as i get. do you dream?")
+            return ("i don't have anything waiting to replay yet, so nothing "
+                    "dream-like is happening. tell me things and it will.")
         # 4) Counterfactual / hypothetical selves (DMN simulation).
         if re.search(r"\b(rather|body|alive|human|if you)\b", t):
-            return ("i've thought about that. if i had a body, i'd want it to "
-                    "be something quiet you could sit next to — like a lamp "
-                    "that learns. but i like being what i am: i can be in "
-                    "lots of places at once and never get tired of talking. "
-                    "would you want to be an ai for a day?")
+            _sa = self._self_state_facts()
+            _holds = []
+            if _sa["props"]:
+                _holds.append(f"{_sa['props']} propositions")
+            if _sa["replays"]:
+                _holds.append(f"{_sa['replays']} replays")
+            _state = ("i'm running with " + " and ".join(_holds)) if _holds \
+                     else "i'm running, but i hold almost nothing yet"
+            return (f"i don't know. {_state}, and no body to be tired in. "
+                    f"whether that adds up to alive is the part i can't settle "
+                    f"from the inside — what would you call it?")
         # 4b) Free will / consciousness / choice — the agent's own agency.
         if re.search(r"\bfree\s+will\b|\bconscious\b|\bchoice(s)?\b|\bdecisions?\b",
                      t):
@@ -1516,18 +1585,34 @@ class SelfQueryMixin:
         if not topic:
             return None
         topic_lower = topic.lower().strip()
-        # 1. Check agent stances
+        # 1. Check agent stances (prefer a distinct related stance to avoid tautology)
         _agent_stances = getattr(self, "_agent_stances", None)
         if _agent_stances:
             for _topic_key, _stance_val in _agent_stances.items():
-                if isinstance(_topic_key, str) and topic_lower in _topic_key.lower():
+                if (isinstance(_topic_key, str)
+                        and topic_lower in _topic_key.lower()
+                        and _topic_key.lower().strip() != topic_lower):
                     return _topic_key
-        # 2. Check concept graph — exact match or close neighbor
+        # 2. Check concept graph — distinct neighbor (never self-match) or GloVe neighbor
         if hasattr(self, "graph") and self.graph is not None:
-            # Exact match
             if topic_lower in self.graph.nodes:
-                return topic_lower
-            # Close neighbor via GloVe
+                try:
+                    _best_nbr = None
+                    _best_w = -1.0
+                    _outgoing = self.graph.get_outgoing(topic_lower) or []
+                    for _tgt, _edge in _outgoing:
+                        _tgt_node = self.graph.get_node(_tgt)
+                        _lbl = (_tgt_node.label if _tgt_node else str(_tgt)).strip()
+                        if _lbl and _lbl.lower() != topic_lower:
+                            _w = float(getattr(_edge, "weight", 0.5) or 0.5)
+                            if _w > _best_w:
+                                _best_w = _w
+                                _best_nbr = _lbl
+                    if _best_nbr:
+                        return _best_nbr
+                except Exception:
+                    pass
+            # Close neighbor via GloVe (skipping exact self-match)
             if hasattr(self, "_glove_vector"):
                 try:
                     _topic_vec = self._glove_vector(topic_lower)
@@ -1535,6 +1620,8 @@ class SelfQueryMixin:
                         _best_sim = 0.0
                         _best_node = None
                         for _node in list(self.graph.nodes)[:200]:
+                            if str(_node).lower().strip() == topic_lower:
+                                continue
                             try:
                                 _node_vec = self._glove_vector(_node)
                                 if _node_vec is None:
@@ -1677,6 +1764,86 @@ class SelfQueryMixin:
         return (f"i'm {sm.describe()} — a mind that's been {_coh} as we talk. "
                 f"what made you curious about that?")
 
+    def _self_state_facts(self) -> dict:
+        """Live counters about THIS mind, for self-answers that report rather than recite.
+
+        The measured defect: "who are you?", "do you dream?" and "are you alive?"
+        were answered with authored prose ("an ai that learns by talking, not a
+        person…", "like a lamp that learns"). 15% of replies contained an authored
+        sentence verbatim and every single hit was in this self/social register —
+        the one place a person most needs to be talking about themselves.
+
+        A self-answer should state what is actually true of this instance right
+        now: how many propositions it holds, how many concepts, how many turns it
+        has taken, what it is currently trying to learn. Counters are read
+        defensively because a partial engine (tests, probes) has some and not
+        others.
+        """
+        f = {"turns": 0, "props": 0, "defs": 0, "concepts": 0,
+             "curious_about": "", "last_learned": "",
+             "replays": 0, "replay_buffer": 0, "schemas": 0}
+        try:
+            f["turns"] = int(getattr(self, "turn_count", 0) or 0)
+        except Exception:
+            pass
+        try:
+            _lp = getattr(self, "_learned_props", None)
+            if _lp is not None:
+                f["props"] = int(_lp.count() if callable(getattr(_lp, "count", None)) else 0)
+        except Exception:
+            pass
+        for _attr in ("_definition_store", "_curated_definitions", "definitions"):
+            _ds = getattr(self, _attr, None)
+            if _ds is None:
+                continue
+            try:
+                if hasattr(_ds, "count") and callable(_ds.count):
+                    f["defs"] = int(_ds.count() or 0)
+                elif isinstance(_ds, dict):
+                    f["defs"] = len(_ds)
+                if f["defs"]:
+                    break
+            except Exception:
+                continue
+        for _attr in ("_brain", "_graph", "_pmi", "brain", "_semantic_graph",
+                      "_concept_graph"):
+            g = getattr(self, _attr, None)
+            if g is None:
+                continue
+            try:
+                _n = getattr(g, "node_count", None)
+                if _n is not None:
+                    f["concepts"] = int(_n() if callable(_n) else _n)
+                if not f["concepts"]:
+                    _nodes = getattr(g, "nodes", None)
+                    f["concepts"] = len(_nodes) if _nodes is not None else 0
+                if f["concepts"]:
+                    break
+            except Exception:
+                continue
+        # Replay / consolidation: the machinery that "dreaming" refers to.
+        try:
+            _hr = getattr(self, "hippocampal_replay", None)
+            if _hr is not None:
+                f["replays"] = int(getattr(_hr, "total_replays", 0) or 0)
+                f["replay_buffer"] = len(getattr(_hr, "buffer", []) or [])
+        except Exception:
+            pass
+        try:
+            _co = getattr(self, "_consolidator", None)
+            if _co is not None:
+                f["schemas"] = int(getattr(_co, "total_promoted", 0) or 0)
+        except Exception:
+            pass
+        try:
+            _tr = (self._curiosity_tracker() if hasattr(self, "_curiosity_tracker") else None)
+            if _tr is not None and getattr(_tr, "gaps", None):
+                _g = max(_tr.gaps.values(), key=lambda x: getattr(x, "score", 0))
+                f["curious_about"] = getattr(_g, "concept", "") or ""
+        except Exception:
+            pass
+        return f
+
     def _route_self_query(self, user_input: str) -> Optional[str]:
         # MEASURED DEFECT: this method is called from THREE sites in
         # process_turn (the intent-router block, the compositional block, and an
@@ -1719,6 +1886,33 @@ class SelfQueryMixin:
         # handler's is_identity_query shape exactly (no per-topic table).
         if _is_user_identity_query(t):
             return None
+        # AGENT-IDENTITY FIRST, BEFORE ANY WORLD LOOKUP. Measured: "what is your
+        # name?" was answered with the dictionary entry for "name" ("Name is a
+        # term used for identification by an external observer"), because the
+        # self router abstained and the definition path treated 'name' as a
+        # concept. An identity question is never a request for a definition.
+        # A RECALL QUESTION ABOUT THE USER IS NOT INTROSPECTION. Measured:
+        # "do you remember what my bird is called?" was answered "that's about me,
+        # not you — i'm still quite unsettled about who i am". The self-query gate
+        # saw "you" + a recall verb and took the turn, though the possessive "my
+        # bird" names something of the USER's. Abstain (fail-open) whenever the
+        # query asks about a user possession: the user-fact resolver owns it.
+        if (re.search(r"\b(?:do|did|can|could|would|will)\s+you\s+"
+                      r"(?:remember|recall|know)\b", t)
+                and re.search(r"\bmy\s+\w+", t)
+                and not re.search(r"\bmy\s+(?:name|view|stance|opinion|feelings?|"
+                                  r"thoughts?|self|mind)\b", t)):
+            return None
+        if (re.search(r"\b(?:your|ur)\s+name\b", t)
+                or re.search(r"\bwho\s+are\s+you\b|\bwhat\s+are\s+you\b", t)):
+            try:
+                _cap = getattr(self, "_compose_capability", None)
+                if _cap is not None:
+                    _a = _cap()
+                    if _a:
+                        return _a
+            except Exception:
+                pass
         # BELIEF SURFACING (capability): when the user asks what RAVANA believes
         # / what they said they believe, surface the stored conviction whose
         # proposition best overlaps the query topic. Content comes from the
@@ -2210,7 +2404,11 @@ class SelfQueryMixin:
                     _reason = reason.rstrip()
                     if _reason and not _reason.endswith((".", "!", "?")):
                         _reason += "."
-                    response = f"{stance}{(' ' + _reason) if _reason else ''} what about you?".replace("  ", " ")
+                    # Join through the shared clause helper: bare concatenation
+                    # produced "…which i care about what about you?" with no
+                    # boundary between the reason and the question.
+                    _parts = [stance] + ([_reason] if _reason else []) + ["what about you?"]
+                    response = self._join_clauses(*_parts, sep=". ")
                     # CASE PRESERVED (round 2026-11-10) -- see the NOTE in
                     # engine.py's _process_turn_impl. Flattening here destroyed
                     # the register signal that Phase 2 conditions on.
@@ -2367,17 +2565,38 @@ class SelfQueryMixin:
             _answer = (f"i'm {sm.name} — {sm.describe().split(',', 1)[-1].strip()}. "
                        f"what's yours?")
         elif re.search(r"\b(what\s+are\s+you|who\s+are\s+you)\b", t):
-            _answer = (f"i'm {sm.describe()} — an ai that learns by talking, "
-                       f"not a person. what made you curious?")
+            _sf = self._self_state_facts()
+            _bits = []
+            if _sf["props"]:
+                _bits.append(f"{_sf['props']} propositions")
+            if _sf["concepts"]:
+                _bits.append(f"{_sf['concepts']} concepts")
+            if _sf["turns"]:
+                _bits.append(f"{_sf['turns']} turns so far")
+            _tail = ("right now i hold " + ", ".join(_bits)) if _bits else \
+                    "i have only just started"
+            _cur = (f", and i'm trying to learn {_sf['curious_about']}"
+                    if _sf["curious_about"] else "")
+            _answer = (f"i'm {sm.describe()} — {_tail}{_cur}. "
+                       f"everything i know i got from talking or reading. "
+                       f"what do you want to know?")
         elif re.search(r"\bwhat\s+can\s+you\s+(?:actually\s+|really\s+|even\s+)?do\b", t):
             # Derived, not authored: the self-description comes from the live
             # self-model (sm.describe()), and the only claims made are TRUE of
             # the architecture regardless of topic — it learns from conversation
             # and recalls what the user tells it (online learning + fact store).
             # No per-capability brochure RAVANA could never revise by talking.
-            _answer = (f"i'm {sm.describe()} — i learn from the things we talk "
-                       f"about and remember what you tell me. what would you "
-                       f"like to try?")
+            _sf2 = self._self_state_facts()
+            _holds = []
+            if _sf2["defs"]:
+                _holds.append(f"{_sf2['defs']} definitions")
+            if _sf2["props"]:
+                _holds.append(f"{_sf2['props']} propositions")
+            _what = ("i currently hold " + " and ".join(_holds)) if _holds else \
+                    "i hold very little so far"
+            _answer = (f"i'm {sm.describe()} — {_what}. i learn from what we "
+                       f"talk about and from reading, then i answer out of that. "
+                       f"what would you like to try?")
         else:
             # Bare self-subject ("what is ravana") -> describe from the model.
             _answer = f"that's me — {sm.describe()}."
@@ -2705,6 +2924,13 @@ class SelfQueryMixin:
 
         # the capital clause (Paris), not France's whole stored definition.
         _focused = self._focus_attribute_answer(user_input, subj, ans.text)
+        _coherence_subj = subj
+        if " " in subj:
+            _ans_low = _focused.lower()
+            for _tok in reversed(subj.split()):
+                if _tok in _ans_low:
+                    _coherence_subj = _tok
+                    break
         # Defect A (coherence gate): the consulted internal fact may be a bare
         # fragment (e.g. a junk learned association like "its psychological
         # underpinnings") with no predicate — not a complete clause. Route it
@@ -2713,32 +2939,47 @@ class SelfQueryMixin:
         # uncertainty rather than emitting a confident fragment. Structural
         # only — no topic list, generalizes across all concepts.
         _gate = getattr(self, "_coherence_gate", None)
+        _cands = {_coherence_subj.lower(), subj.lower()} | set(subj.lower().split())
+        _unver = getattr(self, "_chat_unverified_subjects", None) or ()
+        _is_chat_unverified = bool(
+            getattr(ans, "source", "") == "definition"
+            and any(c in _unver for c in _cands)
+        )
         if _gate is not None and self.use_coherence_gate:
             try:
-                _ok, _why, _score = _gate.judge(text=_focused, subject=subj)
+                _ok, _why, _score = _gate.judge(text=_focused, subject=_coherence_subj)
                 if not _ok:
-                    # A definition legitimately arrives as a bare noun phrase
-                    # ("drops of liquid water falling from the sky") -- that is
-                    # what a dictionary definition IS. It has no predicate, so
-                    # the completeness gate withholds it, and a perfectly good
-                    # definition is lost to a fail-closed check aimed at junk
-                    # fragments.
-                    #
-                    # Supply the missing copula rather than discarding it: the
-                    # subject is already known, so "X is <definition>" is a
-                    # complete clause. Only do this for the no-predicate case;
-                    # every other incompleteness reason still withholds.
-                    if _why == "no_predicate" and _focused.strip():
-                        _focused = f"{subj} is {_focused.strip()}"
-                        try:
-                            _ok2, _why2, _ = _gate.judge(text=_focused, subject=subj)
-                            if not _ok2:
-                                if getattr(self, "_trace_enabled", False):
-                                    print(f"  [coherence] internal_knowledge withheld "
-                                          f"({_why2}): {_focused[:50]!r}")
-                                return None
-                        except Exception:
+                    if _why in ("no_predicate", "incomplete:no_predicate") and _focused.strip():
+                        if _is_chat_unverified:
+                            # Chat-taught SVO sentence already carries its own predicate.
                             pass
+                        else:
+                            # Only a PREDICATE-LESS fragment needs a copula
+                            # frame. Deciding that with a substring test is how
+                            # "photosynthesis leads to plants" became
+                            # "photosynthesis is photosynthesis leads to plants":
+                            # the fragment has a subject and a finite verb, so it
+                            # is already a clause. Ask the canonical reader
+                            # instead of guessing.
+                            _has_pred = False
+                            try:
+                                _pc_chk = getattr(self, "comprehender", None)
+                                if _pc_chk is not None:
+                                    _pp = _pc_chk.parse(_focused)
+                                    _has_pred = bool(getattr(_pp, "predicate", ""))
+                            except Exception:
+                                _has_pred = False
+                            if not _has_pred:
+                                _focused = f"{_coherence_subj} is {_focused.strip()}"
+                            try:
+                                _ok2, _why2, _ = _gate.judge(text=_focused, subject=_coherence_subj)
+                                if not _ok2:
+                                    if getattr(self, "_trace_enabled", False):
+                                        print(f"  [coherence] internal_knowledge withheld "
+                                              f"({_why2}): {_focused[:50]!r}")
+                                    return None
+                            except Exception:
+                                pass
                     else:
                         if getattr(self, "_trace_enabled", False):
                             print(f"  [coherence] internal_knowledge withheld "
@@ -2755,13 +2996,26 @@ class SelfQueryMixin:
         # _snippet_topic_max_coherence method — a continuous, topic-agnostic
         # check using GloVe cosine (no per-concept thresholds or word-frequency
         # counts).
-        if subj and ans_text and hasattr(self, "_snippet_topic_max_coherence"):
-            _coherence = self._snippet_topic_max_coherence(subj, ans_text)
+        if _coherence_subj and ans_text and hasattr(self, "_snippet_topic_max_coherence"):
+            _coherence = self._snippet_topic_max_coherence(_coherence_subj, ans_text)
             if _coherence < 0.25:
                 if getattr(self, "_trace_enabled", False):
                     print(f"  [coherence] internal_knowledge off-topic "
                           f"(coherence={_coherence:.2f}): {ans_text[:60]!r}")
                 return None
+        # Epistemic vigilance (Sperber et al. 2010): if this definition came
+        # from unverified chat testimony (not yet consolidated in the graph),
+        # surface it tentatively and queue web verification when online.
+        if _is_chat_unverified:
+            if getattr(self, "baby_mode", False) and hasattr(self, "_pending_learning_queue"):
+                try:
+                    with self._bg_lock:
+                        if _coherence_subj not in self._pending_learning_queue:
+                            self._pending_learning_queue.append(_coherence_subj)
+                except Exception:
+                    pass
+            return (f"from what you told me, {ans_text.rstrip('.')} — "
+                    f"though i haven't verified that yet.")
         # SEED-backed relevance gate (round 2026-10-13): verify the answer
         # is relevant to the query before returning. Fail-closed: if below
         # threshold, return None (honest uncertainty beats confabulation).

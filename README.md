@@ -74,8 +74,8 @@ python tutorials/01-chat-basics/run.py
 
 All benchmarks follow the [Honest Reporting Standard](docs/HONEST_REPORTING_STANDARD.md): primary/sealed splits, sham/mutation controls, and no relaxed gates.
 
-* **7-Front Offline Baseline (`n=60`, [BENCHMARK_60_ITEMS.md](docs/BENCHMARK_60_ITEMS.md) §4):**
-  `conversation 93` · `grounded 17` · `opinions 87` · `thinking 8` · `speaking 7` · `code 100` · `language learning 80` · **mean 56** *(web arm timed out at `n=60`)*.
+* **7-Front Offline Baseline (`n=60`, [BENCHMARK_60_ITEMS.md](docs/BENCHMARK_60_ITEMS.md) / [SCORECARD_CURRENT.md](docs/SCORECARD_CURRENT.md)):**
+  `conversation 93` · `grounded 35` · `opinions 90` · `thinking 10` · `speaking 7` · `code 100` · `language learning 80` · **mean 59** (`72.2s` across 420 offline turns; web arm timed out at `n=60`).
 * **RAVANA-LEARN-5 & TRA-K ([SCORECARD_CURRENT.md](docs/SCORECARD_CURRENT.md)):**
   `CAR PASS`, `CLI PASS`, `WFA PASS (flag-gated)`, `PDR PASS (G6-flagged)`, `RSI FAIL`, and `TRA-K PASS` ([TRA_K_VERDICT.md](docs/investigations/TRA_K_VERDICT.md)).
 

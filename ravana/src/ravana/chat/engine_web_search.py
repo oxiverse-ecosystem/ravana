@@ -359,11 +359,29 @@ class WebSearchMixin:
         # kb_describe / route_support / background learning.
         if getattr(self, "_web_blocked", lambda: False)():
             return None
-        # NOTE: Do NOT bail out just because a stored definition exists — the
-        # live web snippet is fresher and often more accurate than a loosely
-        # learned stored definition (and _generate_response already prefers web
-        # over the stale def). Let web have its chance; _best_answer_snippet
-        # returns None if the snippet doesn't actually back the claim.
+        # INTERNAL-FIRST. The previous comment here said "do NOT bail out just
+        # because a stored definition exists — the live web snippet is fresher",
+        # which contradicts the doctrine the rest of this file follows (B7: "web
+        # is the absolute last resort"). Measured cost of the old policy: a
+        # concept whose definition had been stored one turn earlier still paid a
+        # full variant search (up to a 12 s deadline) and then answered from the
+        # same text -- the network was consulted about something already known.
+        # A brain does not phone a friend about a fact it just learned; the
+        # external-lookup routine fires on retrieval FAILURE, not on staleness.
+        # Overridable for deliberate refreshes (RAVANA_WEB_REFRESH_DEFS=1).
+        try:
+            import os as _os
+            if _os.environ.get("RAVANA_WEB_REFRESH_DEFS", "0") != "1":
+                _local = (getattr(self, "_definitions", {}) or {}).get(
+                    (ctx.subject or "").lower(), "") or ""
+                if len(_local) >= 20:
+                    if getattr(self, "_trace_enabled", False):
+                        print(f"  [webans] internal definition for "
+                              f"'{ctx.subject}' ({len(_local)} chars) — "
+                              f"skipping external lookup")
+                    return None
+        except Exception:
+            pass
         if not ctx.subject:
             return None
         query = ctx.raw_input.strip()
@@ -757,6 +775,8 @@ class WebSearchMixin:
             if _w2g is not None and best:
                 _w2g.learn_text(best, source_url=(
                     getattr(self, "_last_web_source", "") or "web:direct_answer"))
+            if getattr(self, "comprehender", None) is not None and best:
+                self.comprehender.observe_utterance(best, source="web")
         except Exception:
             pass
         # B2 (Round 3) #3: route the final assembled answer through the shared

@@ -306,14 +306,34 @@ def test_is_informational_query_why():
 
 
 def test_wellbeing_descriptor_not_robotic():
-    # wellbeing composer must NOT choose "processing today is a bit heavy"
+    """Wellbeing answers are COMPOSED from live state, not drawn from a pool.
+
+    Contract change (deliberate): the composer used to return one of four
+    authored sentences picked with ``random.choice``. Those strings were
+    removed in favour of a speech plan (state -> reciprocate) realized through
+    grammatical constructions, so asserting the old literals would pin the
+    template, not the behaviour. What must hold now:
+      * no robotic/service phrasing,
+      * a non-empty self-state plus a reciprocal question,
+      * determinism for a fixed state (no dice roll), and
+      * different valence produces different wording.
+    """
     eng = _bare_engine()
-    # Mocking states and reciprocity
-    for _ in range(20):
+
+    def _state_of(res):
+        return res.split(".")[0].strip()
+
+    for _ in range(10):
         res = eng._compose_wellbeing(0.3, 0.5)
         assert "processing today is a bit heavy" not in res
-        # It should contain the new natural expression or other low-valence descriptors
-        assert any(x in res for x in ["i am functioning", "all systems are operational", "i am okay", "i'm doing alright, just a bit quiet today"])
+        assert "assist" not in res.lower() and "systems are operational" not in res
+        assert _state_of(res).startswith("i'm")
+        assert res.rstrip().endswith("?")           # reciprocity move present
+        assert res == eng._compose_wellbeing(0.3, 0.5)   # deterministic
+
+    low = eng._compose_wellbeing(0.2, 0.3)
+    high = eng._compose_wellbeing(0.8, 0.6)
+    assert _state_of(low) != _state_of(high)
 
 
 @pytest.mark.skipif(not _has_conceptnet_ontology(),
