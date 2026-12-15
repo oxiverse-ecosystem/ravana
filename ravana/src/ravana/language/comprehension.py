@@ -1005,6 +1005,7 @@ class DorsalArgumentParser:
         elif _ACK_RE.match(low) and n <= 3:
             act = "social"
         elif (not wh and not aux and not (text or "").strip().endswith("?")
+              and not any(t in ("wait", "misspoke", "meant") for t in toks[:8])
               and (any(t in ("i", "i'm", "im", "we", "we're", "my") for t in toks[:4])
                    or len(toks) <= 10)
               and any(t in _AFFECT_CUES and (i == 0 or toks[i - 1] not in ("not", "no", "never"))
