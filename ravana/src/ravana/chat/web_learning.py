@@ -1102,6 +1102,78 @@ class WebLearningMixin(ResponseGenMixin):
                       (text or "").strip(), _re.I)
         return (m.group(1).strip().lower() if m else "")
 
+    #: A conjunction that joins two INTERROGATIVE clauses, not two noun phrases.
+    _COMPOUND_RE = re.compile(
+        r"\s+(?:and|also|,)\s+(?=(?:what|where|when|why|how|who|which|do|does|"
+        r"did|is|are|was|were|can|tell)\b)", re.I)
+
+    def _compound_answer(self, user_input: str):
+        """Answer every question in a conjoined question, not just the first.
+
+        Measured: "what is water made of and what is it used for?" returned only
+        the definition, and "what do bees eat and where do they live?" returned
+        only the identity. A human answers both, so this splits the utterance on a
+        conjunction that is followed by an interrogative and answers each part.
+
+        Only interrogative clauses split: "salt and pepper" is one topic, and a
+        split there would answer two questions nobody asked.
+        """
+        if getattr(self, "_in_compound", False):
+            return None
+        text = (user_input or "").strip()
+        if "?" in text[:-1]:
+            text_parts = [p.strip() for p in re.split(r"\?\s*", text) if p.strip()]
+        else:
+            text_parts = [text]
+        questions = []
+        for t in text_parts:
+            pieces = [x.strip(" ,;") for x in self._COMPOUND_RE.split(t) if x.strip()]
+            if len(pieces) > 1:
+                questions.extend(pieces)
+            else:
+                questions.append(t)
+        if len(questions) < 2:
+            return None
+        # PRONOUN RESOLUTION ACROSS THE CONJUNCTION: "what do bees eat and where
+        # do they live?" -- the second part's "they" is the first part's topic.
+        # Without this the second question was parsed as being about "live".
+        try:
+            _first = self._definition_question_concept(questions[0])
+            if not _first:
+                _words = [w for w in re.findall(r"[a-z]{3,}", questions[0].lower())
+                          if w not in ("what", "where", "when", "why", "how",
+                                       "does", "do", "did", "the", "and", "are",
+                                       "is", "was", "were", "tell", "about")]
+                _first = _words[-1] if _words else ""
+            if _first:
+                _ante = _first.split()[-1]
+                for _i in range(1, len(questions)):
+                    questions[_i] = re.sub(
+                        r"^\s*(?:what|where|when|why|how)\s+(?:do|does|did|is|"
+                        r"are|was|were)?\s*\b(they|them|it|these|those)\b",
+                        lambda m: m.group(0).replace(m.group(1), _ante),
+                        questions[_i], flags=re.I)
+                    questions[_i] = re.sub(r"\b(they|them|it|these|those)\b",
+                                           _ante, questions[_i], flags=re.I)
+        except Exception:
+            pass
+        answers = []
+        self._in_compound = True
+        try:
+            for q in questions[:3]:
+                try:
+                    a = self.process_turn(q if q.endswith("?") else q + "?")
+                except Exception:
+                    a = ""
+                a = (a or "").strip()
+                if a and a not in answers:
+                    answers.append(a)
+        finally:
+            self._in_compound = False
+        if len(answers) < 2:
+            return None
+        return "  ".join(answers)
+
     def _sense_answer(self, user_input: str):
         """Answer a definition question from the SENSE the question is about.
 
