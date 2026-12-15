@@ -945,11 +945,32 @@ class WebLearningMixin(ResponseGenMixin):
                     tag.decompose()
                 # Try to find main content
                 main = soup.find('article') or soup.find('main') or soup.find('body')
-                if main:
+                if not main:
+                    main = soup
+                # ── PARAGRAPHS, NOT A TEXT DUMP ──────────────────────────
+                # get_text() over the whole body concatenates the infobox, the
+                # IPA pronunciation, table cells and figure captions into one
+                # stream. Measured on Osmium/Loess/Bee: 90-99% of the "words"
+                # counted as prose, yet the first sentence read
+                #   "Chemical element with atomic number 76 (Os) Osmium, 76 Os
+                #    Osmium Pronunciation / ə s , ˈ l ɜː s / ..."
+                # so no sentence began with its subject and every provenance
+                # test failed. Prose lives in <p>; everything else is chrome.
+                for tag in main.find_all(['table', 'figure', 'aside', 'sup',
+                                          'style', 'script', 'nav', 'footer']):
+                    tag.decompose()
+                paras = []
+                for node in main.find_all('p'):
+                    txt = node.get_text(' ', strip=True)
+                    if len(txt.split()) >= 8:      # captions / nav stubs
+                        paras.append(txt)
+                text = "\n".join(paras)
+                if len(text) < 400:
+                    # Some sites keep prose outside <p>. Fall back, but only
+                    # after the structural attempt.
                     text = main.get_text(separator=' ', strip=True)
-                else:
-                    text = soup.get_text(separator=' ', strip=True)
-                return re.sub(r'\s+', ' ', text)[:5000]
+                text = re.sub(r'[ \t]+', ' ', text)
+                return text[:5000]
             else:
                 # Simple regex-based tag stripping
                 text = re.sub(r'<[^>]+>', ' ', html)
@@ -960,7 +981,43 @@ class WebLearningMixin(ResponseGenMixin):
 
 
 
+    def _write_definition(self, concept: str, text: str, source: str = "web") -> None:
+        """Record a definition, tolerating hosts that do not carry the full engine.
+
+        `_record_definition` lives on GraphMixin and enforces provenance. A host
+        without it (a test stub, a thin client) must still be able to learn a
+        definition rather than raising AttributeError mid-page.
+        """
+        rec = getattr(self, "_record_definition", None)
+        if callable(rec):
+            rec(concept, text, source=source)
+            return
+        try:
+            self._definitions[concept] = text
+        except Exception:
+            pass
+
     #: Page chrome that survives sentence splitting on real articles.
+    #: Relation vocabulary that appears inside row tails: it is a predicate word,
+    #: never a thing to research.
+    _RELATION_WORD_TOKENS = frozenset({
+        "used", "including", "included", "called", "known", "named", "made",
+        "found", "forms", "formed", "refers", "means", "said", "given", "taken",
+        "different", "right", "left", "same", "various", "certain", "other",
+        "others", "many", "most", "some", "such", "each", "every",
+    })
+
+    #: PAGE CHROME. Web-navigation vocabulary is a closed class: it names parts
+    #: of a document, never a thing in the world. Measured: the object-referent
+    #: pool admitted "website", "site", "sources" straight out of page tails.
+    _CHROME_TOKENS = frozenset({
+        "website", "site", "sites", "web", "webpage", "page", "pages", "online",
+        "internet", "http", "https", "www", "com", "org", "sources", "source",
+        "archived", "google", "guides", "guide", "access", "wiktionary",
+        "wikipedia", "months", "click", "here", "read", "more", "share",
+        "privacy", "cookie", "cookies", "terms", "login", "subscribe",
+    })
+
     #: Relations the composer can actually realise into a sentence. A row outside
     #: this vocabulary is stored knowledge that can never be said, so the web
     #: path does not store it.
@@ -2558,7 +2615,7 @@ class WebLearningMixin(ResponseGenMixin):
                             if self._is_clean_concept_key(concept) and (concept not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(existing)):
                                 # M2-D: never overwrite a protected (authored/project) concept.
                                 if concept not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                    self._record_definition(concept, definition_clean[:200], source="web")
+                                    self._write_definition(concept, definition_clean[:200], source="web")
                                 if self._trace_enabled:
                                     print(f"  [definition] Regex match (coherence={coherence:.2f}): {concept} -> {definition_clean[:80]}...")
                             # Mirror to the user's actual term when the matched
@@ -2571,7 +2628,7 @@ class WebLearningMixin(ResponseGenMixin):
                                 if query_topic not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(eq):
                                     # M2-D: protect project concepts from web collisions.
                                     if query_topic not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                        self._record_definition(query_topic, definition_clean[:200], source="web")
+                                        self._write_definition(query_topic, definition_clean[:200], source="web")
                         elif self._trace_enabled:
                             print(f"  [definition] OFC rejected (coherence={coherence:.2f}): {concept} -> {definition_clean[:60]}...")
 
@@ -2653,7 +2710,7 @@ class WebLearningMixin(ResponseGenMixin):
                         if self._is_clean_concept_key(concept) and (concept not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(existing)):
                             # M2-D: never overwrite a protected (authored/project) concept.
                             if concept not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                self._record_definition(concept, definition_clean[:200], source="web")
+                                self._write_definition(concept, definition_clean[:200], source="web")
                             if self._trace_enabled:
                                 print(f"  [definition] Called pattern match (coherence={coherence:.2f}): {concept} -> {definition_clean[:80]}...")
                         if concept != query_topic and is_relevant and self._is_clean_concept_key(query_topic):
@@ -2661,7 +2718,7 @@ class WebLearningMixin(ResponseGenMixin):
                             if query_topic not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(eq):
                                 # M2-D: protect project concepts from web collisions.
                                 if query_topic not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                    self._record_definition(query_topic, definition_clean[:200], source="web")
+                                    self._write_definition(query_topic, definition_clean[:200], source="web")
                         elif self._trace_enabled:
                             print(f"  [definition] OFC rejected (coherence={coherence:.2f}): {concept} -> {definition_clean[:60]}...")
 
@@ -2693,7 +2750,7 @@ class WebLearningMixin(ResponseGenMixin):
                             print(f"  [definition] heuristic REJECTED "
                                   f"(quality 0.0): {query_topic} -> {heur_def[:60]!r}")
                     else:
-                        self._record_definition(query_topic, heur_def[:200], source="web")
+                        self._write_definition(query_topic, heur_def[:200], source="web")
 
                     if self._trace_enabled:
                         print(f"  [definition] Heuristic match (coherence={coherence:.2f}): {query_topic} -> {heur_def[:80]}...")
@@ -3235,12 +3292,21 @@ class WebLearningMixin(ResponseGenMixin):
             # drive researched "behind", "below", "called", "including",
             # "months" -- words with no conceptual structure at all.
             _is_subject = False
+            _is_object = False
             try:
                 _lp = getattr(self, "_learned_props", None)
                 if _lp is not None:
-                    _is_subject = any(k[0] == w for k in getattr(_lp, "_keys", ()))
+                    _keys = list(getattr(_lp, "_keys", ()))
+                    _is_subject = any(k[0] == w for k in _keys)
+                    if not _is_subject:
+                        # A referent the system has USED as an object is known:
+                        # it named a category in a relation it asserted.
+                        _is_object = any(
+                            w in str(k[2]).lower().replace(",", " ").split()
+                            for k in _keys[:4000])
             except Exception:
                 _is_subject = False
+                _is_object = False
             # MEASURED SEPARATOR (no word list): a research target must be
             # something the system has already asserted a proposition ABOUT --
             # i.e. it appears as a SUBJECT in its own store. Measured counts:
@@ -3250,7 +3316,19 @@ class WebLearningMixin(ResponseGenMixin):
             # requires a KNOWN referent, so an unknown unknown is not researchable
             # and a bare label is not a concept. Nothing here is authored -- the
             # learnable set is derived from what the system already believes.
-            if not _is_subject:
+            # A REFERENT counts if the system has USED it -- as the subject of
+            # something it asserted, or as the object (a category it named in a
+            # relation). Measured: 2318 target tokens have no proposition of
+            # their own, and after the closed-class filters that is thousands of
+            # real referents ("capital", "state", "region") the drive never
+            # looked at. This is the same information-gap condition, one hop out.
+            if not (_is_subject or _is_object):
+                return False
+            # Relation vocabulary and participles are grammar, not referents:
+            # "including", "used", "different" entered the pool as OBJECT tokens
+            # because every row's tail contains them.
+            if w.endswith("ing") or w in self._RELATION_WORD_TOKENS \
+                    or w in self._CHROME_TOKENS:
                 return False
             # Adjectives are a closed morphological class, not knowledge.
             if re.search(r"(ous|ful|ive|ical|ary|ish|less|able|ible)$", w):
@@ -3366,8 +3444,22 @@ class WebLearningMixin(ResponseGenMixin):
                     if _n <= 1 or len(_d) < 60:
                         # least-known first: fewest rows, shortest description
                         _thin.append((_sub, (1.0 / (1 + _n)) + (1.0 if len(_d) < 60 else 0.0)))
+                # OBJECT-ONLY REFERENTS: named in a relation, never described.
+                # This is the largest untapped pool (2318 target tokens) and it
+                # is exactly what the information-gap condition asks for -- known
+                # referent, zero knowledge of its own.
+                _obj_only = []
+                for _key in getattr(_lp, "_keys", ()):
+                    for _tok in str(_key[2]).lower().replace(",", " ").split():
+                        if (len(_tok) >= 4 and _tok.isalpha() and _tok not in _supp
+                                and _tok not in seen_topics):
+                            _obj_only.append(_tok)
+                for _tok in dict.fromkeys(_obj_only):
+                    if len(_obj_only) > 4000:
+                        break
+                    _thin.append((_tok, 1.4))
                 _thin.sort(key=lambda kv: -kv[1])
-                for _sub, _w in _thin[:60]:
+                for _sub, _w in _thin[:200]:
                     candidates.append((_sub, min(2.5, 1.0 + _w * 0.5)))
                     seen_topics.add(_sub)
         except Exception:
@@ -3489,7 +3581,11 @@ class WebLearningMixin(ResponseGenMixin):
         # the same five concepts were re-picked deterministically (measured:
         # 'structure, drugs, depressurization' three picks in a row). A topic
         # selected within the cooldown is excluded outright -- one rule, testable.
-        _too_recent = {t for t, _turn in self._recent_curiosity_selections}
+        # A COOLDOWN, not a permanent ban: excluding everything ever selected
+        # emptied the pool after two cycles ("no topics selected; stopping").
+        _now_turn = int(getattr(self, "_curiosity_step", 0))
+        _too_recent = {t for t, _turn in self._recent_curiosity_selections
+                       if _now_turn - _turn <= 8}
         candidates = [(t, w) for t, w in penalized_candidates
                       if t not in _too_recent and _worth_learning(t)]
 

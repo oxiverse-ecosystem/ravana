@@ -357,6 +357,22 @@ _NOT_IDENTITY_OPEN = ("used", "made", "formed", "found", "located", "situated",
                       "also", "not", "one of", "the same", "about", "in ", "on ",
                       "at ", "with ", "from ", "by ", "for ", "of ")
 
+#: Relations whose object is a NOUN PHRASE (not a clause, not an attribute).
+_NP_OBJECT_RELATIONS = {
+    "is_a", "subclass_of", "instance_of", "kind_of", "type_of", "has_part",
+    "part_of", "made_of", "located_in", "grows_in", "lives_in", "eats",
+    "used_for", "composed_of", "border_to",
+}
+
+#: Tokens that PROVE a participle opened a clause rather than modifying a noun.
+_DET_TAIL = {"the", "a", "an", "its", "their", "his", "her", "it", "them",
+             "this", "that", "these", "those", "which", "who", "and", "or"}
+
+#: Finite verb forms that cannot sit inside a noun phrase.
+_FINITE_TARGET = {"is", "are", "was", "were", "has", "have", "had", "will",
+                  "would", "could", "should", "may", "might", "be", "been",
+                  "being", "do", "does", "did", "can"}
+
 _DET_RE = re.compile(r"^(?:a|an|the)\s+", re.I)
 
 
@@ -390,6 +406,11 @@ def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]
         # A noun phrase does not end with a preposition: "research on | in China"
         # was stored as a subject. Structural, not lexical knowledge.
         while subj.split() and subj.split()[-1].lower() in _SVO_PREPS:
+            subj = " ".join(subj.split()[:-1])
+        # ...and it does not end on a relative pronoun either ("movements which
+        # | causes | uplift" was stored with the relativiser inside the subject).
+        while subj.split() and subj.split()[-1].lower() in (
+                "which", "who", "that", "whose", "whom"):
             subj = " ".join(subj.split()[:-1])
         if len(subj) < 3:
             continue
@@ -431,6 +452,45 @@ def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]
                 continue
             if _head in ("called", "known", "named") or _tw[-1].lower() in (
                     "called", "known", "named", "described"):
+                continue
+        # A NOUN-PHRASE OBJECT CANNOT OPEN WITH A PARTICIPLE. Measured on a live
+        # Bee article: "bee populations | has_part | increased the demand and
+        # value of domesticated pollination" -- the splitter took a verb phrase
+        # as the object. This is the same shape error as the is_a clause rule,
+        # applied to every relation whose object must be a noun phrase.
+        if rel_out in _NP_OBJECT_RELATIONS:
+            # A COMMA does not end every noun phrase: "a hard, brittle,
+            # bluish-white transition metal" is one category. It ends an OBJECT
+            # list only where the tail is a new clause ("seven isotopes, five of
+            # which ..."), so the cut is limited to the relations where objects
+            # are counted things.
+            if rel_out in ("has_part", "part_of") and "," in tgt:
+                tgt = tgt.split(",")[0].strip()
+                if not tgt:
+                    continue
+            _tw0 = tgt.split()
+            _t0 = _tw0[0].lower() if _tw0 else ""
+            _t1 = _tw0[1].lower() if len(_tw0) > 1 else ""
+            # A participle OPENS A CLAUSE only when what follows it is a
+            # determiner, pronoun or preposition ("increased the demand",
+            # "appeared in mythology"). A participle that MODIFIES a noun is an
+            # adjective in a noun phrase and must be kept -- the gold set caught
+            # this over-reach immediately ("elevated flat areas",
+            # "warm-blooded animals" were being thrown away).
+            if _t0.endswith("ed") and _t1 in (_DET_TAIL | _SVO_PREPS):
+                continue
+            if _t0 in _FINITE_TARGET:
+                continue
+            # An adverb MODIFIES an adjective inside a noun phrase
+            # ("partially enclosed coastal body") and only OPENS a verb phrase
+            # ("varied significantly in strength"). Position, not presence.
+            if _t0.endswith("ly") and not _t1.endswith(("ed", "ing")):
+                continue
+            if _t0.endswith("ed") and _t1.endswith("ly"):
+                continue
+            if any(x.endswith("ly") for x in _tw0[2:4]):
+                continue
+            if _t1 == "to" and not _t0.endswith(("tion", "ment", "ance")):
                 continue
         if rel_out == "has_property" and len(tgt.split()) > 8:
             # "the highest density of any stable element and one of the lowest
