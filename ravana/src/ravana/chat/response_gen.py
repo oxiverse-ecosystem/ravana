@@ -8697,10 +8697,26 @@ class ResponseGenMixin(ChainWalkerMixin):
         # planning (ctx.subject may be empty on this path; the canonical parse
         # carries it). Order: parse focus, then ctx.subject, then "that".
         _decl_ref = (getattr(_pc, "focus", "") or subject or "").strip()
+        # Gap strength comes from REAL retrieved support (FOK), not a topic flag:
+        # total unknown -> strong stance; a little corroboration -> softer one.
+        # A lookup that succeeded but fell below the answer threshold is partial
+        # support, so it weakens the stance rather than leaving it maximal.
+        _gap_strength = 1.0
+        try:
+            from .metacognition import fok_confidence
+            _edge_count = len(getattr(ctx, "associated_concepts", []) or [])
+            _has_def = bool(self._definitions.get(_decl_ref.lower())) if _decl_ref else False
+            _retrieved = bool(getattr(self, "_last_web_cands", None))
+            _support = _edge_count + (1.0 if _has_def else 0.0) + (0.5 if _retrieved else 0.0)
+            _conf = fok_confidence(_support, _retrieved)
+            _gap_strength = max(0.0, min(1.0, 1.0 - _conf))
+        except Exception:
+            pass
         _plan = SpeechPlanner().plan(
             "decline", referent=_decl_ref,
             affect=Affect(valence=valence, arousal=arousal_now),
             open_conversation=_open_conv,
+            gap_strength=_gap_strength,
         )
         _composer = SurfaceComposer()
         # Preserve the anti-repetition behaviour: if the chosen opener was used
@@ -8751,8 +8767,20 @@ class ResponseGenMixin(ChainWalkerMixin):
         _planned_reply = text and not getattr(self, "_uncertainty_from_decoder", False)
         if (not _planned_reply) and _is_word_salad_any_sentence(
                 text, subject=subject, grain="clause"):
-            text = (f"i'm still learning about {subj_cap.lower()} — "
-                    f"want to explore it together?")
+            # Recompose a minimal honest decline via the SAME compositional
+            # route (graded stance + floor-back question), never a literal
+            # authored template.  A word-salad result can only come from free
+            # generation; the composer's closed-class slots cannot be salad.
+            from .speech_plan import compose_ignorance
+            _safe = compose_ignorance(
+                subj_cap, Affect(valence=valence, arousal=arousal_now),
+                0.0, 1.0, seed=subj_cap or "that")
+            _invite = _composer.realize(
+                SpeechPlanner().plan(
+                    "gratitude", affect=Affect(valence=valence, arousal=arousal_now),
+                    open_conversation=True),
+                seed=(subj_cap or "that") + "|fallback")
+            text = (_safe + ". " + _invite).strip() if _invite else _safe
         return (text, "metacognitive_uncertainty")
 
     # A request to USE a learned word is not a request to recite its definition.

@@ -189,6 +189,85 @@ def ack_word(affect: Affect, variant: int = 0) -> str:
     return words[variant % len(words)]
 
 
+# Ignorance realization: graded lexical inventories (WORDS / short phrases,
+# never whole sentences).  Each clause is ASSEMBLED from three independently
+# chosen slots -- a discourse opener, an epistemic stance, and a temporal tail.
+# The *band* of each slot is a function of a different state dimension (gap
+# strength / affective distance / arousal-relationship); the surface variant
+# inside a band is a deterministic hash of the utterance seed, rotated across
+# turns by the engine's recency window.  Because the slots recombine, novel
+# combinations are production, not recall of a pre-authored sentence.  No
+# world content enters any slot, so nothing can be confabulated.
+_IGNORANCE_STANCE: Dict[str, Sequence[str]] = {
+    "strong": ("i don't have a solid grasp on", "i don't have a firm handle on"),
+    "mid": ("i don't really know", "i'm honestly not sure about"),
+    "weak": ("i'm not sure about", "i don't have a clear read on"),
+}
+_IGNORANCE_OPENER: Dict[str, Sequence[str]] = {
+    "high": ("honestly,", "to be straight with you,"),
+    "mid": ("well,", ""),
+    "low": ("", "hmm,"),
+}
+_IGNORANCE_TAIL: Dict[str, Sequence[str]] = {
+    "high": ("right now", "at the moment"),
+    "mid": ("yet", "so far"),
+    "low": ("",),
+}
+
+
+def _pick_variant(seq: Sequence[str], seed: str, salt: str) -> str:
+    """Deterministic index into a graded word inventory (no RNG).
+
+    Salted with a real hash so each slot varies INDEPENDENTLY with the seed.
+    A plain character-sum made adjacent seeds shift every slot in lockstep,
+    collapsing the combinations back down to the size of one slot.
+    """
+    import hashlib
+    h = hashlib.sha256(f"{seed}{salt}".encode("utf-8")).digest()
+    return seq[int.from_bytes(h[:4], "big") % len(seq)]
+
+
+def compose_ignorance(referent: str, affect: Affect, relationship: float,
+                      intensity: float, seed: str = "") -> str:
+    """Compose an honest 'i don't know X' clause from graded state features.
+
+    ``intensity`` is the strength of the knowledge gap (1 = total unknown); the
+    caller derives it from real support/FOK, never from a topic flag.  Same
+    state -> same utterance; a change in any driving dimension changes the
+    wording.  Only closed-class epistemic operators + the referent are used, so
+    the clause is a statement about the system's own access, never a claim about
+    the world.
+    """
+    x = (referent or "").strip() or "that"
+    if len(x.split()) > 2:
+        x = "that"          # never echo a whole clause back at the user
+    if intensity >= 0.75:
+        sband = "strong"
+    elif intensity >= 0.4:
+        sband = "mid"
+    else:
+        sband = "weak"
+    stance = _pick_variant(_IGNORANCE_STANCE[sband], seed, "|s")
+    dist = abs(affect.valence - 0.5) + abs(affect.arousal - 0.5)
+    if dist > 0.5:
+        oband = "high"
+    elif dist < 0.15:
+        oband = "low"
+    else:
+        oband = "mid"
+    opener = _pick_variant(_IGNORANCE_OPENER[oband], seed, "|o")
+    if affect.arousal > 0.6:
+        tband = "high"
+    elif relationship > 0.5 or affect.valence < 0.4:
+        tband = "mid"
+    else:
+        tband = "low"
+    tail = _pick_variant(_IGNORANCE_TAIL[tband], seed, "|t")
+    head = (opener + " ") if opener else ""
+    end = (" " + tail) if tail else ""
+    return f"{head}{stance} {x}{end}"
+
+
 # ---------------------------------------------------------------------------
 # Planner: appraisal + speech act -> moves
 # ---------------------------------------------------------------------------
@@ -209,7 +288,8 @@ class SpeechPlanner:
              relationship: float = 0.0, information_gap: str = "",
              open_conversation: bool = True,
              appraisal: Optional[Appraisal] = None,
-             has_history: bool = False) -> Plan:
+             has_history: bool = False,
+             gap_strength: float = 1.0) -> Plan:
         affect = affect or Affect()
         referent = (referent or "").strip()
         plan = Plan(act=act, affect=affect, relationship=relationship)
@@ -236,7 +316,7 @@ class SpeechPlanner:
             # back only if the conversation is open. Nothing about the world is
             # asserted, so nothing can be confabulated.
             plan.moves.append(Move("acknowledge_ignorance", target=referent,
-                                   intensity=1.0))
+                                   intensity=max(0.0, min(1.0, gap_strength))))
             if open_conversation:
                 plan.moves.append(Move("ask_information", target=referent))
 
@@ -428,22 +508,15 @@ class SurfaceComposer:
             return f"that's {word}"
 
         if kind == "acknowledge_ignorance":
-            # Never quote a whole CLAUSE back at the user. With a multi-word
-            # target these frames read as an echo of their own words --
-            # measured, "when you turn on the lamp, an explosion occurs?" was
-            # answered "lamp explosion occurs is outside what i know right
-            # now", which is both ungrammatical and parroting. An entity can be
-            # echoed; a premise cannot.
-            _x = move.target or "that"
-            if len(str(_x).split()) > 2:
-                _x = "that"
-            _variants = (
-                f"i don't know {_x} yet",
-                f"i'm not sure about {_x}",
-                f"{_x} is outside what i know right now",
-                f"i don't have a solid grasp on {_x} yet",
-            )
-            return _variants[self._variant(seed or _x, len(_variants))]
+            # Composed from graded state (gap strength / VAD / relationship),
+            # not selected from a pool of whole sentences.  Slot inventories
+            # recombine, so a changed state changes the wording.  The clause
+            # only ever asserts the system's own (lack of) access — no world
+            # content — so it cannot confabulate.  ``move.intensity`` carries
+            # the gap strength, set by the caller from real support / FOK.
+            return compose_ignorance(
+                move.target, plan.affect, plan.relationship,
+                move.intensity, seed=seed or (move.target or "that"))
 
         if kind == "acknowledge_claim":
             _claim = (move.target or "that").strip().rstrip("?.!")
@@ -506,10 +579,11 @@ class SurfaceComposer:
 def compose_social(act: str, affect: Optional[Affect] = None, referent: str = "",
                    relationship: float = 0.0, information_gap: str = "",
                    seed: str = "", appraisal: Optional[Appraisal] = None,
-                   has_history: bool = False) -> str:
+                   has_history: bool = False, gap_strength: float = 1.0) -> str:
     """Convenience entry point used by the engine's social composers."""
     planner = SpeechPlanner()
     plan = planner.plan(act, referent=referent, affect=affect,
                         relationship=relationship, information_gap=information_gap,
-                        appraisal=appraisal, has_history=has_history)
+                        appraisal=appraisal, has_history=has_history,
+                        gap_strength=gap_strength)
     return SurfaceComposer().realize(plan, seed=seed)
