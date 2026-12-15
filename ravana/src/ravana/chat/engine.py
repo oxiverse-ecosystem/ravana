@@ -9669,14 +9669,32 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 subs.append(_sing)
         except Exception:
             pass
-        # The stored relation may carry the preposition ("live_in") or not.
+        # The stored relation may carry the preposition ("live_in") or not, and
+        # it may be inflected ("lives_in") because the extractor stores the
+        # canonical 3rd-person form. Compare relation HEADS after lemmatising
+        # both sides -- measured: "where do zorblats live?" stopped answering
+        # once the store held "lives_in" while the router looked for "live_in".
+        def _rel_head(rel: str) -> str:
+            head, _, rest = str(rel).partition("_")
+            if head.endswith("s") and not head.endswith(("ss", "us", "is")):
+                head = head[:-1]
+            return f"{head}_{rest}" if rest else head
+
         wanted = {pred, f"{pred}_{prep}" if prep else pred}
+        wanted_heads = {_rel_head(w) for w in wanted}
         rows = []
         try:
             for (k_s, k_r, k_t) in list(getattr(lp, "_keys", ())):
                 if k_s not in subs:
                     continue
-                if k_r in wanted or str(k_r).startswith(pred + "_"):
+                _kh = _rel_head(k_r)
+                if k_r in wanted or _kh in wanted_heads:
+                    rows.append((k_s, k_r, k_t))
+                    continue
+                # "where do zorblats live?" names no preposition, so a stored
+                # "lives_in" must still match: the preposition is part of the
+                # relation, not of the question.
+                if not prep and _kh.startswith(_rel_head(pred) + "_"):
                     rows.append((k_s, k_r, k_t))
         except Exception:
             rows = []
@@ -9687,6 +9705,18 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         _s, _r, _t = rows[0]
         from ravana.language.semantic_retrieval import relation_phrase
         _verb = relation_phrase(_r)          # "be_in" -> "is in", not "be in"
+        # SUBJECT-VERB AGREEMENT. The store now holds the canonical 3rd-person
+        # relation ("lives_in"), so a plural subject rendered "Zorblats lives in
+        # caves." Agreement is morphology, not knowledge.
+        if _s.endswith("s") and not _s.endswith("ss"):
+            _head, _, _tail = _verb.partition(" ")
+            if _head.endswith("ies"):
+                _head = _head[:-3] + "y"
+            elif _head.endswith("es") and _head[:-2].endswith(("s", "x", "ch", "sh")):
+                _head = _head[:-2]
+            elif _head.endswith("s") and not _head.endswith(("ss", "us", "is")):
+                _head = _head[:-1]
+            _verb = f"{_head} {_tail}".strip()
         _answer = f"{_s} {_verb} {_t}".strip() + "."
         self._last_response_strategy = "learned_relation"
         return _answer[0].upper() + _answer[1:]

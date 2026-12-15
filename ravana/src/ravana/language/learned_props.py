@@ -194,6 +194,13 @@ _SVO_PREPS = {
     "in", "at", "on", "with", "to", "for", "by", "into", "through", "from",
     "over", "under", "around", "of", "near", "across", "against", "during",
 }
+#: Tokens that open the OBJECT, so the word before them is the predicate.
+_OBJ_OPENERS = {
+    "a", "an", "the", "many", "much", "some", "all", "more", "most", "several",
+    "every", "each", "any", "no", "every", "its", "their", "his", "her", "our",
+    "your", "my", "this", "these", "those", "what",
+}
+
 _ADVERB_SKIP = {
     "often", "always", "never", "usually", "typically", "generally",
     "sometimes", "also", "just", "really", "actually", "mostly", "only",
@@ -214,12 +221,22 @@ def _extract_svo_construction(
     if len(tokens) < 3:
         return []
     first_low = tokens[0].lower()
-    if first_low in _SUBJECT_STOP or first_low in _QUESTION_START:
+    # "A cell membrane controls ..." and "The heart pumps blood" are the most
+    # ordinary declaratives there are; rejecting a determiner-initial sentence
+    # here made the SVO path unreachable for them.
+    if first_low in _QUESTION_START:
+        return []
+    if first_low in (_SUBJECT_STOP - {"a", "an", "the"}):
         return []
 
     pm = pos_map or {}
-    # Find the main predicate verb in slots 1..4 (after a 1-4 word subject NP).
-    limit = min(len(tokens) - 1, 5)
+    # HYPOTHESES, then one choice. Scanning slots left to right and taking the
+    # first "verb" made "coral reefs support many species" a claim about coral
+    # (verb "reefs"). Every slot that could carry the predicate is scored, and
+    # the object opener decides.
+    best = None
+    best_score = -99.0
+    limit = min(len(tokens) - 1, 6)
     for idx in range(1, limit):
         w_low = tokens[idx].lower()
         if not re.match(r"^[a-z]{2,}$", w_low):
@@ -227,40 +244,209 @@ def _extract_svo_construction(
         if w_low in _ADVERB_SKIP or w_low in _NON_VERB_STOP:
             continue
         pos = (pm.get(w_low) or "").lower()
-        is_verb = False
-        if pos == "verb":
-            is_verb = True
-        elif pos in ("adj", "adv", "prep", "det", "pron", "conj"):
-            is_verb = False
-        elif w_low.endswith(("ed", "ize", "ise", "ify", "ates", "ated")):
-            is_verb = True
-        elif idx == 1 and (not pos or (idx + 1 < len(tokens) and tokens[idx + 1].lower() in _SVO_PREPS)):
-            # Positional SVO slot (NP1 + V + NP2/PP) when lexicon lacks a verb tag
-            # or when followed immediately by a verb-particle/preposition ("sleep with").
-            is_verb = True
-        if not is_verb:
+        if pos in ("adj", "adv", "prep", "det", "pron", "conj", "noun"):
             continue
-
         subj_words = [
             w.lower() for w in tokens[:idx]
             if w.lower() not in _SUBJECT_STOP and w.lower() not in _ADVERB_SKIP
         ]
         if not subj_words:
             continue
-        subj = " ".join(subj_words[-2:])
-        if len(subj) < 3 or subj in ("there", "here"):
-            continue
+        nxt = tokens[idx + 1].lower() if idx + 1 < len(tokens) else ""
+        # POSITION DOMINATES. The predicate of an English declarative is almost
+        # always the first verb after the subject NP, so an early slot must beat
+        # a later one that merely happens to sit before a preposition. Measured
+        # before this: "trees absorb water through their roots" chose "water"
+        # as the verb (it is followed by "through") and stored the subject as
+        # "trees absorb".
+        if idx == 1:
+            score = 2.5
+        elif idx == 2:
+            score = 1.0
+        else:
+            score = 0.2
+        if pos == "verb":
+            score += 1.5                      # the lexicon knows this word
+        if nxt in _OBJ_OPENERS:
+            score += 2.0                      # pumps | blood, support | many
+        if nxt in _SVO_PREPS:
+            score += 0.8                      # sleep | with one eye
+        if w_low.endswith(("s", "ed", "ize", "ise", "ify")):
+            score += 0.6                      # 3sg / past morphology
+        if w_low in _SVO_PREPS:
+            # A preposition is not the predicate. Measured: "Tundra is found
+            # near the poles" chose "near" as the verb because a determiner
+            # followed it, and stored the subject as "is found".
+            score -= 1.5
+        if len(subj_words) >= 2:
+            score += 0.3                      # prefer a real NP over one word
+        if score > best_score:
+            best_score = score
+            best = (idx, w_low, subj_words)
+    if best is None or best_score < 1.5:
+        return []
+    idx, w_low, subj_words = best
+    subj = " ".join(subj_words[-2:])
+    if len(subj) < 3 or subj in ("there", "here"):
+        return []
 
-        rel = w_low
-        tgt_start = idx + 1
-        if tgt_start + 1 < len(tokens) and tokens[tgt_start].lower() in _SVO_PREPS:
-            rel = f"{w_low}_{tokens[tgt_start].lower()}"
-            tgt_start += 1
-        target = _clean(" ".join(tokens[tgt_start:]))
-        if not target:
+    rel = w_low
+    tgt_start = idx + 1
+    if tgt_start + 1 < len(tokens) and tokens[tgt_start].lower() in _SVO_PREPS:
+        rel = f"{w_low}_{tokens[tgt_start].lower()}"
+        tgt_start += 1
+    target = _clean(" ".join(tokens[tgt_start:]))
+    if not target:
+        return []
+    return [(subj, rel, target)]
+
+
+
+#: Auxiliaries that leak into the subject when the predicate is passive.
+#: Measured both ways: "Basalt is formed from lava" -> subject "basalt is", and
+#: "Tundra is found near the poles" -> subject "is found".
+_AUX_TAIL = {"is", "are", "was", "were", "am", "be", "been", "being",
+             "has", "have", "had", "can", "could", "will", "would", "may",
+             "might", "must", "should", "does", "do", "did"}
+
+#: Verb+particle forms that mean a relation the composer already knows how to
+#: say. Passive voice states the same relation, so it is folded rather than
+#: stored as a new one ("grows_on" and "grows_in" are one fact about location).
+_REL_CANON = {
+    "formed_from": "made_of", "formed_by": "made_of", "made_from": "made_of",
+    "made_out_of": "made_of", "composed_of": "made_of", "consists_of": "made_of",
+    "comprised_of": "made_of", "built_from": "made_of",
+    "used_in": "used_for", "used_as": "used_for", "used_to": "used_for",
+    "used_by": "used_for", "utilized_for": "used_for",
+    "grows_on": "grows_in", "grow_on": "grows_in", "grows_at": "grows_in",
+    "grow_in": "grows_in", "grow_at": "grows_in", "grows_near": "grows_in",
+    "found_in": "located_in", "located_at": "located_in",
+    "situated_in": "located_in", "occurs_in": "located_in",
+    "found_near": "located_in", "found_on": "located_in",
+    "found_at": "located_in",
+    "lives_on": "lives_in", "live_in": "lives_in", "inhabits": "lives_in",
+    "feeds_on": "eats", "feeds": "eats",
+    "is_part_of": "part_of", "belongs_to": "part_of",
+}
+
+#: Relation names that are VOCABULARY, not surface morphology: never lemmatised.
+_CANON_RELATIONS = {
+    "is_a", "subclass_of", "instance_of", "kind_of", "type_of", "causes",
+    "used_for", "has_part", "part_of", "located_in", "made_of",
+    "has_property", "produces", "requires", "eats", "lives_in", "border_to",
+    "grows_in", "composed_of",
+}
+
+#: Framing that makes a predicate a PROPERTY claim rather than an identity:
+#: "Osmium has the highest density" is not "osmium is a density".
+_SUPERLATIVE_OPEN = ("the highest", "the lowest", "the largest", "the smallest",
+                     "the biggest", "the longest", "the deepest", "the widest",
+                     "the heaviest", "the fastest", "the slowest", "the oldest",
+                     "the most", "the least", "a high", "a low", "a very high",
+                     "a very low", "an unusually")
+
+#: Copula predicates that belong to another rule, so the identity rule must not
+#: swallow them into "X is a used for Y".
+_NOT_IDENTITY_OPEN = ("used", "made", "formed", "found", "located", "situated",
+                      "known", "called", "named", "part of", "able", "likely",
+                      "also", "not", "one of", "the same", "about", "in ", "on ",
+                      "at ", "with ", "from ", "by ", "for ", "of ")
+
+_DET_RE = re.compile(r"^(?:a|an|the)\s+", re.I)
+
+
+def _strip_aux(phrase: str) -> str:
+    """Drop trailing auxiliaries from a noun phrase ("basalt is" -> "basalt")."""
+    words = phrase.split()
+    while words and words[-1].lower() in _AUX_TAIL:
+        words.pop()
+    return " ".join(words)
+
+
+def _cut_clause(phrase: str) -> str:
+    """Keep the main predicate: a relative clause is not part of the category."""
+    m = re.split(r"\s+(?:that|which|who|whom|whose|where|when|because|while)\s+",
+                 " " + phrase.strip() + " ", maxsplit=1, flags=re.I)
+    return m[0].strip() if m else phrase.strip()
+
+
+def _canonicalize(rows: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]]:
+    """One fact, one relation name, and never an auxiliary for a subject."""
+    out: List[Tuple[str, str, str]] = []
+    seen = set()
+    for subj, rel, tgt in rows:
+        subj = _strip_aux(subj).strip(",;:")
+        while subj.split() and subj.split()[0].lower() in _AUX_TAIL:
+            subj = " ".join(subj.split()[1:])
+        if len(subj) < 3:
             continue
-        return [(subj, rel, target)]
-    return []
+        rel_l = rel.lower()
+        # 1. A superlative predicate is a PROPERTY, whoever produced the row.
+        if rel_l in ("has_part", "has", "is_a") and \
+                tgt.lower().startswith(_SUPERLATIVE_OPEN):
+            rel_out = "has_property"
+            low = tgt.lower()
+            for pre in _SUPERLATIVE_OPEN:
+                if low.startswith(pre):
+                    tgt = tgt[len(pre):].strip(" ,") or tgt
+                    break
+        # 2. Vocabulary relations are never lemmatised.
+        elif rel_l in _CANON_RELATIONS:
+            rel_out = rel_l
+        else:
+            # 3. Open-class verb: lemma the verb part, then fold known spellings.
+            head, _, rest = rel_l.partition("_")
+            if head.endswith("s") and not head.endswith(("ss", "us", "is")):
+                head = head[:-1]
+            rel_lem = f"{head}_{rest}" if rest else head
+            rel_out = _REL_CANON.get(rel_lem, _REL_CANON.get(rel_l, rel_lem))
+        key = (subj.lower(), rel_out, tgt.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((subj, rel_out, tgt))
+    return out
+
+
+def _extract_copula(t: str) -> List[Tuple[str, str, str]]:
+    """`NP is/are <predicate NP>` -> identity or property.
+
+    This rule was missing entirely: "Osmium is a transition metal" returned
+    nothing, so the commonest sentence shape in any encyclopedia taught the
+    system nothing. Identity keeps the whole predicate phrase (the store trims
+    it to a hypernym head); a superlative or bare-adjective predicate is a
+    PROPERTY, not a category.
+    """
+    m = re.match(r"^(?P<subj>[A-Za-z][\w\-' ]{0,60}?)\s+(?:is|are|was|were)\s+"
+                 r"(?P<pred>.+)$", t.strip(), re.I)
+    if not m:
+        return []
+    subj_raw = m.group("subj").strip()
+    if _DET_RE.match(subj_raw):
+        subj_raw = _DET_RE.sub("", subj_raw)
+    if subj_raw.split()[0].lower() in (_SUBJECT_STOP - {"a", "an", "the"}) \
+            or subj_raw.split()[0].lower() in ("there", "here"):
+        return []
+    subj = _strip_aux(" ".join(w for w in subj_raw.split()
+                               if w.lower() not in _SUBJECT_STOP))
+    pred = m.group("pred").strip().strip(".!;,")
+    low = pred.lower()
+    if not pred or low.startswith(_NOT_IDENTITY_OPEN):
+        return []
+    if low.startswith(_SUPERLATIVE_OPEN):
+        for pre in _SUPERLATIVE_OPEN:
+            if low.startswith(pre):
+                pred = pred[len(pre):].strip(" ,")
+                break
+        return [(subj, "has_property", pred)] if pred else []
+    pred = _cut_clause(pred)
+    if len(pred.split()) == 1 and not _DET_RE.match(pred):
+        if pred.lower().endswith(("ive", "ous", "ful", "al", "ic", "ish")):
+            return [(subj, "has_property", pred)]
+    pred = _DET_RE.sub("", pred)
+    if not pred:
+        return []
+    return [(subj, "is_a", pred)]
 
 
 def extract_sentence(
@@ -322,8 +508,10 @@ def extract_sentence(
         seen.add(key)
         out.append((subj, rel, target))
     if not out:
+        out.extend(_extract_copula(t))
+    if not out:
         out.extend(_extract_svo_construction(t, pos_map=pos_map))
-    return out
+    return _canonicalize(out)
 
 
 
