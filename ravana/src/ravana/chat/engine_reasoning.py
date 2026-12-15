@@ -1572,13 +1572,18 @@ class ReasoningMixin:
         text = (fact_object or "").strip()
         if not text:
             return "you mentioned that earlier, but i don't have the details."
-        # Flip first-person -> second-person so the recall reads naturally.
+        # Flip first-person -> second-person with morphosyntactic agreement
+        # (TPJ deictic shift + Broca's agreement: "i am" -> "you are", never "you am").
         import re as _re
         flipped = text
-        flipped = _re.sub(r"^\s*i\s+", "you ", flipped, flags=_re.IGNORECASE)
-        flipped = _re.sub(r"^\s*my\s+", "your ", flipped, flags=_re.IGNORECASE)
-        flipped = _re.sub(r"\bmy\b", "your", flipped)
-        flipped = _re.sub(r"\bI\b", "you", flipped)
+        flipped = _re.sub(r"\bi\s+am\b", "you are", flipped, flags=_re.IGNORECASE)
+        flipped = _re.sub(r"\bi\s+was\b", "you were", flipped, flags=_re.IGNORECASE)
+        flipped = _re.sub(r"\bi'm\b", "you're", flipped, flags=_re.IGNORECASE)
+        flipped = _re.sub(r"\bi've\b", "you've", flipped, flags=_re.IGNORECASE)
+        flipped = _re.sub(r"\bi'd\b", "you'd", flipped, flags=_re.IGNORECASE)
+        flipped = _re.sub(r"\bmy\b", "your", flipped, flags=_re.IGNORECASE)
+        flipped = _re.sub(r"\bme\b", "you", flipped, flags=_re.IGNORECASE)
+        flipped = _re.sub(r"\bi\b", "you", flipped, flags=_re.IGNORECASE)
         return f"you told me earlier: {flipped}"
 
     def _answer_temporal_recall(self, user_input: str,

@@ -501,6 +501,10 @@ class DorsalArgumentParser:
             ("cause", ""): 3,
             ("lead", "to"): 3,
         })
+        # Usage-based CxG / Basal Ganglia procedural chunking: maps learned
+        # slang/constructions (e.g. "catch you later" -> "farewell") acquired
+        # from conversation without hardcoding slang lists.
+        self.learned_constructions: Dict[str, str] = {}
 
     @staticmethod
     def _is_function_token(tok: str) -> bool:
@@ -802,9 +806,28 @@ class DorsalArgumentParser:
         }
 
     def observe(self, text: str) -> int:
-        """Learn verb argument frames ``(verb, prep)`` from chat or web sentences."""
+        """Learn verb argument frames ``(verb, prep)`` and usage-based social
+        constructions (``"<slang> means <act>"``) from chat or web sentences.
+        """
         learned = 0
         for sent in _SENT_SPLIT_RE.split(text or ""):
+            _s_low = (sent or "").lower().strip(" .!?")
+            _cx_m = re.match(
+                r"^([a-z][a-z'\s]{1,40}?)\s+(?:means|is slang for|is another way to say)\s+([a-z][a-z'\s]{1,30})$",
+                _s_low,
+            )
+            if _cx_m:
+                _src_p = _cx_m.group(1).strip()
+                _tgt_p = _cx_m.group(2).strip()
+                if _GREETING_RE.match(_tgt_p):
+                    self.learned_constructions[_src_p] = "greeting"
+                    learned += 1
+                elif _FAREWELL_RE.match(_tgt_p):
+                    self.learned_constructions[_src_p] = "farewell"
+                    learned += 1
+                elif _GRATITUDE_RE.match(_tgt_p):
+                    self.learned_constructions[_src_p] = "gratitude"
+                    learned += 1
             toks = _tokenize(sent)
             if len(toks) < 3:
                 continue
@@ -972,10 +995,15 @@ class DorsalArgumentParser:
             act = "farewell"
         elif _is_pure(_GRATITUDE_RE.match(low)):
             act = "gratitude"
+        elif low.strip(" !.,?") in self.learned_constructions:
+            act = self.learned_constructions[low.strip(" !.,?")]
         elif _ACK_RE.match(low) and n <= 3:
             act = "social"
-        elif any(t in ("i", "i'm", "im", "we", "we're", "my") for t in toks[:4]) and \
-                any(t in _AFFECT_CUES for t in toks):
+        elif (any(t in ("i", "i'm", "im", "we", "we're", "my") for t in toks[:4])
+              or (len(toks) <= 10 and any(t in _AFFECT_CUES and (i == 0 or toks[i - 1] not in ("not", "no", "never"))
+                                         for i, t in enumerate(toks)))) and \
+                any(t in _AFFECT_CUES and (i == 0 or toks[i - 1] not in ("not", "no", "never"))
+                    for i, t in enumerate(toks)):
             act = "affect"
         elif toks[0] in ("i", "i'm", "im", "we", "we're") and \
                 any(t in ("think", "believe", "feel", "guess", "suppose") for t in toks):

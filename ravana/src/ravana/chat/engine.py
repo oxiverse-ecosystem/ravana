@@ -7419,14 +7419,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # naming a user attribute. Computed BEFORE the
         # gate so a first-person recall can bypass the agent-self gate (which
         # would otherwise reject it via _is_user_speaker_recall Rule 1).
+        # SOURCE MONITORING (Johnson 1993): "what did I tell you / say / mention"
+        # has speaker = USER (1sg agent), NOT SELF (2sg agent). Routing 1sg
+        # user-speaker recalls into _own_replies caused source-monitoring
+        # inversions ("what did i just tell you about neutron stars?" ->
+        # "i said: i'm not sure..."). Only 2sg agent queries ("remind me what
+        # you said", "what did you say/tell me") belong here.
         _is_first_person_recall = bool(re.search(
-            r"\b(what did i (?:just |already |recently )?tell you|"
-            r"what did i just say|what did i tell you|"
-            r"what have i told you|what did i mention|"
-            r"remind me what you said|"
-            r"what did i say about|"
-            r"what was it i told you|"
-            r"what did i just tell you about)\b", _q))
+            r"\bremind me what you said\b", _q))
         # Gate lives in `_is_agent_self_recall_query` — ONE definition shared with
         # the structured-recall top guard, so the two can never disagree about
         # what counts as an agent-self-recall (round 2026-10-04T0827Z).
