@@ -9568,17 +9568,25 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         # frame, not stapled to the end of it.
                         _s = _subj or ""
                         if _rel2 == "located":
-                            _lead = f"i don't know where {_s} is" if _s \
-                                else "i don't know where it is"
+                            _plural0 = bool(_s) and _s.endswith("s") and not _s.endswith("ss")
+                            _lead = (f"i don't know where {_s} {'are' if _plural0 else 'is'}"
+                                     if _s else "i don't know where it is")
                         elif _rel2 == "used_for":
                             _lead = f"i don't know what {_s} is used for" if _s \
                                 else "i don't know what it is used for"
                         elif _rel2 == "eats":
-                            _lead = f"i don't know what {_s} eats" if _s \
-                                else "i don't know what it eats"
+                            # AGREEMENT. "what bees eats" is wrong: a plural
+                            # subject takes the base form. Measured on "what do
+                            # bees eat?".
+                            _plural = bool(_s) and _s.endswith("s") and not _s.endswith("ss")
+                            _verb = "eat" if _plural else "eats"
+                            _lead = (f"i don't know what {_s} {_verb}" if _s
+                                     else "i don't know what it eats")
                         elif _rel2 == "made_of":
-                            _lead = f"i don't know what {_s} is made of" if _s \
-                                else "i don't know what it is made of"
+                            _plural2 = bool(_s) and _s.endswith("s") and not _s.endswith("ss")
+                            _link = "are" if _plural2 else "is"
+                            _lead = (f"i don't know what {_s} {_link} made of" if _s
+                                     else "i don't know what it is made of")
                         elif _rel2 == "causes":
                             # "why plants happens" is ungrammatical (plural subject,
                             # singular verb). The frame keeps the event generic and
@@ -11579,6 +11587,38 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # A PERSONAL ack is for a personal statement. "the weather changed
             # suddenly" is a remark about the world, not a disclosure, and it was
             # being answered "got it — weather. how are you holding up with it?"
+            # A CORRECTION IS NOT A STATEMENT TO ACKNOWLEDGE. Measured: after this
+            # ack was reworded, "that's wrong, bees eat honey not nectar" came back
+            # "got it — bees. what made you think of that?" -- the correction
+            # circuit never ran. The detector already knows; this path must yield.
+            _um_ack = getattr(self, "user_model", None)
+            try:
+                if _um_ack is not None and not getattr(_um_ack, "detected_correction",
+                                                       False):
+                    # This ack block runs BEFORE observe_user_query, so the flags
+                    # are not set yet. Ask the detector directly rather than
+                    # assuming the turn is a plain statement.
+                    # `ctx` does not exist in this scope — this is
+                    # _process_turn_impl, where the grounded subject is local.
+                    _um_ack._detect_correction(
+                        _cl_txt, (subject or ""), 0.5)
+            except Exception:
+                pass
+            if getattr(_um_ack, "detected_correction", False):
+                _ackc = None
+                try:
+                    _ackc = self._detect_and_handle_correction(
+                        _cl_txt, (subject or ""), "", "correction_early", None)
+                except Exception:
+                    _ackc = None
+                if _ackc:
+                    self._last_strategy = "correction_early"
+                    self._turn_closed = True
+                    self._last_responses.append(_ackc)
+                    if len(self._last_responses) > 10:
+                        self._last_responses = self._last_responses[-10:]
+                    self.notify_user_idle()
+                    return _ackc
             self._last_strategy = "chat_tentative_learn"
             self._turn_closed = True
             # DO NOT ECHO. Measured in the live probe:

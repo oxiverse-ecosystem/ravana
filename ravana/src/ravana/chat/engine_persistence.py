@@ -2,6 +2,7 @@
 Persistence & correction mixin — checksum, pickle safety, correction detection/consolidation.
 """
 from __future__ import annotations
+import re
 
 # RAVANA Cognitive Chat Engine -- main orchestrator.
 # Contains CognitiveChatEngine with __init__, process_turn, save/_load.
@@ -646,6 +647,37 @@ If a concept has been corrected 3+ times, mark for priority web learning.
                 )
         except Exception:
             pass  # never break correction handling
+
+        # LEARN THE CORRECTION. A correction is the highest-quality evidence the
+        # system ever gets: the user is telling it that a claim is wrong and what
+        # is right. Measured: after "that's wrong, bees eat honey not nectar" the
+        # ack was honest but nothing was stored, so asking again repeated "i don't
+        # know what bees eat". When the correction carries a world claim (subject,
+        # predicate, object) it is written with source="correction", which outranks
+        # chat and web by design, so it wins the next answer.
+        try:
+            if not getattr(correction, "corrected_fact", None):
+                from ravana.language.learned_props import extract_sentence as _ext
+                # The correction MARKER is not part of the claim: "that is wrong,
+                # bees eat honey not nectar" extracts nothing as a whole, while the
+                # clause after the comma extracts cleanly.
+                _claim = re.sub(
+                    r"^\s*(?:no[,!.]*|that(?:'?s| is| was)?\s*(?:wrong|incorrect|"
+                    r"not right)[,!.]*|you(?:'?re| are)?\s*(?:wrong|incorrect|"
+                    r"mistaken)[,!.]*|actually[,!.]*|wrong[,!.]*|wait[,!.]*)\s*",
+                    "", (user_input or ""), flags=re.I)
+                _rows = _ext(_claim or user_input or "") or []
+                _lp = getattr(self, "_learned_props", None)
+                if _lp is not None:
+                    for _row in _rows[:2]:
+                        _s2, _r2, _t2 = ((_row[0] or "").strip().lower(),
+                                         _row[1], (_row[2] or "").strip())
+                        if not _s2 or not _t2 or _r2 in ("is_a", None):
+                            continue
+                        _lp.add_sentence(f"{_s2} {_r2.replace('_', ' ')} {_t2}.",
+                                         source="correction")
+        except Exception:
+            pass
 
         # Store for sleep consolidation
         correction.resolved = False

@@ -52,6 +52,19 @@ def _clean(target: str) -> Optional[str]:
     t = " ".join(target.strip().strip(",;.").split())
     if not t:
         return None
+    # A TARGET IS A NOUN PHRASE, NOT A CLAUSE. Measured: correcting the system
+    # ("that's wrong, bees eat honey not nectar") stored the target
+    # "honey not nectar you are wrong", which was then ASSERTED back as
+    # "Bees eat honey not nectar you are wrong." A clause marker, a contrastive
+    # "not", or a subject+auxiliary pair ends the phrase.
+    import re as _re2
+    _cut = _re2.search(r"\b(?:not|but|and|because|which|that|who|you|we|they|"
+                       r"i)\s+(?:are|is|am|was|were|do|does|did|have|has|"
+                       r"had|will|would|can|could)\b|\b(?:not|but)\b", t, _re2.I)
+    if _cut:
+        t = t[:_cut.start()].strip(" ,;.")
+        if not t:
+            return None
     words = t.split()
     if len(words) > MAX_TARGET_WORDS:
         words = words[:MAX_TARGET_WORDS]
