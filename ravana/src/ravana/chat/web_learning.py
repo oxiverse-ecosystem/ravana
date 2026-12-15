@@ -988,13 +988,67 @@ class WebLearningMixin(ResponseGenMixin):
 
 
 
-    def _write_definition(self, concept: str, text: str, source: str = "web") -> None:
+    @staticmethod
+    def _prefix_collision(concept: str, text: str) -> bool:
+        """Is the concept present ONLY as the start of a longer word?
+
+        Measured defect: "what is marl?" answered "a Jamaican reggae singer"
+        because the fetched page was about Bob MARLEY -- the concept matched a
+        PREFIX of a name. This is the precise condition to refuse, and only this
+        one: 602 stored definitions do not name their concept at all because the
+        subject was stripped ("cat -> the only domesticated species of Felidae"),
+        and those are TRUE. Refusing "does not contain the word" would delete
+        real knowledge; refusing "the word only appears inside a longer name"
+        deletes nothing but the collision.
+        """
+        c = (concept or "").strip().lower()
+        if not c or not text or " " in c:
+            return False
+        words = re.findall(r"[a-z0-9']+", text.lower())
+        if c in words or (c + "s") in words or (c + "es") in words:
+            return False
+        return any(w.startswith(c) and len(w) > len(c) for w in words)
+
+    @staticmethod
+    def _names_word(phrase: str, evidence: str) -> bool:
+        """Does `evidence` contain `phrase` as a standalone word or inflection?"""
+        c = (phrase or "").strip().lower()
+        if not c or not evidence:
+            return False
+        words = re.findall(r"[a-z0-9']+", evidence.lower())
+        if " " in c:
+            return c in " ".join(words)
+        if c in words or (c + "s") in words or (c + "es") in words:
+            return True
+        # y -> ies: "estuary"/"estuaries", "city"/"cities".
+        return c.endswith("y") and (c[:-1] + "ies") in words
+
+    def _write_definition(self, concept: str, text: str, source: str = "web",
+                          evidence: str = "") -> None:
         """Record a definition, tolerating hosts that do not carry the full engine.
 
         `_record_definition` lives on GraphMixin and enforces provenance. A host
         without it (a test stub, a thin client) must still be able to learn a
         definition rather than raising AttributeError mid-page.
         """
+        # THE EVIDENCE MUST NAME THE CONCEPT AS A WORD. Tested on the SOURCE
+        # sentence, not the stored fragment: a fragment legitimately has its
+        # subject stripped ("cat -> the only domesticated species of Felidae"),
+        # so testing the fragment rejects 602 true definitions and accepting it
+        # lets "marl" be answered from a page about Bob MARLEY. The source
+        # sentence is the only place the difference is visible.
+        _ev = evidence or text
+        if not self._names_word(concept, _ev):
+            # Two ways a sentence can legitimately name its topic without saying
+            # the word: (a) its subject is a PRONOUN and the referent came from
+            # the query ("It is a decentralized database." -> blockchain), or
+            # (b) the concept appears only inside a longer name, which is the
+            # collision this gate exists to refuse (marl <- "Bob Marley").
+            if self._prefix_collision(concept, _ev):
+                return
+            if not re.match(r"^(?:it|this|these|they|that|he|she|its)\b",
+                            _ev.strip().lower()):
+                return
         rec = getattr(self, "_record_definition", None)
         if callable(rec):
             rec(concept, text, source=source)
@@ -2621,7 +2675,7 @@ class WebLearningMixin(ResponseGenMixin):
                             if self._is_clean_concept_key(concept) and (concept not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(existing)):
                                 # M2-D: never overwrite a protected (authored/project) concept.
                                 if concept not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                    self._write_definition(concept, definition_clean[:200], source="web")
+                                    self._write_definition(concept, definition_clean[:200], source="web", evidence=text)
                                 if self._trace_enabled:
                                     print(f"  [definition] Regex match (coherence={coherence:.2f}): {concept} -> {definition_clean[:80]}...")
                             # Mirror to the user's actual term when the matched
@@ -2634,7 +2688,7 @@ class WebLearningMixin(ResponseGenMixin):
                                 if query_topic not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(eq):
                                     # M2-D: protect project concepts from web collisions.
                                     if query_topic not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                        self._write_definition(query_topic, definition_clean[:200], source="web")
+                                        self._write_definition(query_topic, definition_clean[:200], source="web", evidence=text)
                         elif self._trace_enabled:
                             print(f"  [definition] OFC rejected (coherence={coherence:.2f}): {concept} -> {definition_clean[:60]}...")
 
@@ -2716,7 +2770,7 @@ class WebLearningMixin(ResponseGenMixin):
                         if self._is_clean_concept_key(concept) and (concept not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(existing)):
                             # M2-D: never overwrite a protected (authored/project) concept.
                             if concept not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                self._write_definition(concept, definition_clean[:200], source="web")
+                                self._write_definition(concept, definition_clean[:200], source="web", evidence=text)
                             if self._trace_enabled:
                                 print(f"  [definition] Called pattern match (coherence={coherence:.2f}): {concept} -> {definition_clean[:80]}...")
                         if concept != query_topic and is_relevant and self._is_clean_concept_key(query_topic):
@@ -2724,7 +2778,7 @@ class WebLearningMixin(ResponseGenMixin):
                             if query_topic not in self._definitions or self._definition_quality(definition_clean) > self._definition_quality(eq):
                                 # M2-D: protect project concepts from web collisions.
                                 if query_topic not in getattr(self, "_PROTECTED_CONCEPTS", set()):
-                                    self._write_definition(query_topic, definition_clean[:200], source="web")
+                                    self._write_definition(query_topic, definition_clean[:200], source="web", evidence=text)
                         elif self._trace_enabled:
                             print(f"  [definition] OFC rejected (coherence={coherence:.2f}): {concept} -> {definition_clean[:60]}...")
 
@@ -2756,7 +2810,7 @@ class WebLearningMixin(ResponseGenMixin):
                             print(f"  [definition] heuristic REJECTED "
                                   f"(quality 0.0): {query_topic} -> {heur_def[:60]!r}")
                     else:
-                        self._write_definition(query_topic, heur_def[:200], source="web")
+                        self._write_definition(query_topic, heur_def[:200], source="web", evidence=text)
 
                     if self._trace_enabled:
                         print(f"  [definition] Heuristic match (coherence={coherence:.2f}): {query_topic} -> {heur_def[:80]}...")
