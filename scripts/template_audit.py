@@ -50,12 +50,25 @@ def _looks_like_prose(s: str) -> bool:
     return len(words) >= 4
 
 
-def _classify(s: str) -> str:
+_UTTERANCE = re.compile(
+    r"\b(i|i'm|you|we|it|they|that|this|there|what|who|why|how)\b|\b(is|are|"
+    r"was|were|do|does|did|can|will|would|should|have|has)\b", re.I)
+
+
+def _classify(s: str, in_collection: bool = False) -> str:
     if "{" in s and "}" in s and _looks_like_prose(s.replace("{", "").replace("}", "")):
         return "slot_tpl"
     if s.rstrip().endswith("?") and _looks_like_prose(s):
         return "question_tpl"
     if _looks_like_prose(s):
+        # A string inside a set/list literal that does not read as an utterance
+        # is LEXICON (a keyword list like "hi hey greeting sup"), not authored
+        # prose. A docstring is documentation for the reader, not for the user.
+        # Both were counted as templates by the first version of this script --
+        # 181 of constants.py's "prose" literals were docstrings and keyword
+        # rows, which made the inventory look worse than the system is.
+        if in_collection and not (s.rstrip()[-1:] in ".?!" and _UTTERANCE.search(s)):
+            return "lexicon"
         return "reply_prose"
     if len(_WORD.findall(s)) <= 3:
         return "short_token"
@@ -80,13 +93,28 @@ def scan(root: str):
                 except SyntaxError:
                     continue
                 local: collections.Counter = collections.Counter()
+                _docstrings = set()
+                for _n in ast.walk(tree):
+                    if isinstance(_n, (ast.Module, ast.ClassDef, ast.FunctionDef,
+                                       ast.AsyncFunctionDef)):
+                        _d = ast.get_docstring(_n, clean=False)
+                        if _d is not None:
+                            _docstrings.add(_d)
+                _in_coll = set()
+                for _n in ast.walk(tree):
+                    if isinstance(_n, (ast.Set, ast.List, ast.Tuple, ast.Call)):
+                        for _c in ast.walk(_n):
+                            if isinstance(_c, ast.Constant):
+                                _in_coll.add(id(_c))
                 for node in ast.walk(tree):
                     if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
                         continue
                     s = node.value
                     if not s.strip():
                         continue
-                    cls = _classify(s)
+                    if s in _docstrings:
+                        continue
+                    cls = _classify(s, in_collection=id(node) in _in_coll)
                     counts[cls] += 1
                     local[cls] += 1
                     if cls in ("reply_prose", "question_tpl", "slot_tpl"):
