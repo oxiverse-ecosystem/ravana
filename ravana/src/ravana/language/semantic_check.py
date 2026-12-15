@@ -114,6 +114,13 @@ class SemanticSupport:
             candidates.append(os.path.join(os.path.dirname(glove_dir), "ravana_glove_cache.npz"))
         if _DEFAULT_DIR:
             candidates.append(os.path.join(os.path.dirname(_DEFAULT_DIR), "ravana_glove_cache.npz"))
+        here = os.path.dirname(os.path.abspath(__file__))
+        for _ in range(8):
+            candidates.append(os.path.join(here, "data", "ravana_glove_cache.npz"))
+            parent = os.path.dirname(here)
+            if parent == here:
+                break
+            here = parent
         for p in candidates:
             if p and os.path.exists(p):
                 return p
