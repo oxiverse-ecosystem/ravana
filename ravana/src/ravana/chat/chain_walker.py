@@ -2911,6 +2911,31 @@ class ChainWalkerMixin:
         return chain
 
 
+    @staticmethod
+    def _looks_like_definition_string(text: str) -> bool:
+        """True when `text` is prose (a definition/sentence), not a short
+        concept label suitable as a SurfaceRealizer noun-phrase object.
+
+        The realizer binds its target as a noun phrase. Feeding it a whole
+        definition sentence makes it treat the definition's head noun as the
+        object of the current subject, yielding tautologies such as
+        "Rivers give rise to a river." from the definition "A river is a
+        natural stream ...". Detect the two hallmarks of prose: sentence
+        punctuation ('.', multi-word "is/are" copula) or excessive length.
+        Short labels like "water", "ocean current", "new job" pass through.
+        """
+        if not text:
+            return False
+        t = text.strip()
+        if len(t) > 60 or len(t.split()) > 10:
+            return True
+        if re.search(r"[.!?;]", t):
+            return True
+        # "X is ..." / "X are ...": a proposition, not a noun label
+        if re.search(r"\b(is|are|was|were|means|refers to)\b", t, re.I):
+            return True
+        return False
+
     def _try_surface_realize(self, subject: str, target: str,
                               relation: str = "semantic",
                               discourse_type: str = "explain",
@@ -2922,6 +2947,16 @@ class ChainWalkerMixin:
         Centralizes the SR try/except pattern to eliminate code duplication
         across all fallback paths in _graph_fallback_response.
         """
+        # SurfaceRealizer binds `target` as a NOUN PHRASE — a short concept
+        # label. Several callers pass a raw definition sentence here (e.g. the
+        # full "A river is a natural stream of fresh water..." string). Realizing
+        # that as the object of "rivers ... [semantic] ..." produced the measured
+        # tautology "Rivers give rise to a river." (a web-tagged self-relation).
+        # A prose definition is not a concept: refuse it so callers fall back to
+        # surfacing the definition verbatim (which is grounded, not confabulated).
+        if self._looks_like_definition_string(target):
+            return None
+
         try:
             if hasattr(self, 'syntactic_assembly') and hasattr(self, 'surface_realizer'):
                 frame = self.syntactic_assembly.bind_to_sentence(

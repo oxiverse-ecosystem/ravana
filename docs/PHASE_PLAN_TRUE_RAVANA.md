@@ -1192,3 +1192,52 @@ so a future edit cannot silence the realization path while fixing the tautology.
 This is the same lesson as the narrowed clause guard (Phase 13a): a guard without a
 passing case is invisible until a test that depends on it runs.
 
+
+## Phase 16 — RESULT: a definition is prose, not a noun-phrase object
+
+Re-measurement after Phase 15 found the self-relation tautology BACK on the
+definition/web path — the Phase 15 guards held on the frame-realization path but
+not where `_definition_response` hands a stored definition to the SurfaceRealizer.
+
+```
+U: tell me about rivers
+before (Phase 15 frame path): i don't have a solid grasp on rivers yet.   [fixed]
+regression found:             Rivers give rise to a river.                [source: web]
+after (Phase 16):             A river is a natural stream of fresh water ...
+```
+
+Root cause: `_definition_response` passed the FULL definition string ("A river is
+a natural stream of fresh water...") to `_try_surface_realize` whenever the
+definition did not open with the exact queried subject string. `rivers` (plural)
+failed that check against "A river is...", so the realizer bound the definition
+as a NOUN PHRASE object of `rivers`, took its head noun `river`, and emitted a
+causal self-relation stamped with a web source — a tautology dressed as sourced
+knowledge. An earlier Phase 15 guard on `_head(subject)==_head(object)` could not
+catch it because the "object" was the whole definition, not the token `river`.
+
+Two boundaries, same defect:
+
+| site | fix |
+|---|---|
+| `chat/chain_walker.py::_try_surface_realize` | new `_looks_like_definition_string` guard: refuse prose (sentence punctuation, copula, >10 words / >60 chars) as a realizer object, so callers fall back to the grounded definition instead of a fabricated clause |
+| `chat/response_gen.py::_definition_response` | `_already_leads` now matches the definition's stemmed head noun against the subject's stemmed head, so plural/definite-article variants ("rivers" vs "A river is") are surfaced verbatim/conversationally instead of hitting the bad realizer or the "Rivers is A river is..." fallback |
+
+Measured after:
+```
+tell me about rivers -> 'A river is a natural stream of fresh water that flows
+                         on land or inside caves ...'
+what is a river?     -> unchanged, full grounded definition
+```
+No tautology, no ungrammatical fallback, web source tag no longer attached to a
+confabulated clause.
+
+Pinned in `tests/unit/test_definition_string_not_bound_as_object.py` with both the
+bad string (`_looks_like_definition_string` True for prose, False for labels) and
+the good engine-gate case (definition surfaced, tautology absent) so the path
+cannot silently regress again. `tests/unit/test_ravana_language.py` still passes:
+the Phase 15 frame-level guards remain intact alongside this new boundary.
+
+Lesson: a guard on one boundary (frame realization) is invisible to another
+boundary that bypasses it (definition string passed as a frame object). Each
+place a value can enter a constrained subsystem needs its own gate, plus a
+passing case that proves the subsystem still works when the guard fires.

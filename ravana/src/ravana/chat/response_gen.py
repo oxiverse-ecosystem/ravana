@@ -8952,6 +8952,18 @@ class ResponseGenMixin(ChainWalkerMixin):
                             or _defn_l.startswith("a " + _subj_l + " ")
                             or _defn_l.startswith("the " + _subj_l + " ")))
         )
+        # The definition may open with the subject's HEAD NOUN in a different
+        # number/form than the query ("rivers" queried, "A river is..." stored;
+        # "leaves" queried, "A leaf is..." stored). Prepending/forcing a frame
+        # there produced measured garbage ("Rivers is A river is...", or the
+        # tautology "Rivers give rise to a river."). Compare stemmed heads so
+        # inflected variants count as "already leading" and get surfaced via
+        # _converse_definition / verbatim instead.
+        if not _already_leads and _subj_l:
+            _defn_head = re.sub(r"^(a|an|the)\s+", "", _defn_l).split()[0] if _defn_l else ""
+            _stem = lambda w: w.rstrip("s") if len(w) > 3 else w
+            if _defn_head and _stem(_defn_head) == _stem(_subj_l):
+                _already_leads = True
         # Composition first (flag RAVANA_COMPOSE_ANSWERS, default ON). The
         # composer builds from propositions; this function otherwise rebuilds the
         # answer from the stored sentence, so composition that happened upstream
