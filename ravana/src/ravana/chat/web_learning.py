@@ -1569,6 +1569,8 @@ class WebLearningMixin(ResponseGenMixin):
                 r"\bwhat\s+(?:should|shall|can|could|do)\s+(?:we|you|i)\s+"
                 r"(?:learn|study|read|look\s+into|explore)\b"
                 r"|\bwhat\s+are\s+you\s+curious\s+about\b"
+                r"|\b(?:do\s+you\s+feel|are\s+you|feel)\s+curious\s+about\b"
+                r"|\bany(?:thing)?\s+you(?:'re|\s+are)?\s+curious\s+about\b"
                 r"|\bwhat\s+do\s+you\s+want\s+to\s+learn\b"
                 r"|\bwhat('?s| is)\s+next\s+to\s+learn\b", q):
             return None

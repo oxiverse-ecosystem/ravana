@@ -932,6 +932,21 @@ class DorsalArgumentParser:
         aux = ch.get("aux", "")
         imperative = bool(toks and toks[0] in _IMPERATIVE_VERBS)
 
+        # Wh-causal-subject questions ("what causes coral bleaching?"): `what` is
+        # the wh-subject, `causes` is the causal verb, and the rest is the event/NP
+        # — never `agent="causes coral", predicate="bleach"`.
+        if (len(toks) >= 3 and toks[0] == "what"
+                and toks[1] in ("causes", "cause", "makes", "make",
+                                "triggers", "trigger", "drives", "drive")):
+            predicate = toks[1]
+            _rest = [t for t in toks[2:] if t not in ("to", "happen", "occur")]
+            if _rest:
+                agent = " ".join(_rest)
+                obj = agent
+                ch["agent"] = agent
+                ch["predicate"] = predicate
+                ch["object"] = obj
+
         # An embedded wh-clause ("explain how photosynthesis works", "have you
         # ever wondered why the sky is blue") puts the referent inside the
         # subordinate clause; the matrix slot holds only the wh-word, so the
