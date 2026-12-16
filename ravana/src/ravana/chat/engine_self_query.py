@@ -1526,7 +1526,9 @@ class SelfQueryMixin:
                         _topic = _topic_m.group(1).strip()
                     else:
                         return None
-        if not _topic or len(_topic) < 3:
+        if (not _topic or len(_topic) < 3
+                or _topic.lower() in ("things", "stuff", "something", "anything",
+                                      "everything", "nothing")):
             return None
         # Don't fire for purely affective queries ("how do you feel") —
         # those are handled by the affective branch above. But if we found

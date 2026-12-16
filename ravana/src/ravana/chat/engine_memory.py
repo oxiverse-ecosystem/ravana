@@ -2729,6 +2729,40 @@ class MemoryMixin:
         out = self._retrieve_episodic(user_input, prior)
         if out:
             return out
+        # Semantic paraphrase fallback (Collins & Loftus spreading activation):
+        # if literal cue matching missed (e.g. "making at home" vs stored
+        # "fermenting hot sauce at home"), score prior records by shared
+        # content tokens + GloVe similarity.
+        _q_toks = [w for w in re.findall(r"[a-z']+", _q)
+                   if len(w) >= 3 and w not in ("what", "did", "tell", "you",
+                                                "was", "were", "are", "the",
+                                                "that", "this", "have", "had",
+                                                "say", "said", "about", "remember",
+                                                "recall", "remind")]
+        if _q_toks and hasattr(self, "_glove_vector"):
+            _best_rec, _best_sc = None, 0.0
+            for _rec in prior:
+                _rt = (_rec.get("text") or "").lower()
+                _r_toks = [w for w in re.findall(r"[a-z']+", _rt) if len(w) >= 3]
+                if not _r_toks:
+                    continue
+                _lex = len(set(_q_toks) & set(_r_toks))
+                _sem = 0.0
+                for _qt in _q_toks:
+                    _qv = self._glove_vector(_qt)
+                    if _qv is None:
+                        continue
+                    _mcos = max((float(np.dot(_qv, _rv))
+                                 for _rtok in _r_toks
+                                 if (_rv := self._glove_vector(_rtok)) is not None),
+                                default=0.0)
+                    _sem += max(0.0, _mcos)
+                _sc = _lex * 1.0 + (_sem / max(1, len(_q_toks)))
+                if _lex >= 1 and _sc > _best_sc:
+                    _best_sc = _sc
+                    _best_rec = _rec
+            if _best_rec is not None and _best_sc >= 1.35:
+                return f'you mentioned: "{_best_rec.get("text", "").strip()}"'
         return None
 
     def _recall_past(self, subj: str, obj: str) -> List[str]:

@@ -2399,7 +2399,9 @@ class GenerationMixin:
                     # on the real subject ("ocean salty").
                     if qtype == "hypothetical" and len(words) >= 2:
                         last_word = words[-1]
-                        if last_word in self._concept_labels or last_word in self._concept_keywords:
+                        _cpos = getattr(self, "_concept_pos", {}) or {}
+                        if (_cpos.get(last_word) not in ("adj", "adverb", "verb")
+                                and (last_word in self._concept_labels or last_word in self._concept_keywords)):
                             if not self._is_generic_noun(last_word):
                                 _leading = " ".join(words[:-1])
                                 if re.search(r"\b(would|could|will|might|if|when|suddenly|disappear|gone|removed|vanished)\b", _leading):

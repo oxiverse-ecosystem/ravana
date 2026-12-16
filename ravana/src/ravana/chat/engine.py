@@ -13222,18 +13222,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             pass
         if _pfc_qtype == "analogy" and len(_pfc_parts) == 2:
             # Gentner Structure-Mapping (rlPFC BA10): compare two concepts via
-            # shared graph neighbors/relations and semantic similarity rather
-            # than dumping a single-subject definition of the first noun.
+            # shared graph neighbors/relations and distributed semantic bridges
+            # rather than dumping a single-subject definition of the first noun.
             _a = _pfc_parts[0].strip().lower()
             _b = _pfc_parts[1].strip().lower()
             if _a and _b and hasattr(self, "graph") and hasattr(self, "_concept_keywords"):
                 def _nbrs(lbl: str):
                     out = {}
-                    for nid in self._concept_keywords.get(lbl, [])[:2]:
-                        for tgt, edge in self.graph.get_outgoing(nid):
-                            tn = self.graph.get_node(tgt)
-                            if tn and tn.label:
-                                out[tn.label.lower()] = getattr(edge, "relation_type", "semantic")
+                    _cands = [lbl] + [w for w in lbl.split() if len(w) >= 3]
+                    for _c in _cands:
+                        for nid in self._concept_keywords.get(_c, [])[:2]:
+                            for tgt, edge in self.graph.get_outgoing(nid):
+                                tn = self.graph.get_node(tgt)
+                                if tn and tn.label:
+                                    out[tn.label.lower()] = getattr(edge, "relation_type", "semantic")
                     return out
                 _na, _nb = _nbrs(_a), _nbrs(_b)
                 _shared = [k for k in _na if k in _nb and k not in (_a, _b)]
@@ -13244,8 +13246,25 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     self.notify_user_idle()
                     return _ans
                 _va, _vb = self._glove_vector(_a), self._glove_vector(_b)
+                if _va is None and " " in _a:
+                    _va = self._glove_vector(_a.split()[-1])
+                if _vb is None and " " in _b:
+                    _vb = self._glove_vector(_b.split()[-1])
                 if _va is not None and _vb is not None:
                     _sim = float(np.dot(_va, _vb))
+                    # Distributed semantic bridge: find a graph concept close to both A and B.
+                    _best_bridge, _best_bscore = None, 0.25
+                    _excl = set(_a.split() + _b.split())
+                    for _lbl, _nids in list(self._concept_keywords.items())[:800]:
+                        if _lbl in _excl or len(_lbl) < 3:
+                            continue
+                        _vc = self._glove_vector(_lbl)
+                        if _vc is None:
+                            continue
+                        _s = min(float(np.dot(_va, _vc)), float(np.dot(_vb, _vc)))
+                        if _s > _best_bscore:
+                            _best_bscore = _s
+                            _best_bridge = _lbl
                     _a_top = list(_na.keys())[:2]
                     _b_top = list(_nb.keys())[:2]
                     _bits = []
@@ -13253,13 +13272,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         _bits.append(f"{_a} links to {', '.join(_a_top)}")
                     if _b_top:
                         _bits.append(f"{_b} links to {', '.join(_b_top)}")
-                    if _bits:
-                        _ans = (f"{'; '.join(_bits)} — "
-                                f"{'close' if _sim >= 0.35 else 'distant'} structural match ({_sim:.2f}).")
-                        self._last_strategy = "analogy_mapping"
-                        self._last_responses.append(_ans)
-                        self.notify_user_idle()
-                        return _ans
+                    if _best_bridge:
+                        _bits.append(f"both relate to {_best_bridge}")
+                    _tail = f" ({'; '.join(_bits)})" if _bits else ""
+                    _ans = (f"{_a} and {_b} are "
+                            f"{'closely' if _sim >= 0.35 else 'distantly'} "
+                            f"aligned ({_sim:.2f}){_tail}.")
+                    self._last_strategy = "analogy_mapping"
+                    self._last_responses.append(_ans)
+                    self.notify_user_idle()
+                    return _ans
         if recall_topic:
             # Cross-check: get question type to filter false positives
             try:

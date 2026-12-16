@@ -2410,11 +2410,20 @@ class ReasoningMixin:
                         # sentiment word is DERIVED from the valence band, so
                         # the reply content comes from state, not a sentence.
                         _poss_ack = re.search(
-                            r"\b(?:my|our)\s+([a-z][a-z'\-]{2,})",
+                            r"\b(?:my|our)\s+([a-z][a-z'\-]{2,}(?:\s+[a-z][a-z'\-]{2,})?)",
                             (user_input or "").lower(),
                         )
                         if _poss_ack:
-                            _noun = _poss_ack.group(1)
+                            _np_words = _poss_ack.group(1).split()
+                            if len(_np_words) == 2 and _np_words[1] in (
+                                "while", "when", "where", "and", "but", "or",
+                                "because", "since", "for", "with", "to", "in",
+                                "on", "at", "is", "are", "was", "were", "got",
+                                "has", "had", "does", "did", "can", "will",
+                            ):
+                                _noun = _np_words[0]
+                            else:
+                                _noun = " ".join(_np_words)
                             _val = 0.5
                             try:
                                 _val = float(getattr(self.emotion.state, "valence", 0.5))

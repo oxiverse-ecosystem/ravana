@@ -1168,7 +1168,9 @@ class PrefrontalWorkspace:
         for qtype in social_types:
             if qtype in cls.QUESTION_PATTERNS:
                 for pattern in cls.QUESTION_PATTERNS[qtype]:
-                    m = pattern.match(text_lower)
+                    m = (pattern.search(text_lower)
+                         if (qtype == "farewell" and "?" not in text)
+                         else pattern.match(text_lower))
                     if m:
                         groups = [g.strip() for g in m.groups() if g]
                         # Extra validation for introduction to avoid state adjectives
