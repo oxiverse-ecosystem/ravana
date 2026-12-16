@@ -474,6 +474,21 @@ class TestSocialActGeneralisation:
         assert "question" in store and "statement" in store
         assert "farewell" in store
 
+
+    def test_a_receipt_is_not_an_answer(self, glove_vector_fn):
+        """Measured: with bare affirmatives in the acknowledgment seed set, that
+        class won the prototype decision on every input, questions included.
+        A receipt claims understanding; "yes" answers a question. Keep the two
+        classes disjoint."""
+        bare = {"yes", "yeah", "yep", "ok", "okay", "sure", "right"}
+        ack = {p.strip().lower() for p in SpeechActClassifier.SOCIAL_PROTOTYPES["acknowledgment"]}
+        assert not (bare & ack), f"bare affirmatives seed the receipt class: {bare & ack}"
+        assert "affirmation" in SpeechActClassifier.SOCIAL_PROTOTYPES
+
+        vfn, dim = glove_vector_fn
+        sac = SpeechActClassifier(vector_fn=vfn, dim=dim)
+        assert sac.classify_social("yes")[0] != "acknowledgment"
+
     def test_pfc_rejects_a_world_report_as_farewell(self, glove_vector_fn):
         # The semantic store finds "the weather changed suddenly" close to the
         # parting centroid; the PFC must reject it structurally (a clause that

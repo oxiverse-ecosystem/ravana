@@ -142,10 +142,23 @@ class SpeechActClassifier:
             "sorry about that", "pardon me", "excuse me", "i apologise",
             "that was my mistake",
         ],
+        # A RECEIPT IS NOT AN ANSWER. The first seed set mixed "got it / i see"
+        # with "yes / yeah / ok / sure / right", and the two are different
+        # illocutionary acts: a receipt claims understanding (Searle's expressive
+        # / acknowledgment family, Clark & Brennan's acceptance), while "yes" is
+        # a representative that ANSWERS a question. Measured: with the mixed set,
+        # acknowledgment won the prototype decision on every input tested,
+        # questions included -- the bare affirmatives make its centroid nearly
+        # the general short-utterance direction. Split, per the literature memo's
+        # §4.10b.
         "acknowledgment": [
-            "okay", "ok", "got it", "i see", "right", "sure", "alright",
-            "makes sense", "fair enough", "understood", "no problem",
-            "no worries", "of course", "yes", "yeah", "sounds good",
+            "got it", "i see", "makes sense", "fair enough", "understood",
+            "noted", "sounds good", "no problem", "no worries", "right, got it",
+            "that makes sense",
+        ],
+        "affirmation": [
+            "yes", "yeah", "yep", "sure", "okay", "ok", "right", "of course",
+            "indeed", "exactly", "absolutely", "true",
         ],
     }
 

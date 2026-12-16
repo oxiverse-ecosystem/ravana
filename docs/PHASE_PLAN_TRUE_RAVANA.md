@@ -1286,6 +1286,14 @@ determiner. Measured routing: "catch you later" -> `farewell`, "peace out" ->
 "alright, i gotta run" -> `farewell` (via its tail clause), "the weather changed
 suddenly" -> `general` (correctly not a goodbye).
 
+**Second memo finding, adopted.** The `acknowledgment` seed set mixed receipts
+("got it", "i see") with bare affirmatives ("yes", "yeah", "ok", "sure", "right").
+Those are different illocutionary acts - a receipt claims understanding, "yes"
+answers a question - and the mixing is why that class's centroid sat near the
+general short-utterance direction and won every input in the first measurement.
+Receipts and affirmations are now separate classes; outcomes on the 17-case set are
+unchanged (14/17) and the data invariant is pinned in the test.
+
 **A research memo's recommendation, measured and not adopted.** The delegated
 literature memo proposed replacing the cosine-over-background rule with a
 z-score over each class's own exemplar spread (plus the background guard). A/B on
