@@ -2680,3 +2680,30 @@ treated as distress. 80 tests pass across the 14 affected suites.
   whether the sentence is declarative and names the subject, not whether the extractor
   likes it.
 * The favourite-colour and compound-recall fixes described in the CI commit.
+
+
+## Phase 46 - RESULT: multi-turn goals (interrupt -> resume)
+
+Baseline: `SituationModel` archived episodes at boundaries, but nothing consumed them,
+so an interrupted request was lost and never returned to.
+
+Mechanism (`ravana/src/ravana/chat/goal_stack.py`, wired in `engine.py`):
+* `Goal{kind, subject, created_turn, activation, status}` on an activation-based
+  memory (`GoalStack`, Altmann & Trafton 2002): per-turn decay (`DECAY=0.82`),
+  mention boost (`BOOST=0.45`), and suspension (never deletion) on interruption.
+* Consumes `SituationModel` boundary episodes (`episode_closed=True`) so interrupted
+  topics are preserved as suspended goals.
+* At end of turn, resumes the top suspended goal above `RESUME_THRESHOLD=0.25`
+  ONLY when no new request is open (and never on farewells, empathy, or open questions).
+* Same-subject follow-up guard: when a new request mentions an already-active goal's
+  subject (e.g. "is gravity a force?" while "gravity" is active), the active goal
+  stays unified rather than splitting onto a predicate noun.
+
+Falsifiers (`tests/unit/test_goal_stack.py`, 5 tests):
+* Interruption suspends without deleting; stale goals decay below threshold.
+* Mentioning an earlier goal's subject boosts its activation above a more recent goal.
+* Ablating activation (`use_activation=False`) removes activation-based ordering (FIFO).
+* End-to-end engine test (both directions): no resume fires while a request is open,
+  and after a 3-turn digression an unprompted return to `rivers` fires within 6 turns.
+* 14 passed across `test_goal_stack.py`, `test_situation_model.py`, and
+  `test_no_silent_dead_code.py`. Baseline faculties preserved (thread 5/6, repeat 0.564).

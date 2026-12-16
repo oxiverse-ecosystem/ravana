@@ -9789,6 +9789,145 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             pass
 
+    # ── multi-turn goals (Phase 46) ─────────────────────────────────────────
+    # Defect: SituationModel archived episodes at boundaries, but nothing
+    # consumed them, so an interrupted request was lost. Activation-based goal
+    # memory (Altmann & Trafton 2002) suspends interrupted goals and resumes
+    # the top suspended goal only when no new request is open.
+    _GOAL_REQ_RE = re.compile(
+        r"^\s*(?:why|how|what|who|where|when|which|whom|whose|"
+        r"do|does|did|is|are|was|were|can|could|would|will|"
+        r"tell\s+me|describe|explain|help\s+me|show\s+me|teach\s+me)\b",
+        re.I,
+    )
+    _GOAL_FAREWELL_RE = re.compile(
+        r"^\s*(?:bye|goodbye|see\s+you|good\s*night|cya)\b", re.I
+    )
+    _GOAL_SKIP_SUBJ = frozenset({
+        "i", "me", "my", "you", "your", "it", "its", "that", "this",
+        "they", "them", "we", "us", "he", "she", "something", "anything",
+        "nothing", "next", "more", "else",
+    })
+
+    def _goal_stack(self):
+        gs = getattr(self, "_goals_stack", None)
+        if gs is None:
+            try:
+                from .goal_stack import GoalStack
+            except Exception:
+                return None
+            gs = GoalStack()
+            self._goals_stack = gs
+        return gs
+
+    def _extract_goal_subject(self, user_text: str) -> Tuple[str, str]:
+        low = (user_text or "").strip().lower()
+        kind = "request"
+        m = re.match(r"^\s*(why|how|what|who|where|when)\b", low)
+        if m:
+            kind = {"what": "what_is"}.get(m.group(1), m.group(1))
+        elif low.startswith(("tell me", "describe", "explain")):
+            kind = "tell_me"
+
+        subj = (getattr(self, "_last_subject", None) or "").strip().lower()
+        if not subj or subj in self._GOAL_SKIP_SUBJ:
+            try:
+                p = self.comprehender.parse(user_text)
+                subj = (getattr(p, "agent", "") or "").strip().lower()
+            except Exception:
+                subj = ""
+        if not subj or subj in self._GOAL_SKIP_SUBJ:
+            subj = (self._focus_deictic_subject(user_text) or "").strip().lower()
+        if not subj or subj in self._GOAL_SKIP_SUBJ:
+            toks = [
+                re.sub(r"^[^a-z0-9-]+|[^a-z0-9-]+$", "", w)
+                for w in low.split()
+            ]
+            cands = [
+                w for w in toks
+                if len(w) > 2 and w not in self._GOAL_SKIP_SUBJ
+                and w not in STOP_WORDS
+                and w not in ("tell", "about", "explain", "describe", "mean",
+                              "does", "what", "where", "when", "which", "work")
+            ]
+            subj = cands[-1] if cands else ""
+        subj = re.sub(r"^(?:the|a|an)\s+", "", subj).strip(" ?!.,;:")
+        if subj in self._GOAL_SKIP_SUBJ:
+            subj = ""
+        return kind, subj
+
+    def _update_goals_and_maybe_resume(self, user_text: str, response: str) -> str:
+        gs = self._goal_stack()
+        if gs is None:
+            return response
+        try:
+            low = (user_text or "").strip().lower()
+            turn = int(getattr(self, "turn_count", 0) or 0)
+            is_request = ("?" in low) or bool(self._GOAL_REQ_RE.match(low))
+            is_farewell = bool(self._GOAL_FAREWELL_RE.match(low))
+            kind, subj = self._extract_goal_subject(user_text) if is_request else ("", "")
+
+            gs.step_turn(turn, user_text, active_subject=subj)
+
+            # Consume SituationModel archived episodes on boundary so an
+            # interrupted topic is preserved as a suspended goal.
+            sl = getattr(self, "_situation_last", None)
+            if sl is not None and getattr(sl, "episode_closed", False):
+                gs.suspend_active()
+                sm = getattr(self, "_situation", None)
+                if sm is not None and getattr(sm, "episodes", None):
+                    ep_centre = (sm.episodes[-1].get("centre") or "").strip().lower()
+                    if ep_centre and ep_centre not in self._GOAL_SKIP_SUBJ:
+                        known_subjs = {g.subject for g in gs.goals if g.status != "completed"}
+                        if ep_centre not in known_subjs:
+                            from .goal_stack import Goal, SUSPENDED
+                            gs.goals.append(Goal(
+                                kind="topic",
+                                subject=ep_centre,
+                                created_turn=turn - 1,
+                                activation=0.85,
+                                status=SUSPENDED,
+                                last_touch=turn - 1,
+                            ))
+
+            if is_request:
+                # If the user's request mentions an already-active goal's subject
+                # (e.g. "is gravity a force?" while "gravity" is active), stay on
+                # that goal instead of splitting onto a predicate noun ("force").
+                for ag in gs.active_goals():
+                    if ag.subject and ag.subject in low:
+                        subj = ag.subject
+                        break
+                if subj:
+                    gs.open_goal(kind, subj, turn)
+                # Never resume a suspended goal while the user's request is open.
+                return response
+
+            # Non-request turn: if user is still talking about the active goal's
+            # subject, keep it open and do not interrupt with an older goal.
+            for ag in gs.active_goals():
+                if ag.subject and ag.subject in low:
+                    return response
+
+            # User moved on / acknowledged without opening a new request.
+            gs.complete_active()
+
+            if is_farewell or getattr(self, "_turn_closed", False):
+                return response
+            if getattr(self, "_last_response_strategy", "") == "empathy":
+                return response
+            out = (response or "").rstrip()
+            if not out or out.endswith("?"):
+                return response
+
+            top = gs.top_suspended()
+            if top is not None:
+                gs.mark_resumed(top, turn)
+                return f"{out}\nback to {top.subject} — continue?"
+        except Exception:
+            pass
+        return response
+
     def _focus_deictic_subject(self, text: str) -> str:
         """The previous topic, when this turn refers back with that/this/it.
 
@@ -10473,6 +10612,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             pass
         try:
             self._observe_situation(user_input)
+        except Exception:
+            pass
+        try:
+            response = self._update_goals_and_maybe_resume(user_input, response or "")
         except Exception:
             pass
         try:
