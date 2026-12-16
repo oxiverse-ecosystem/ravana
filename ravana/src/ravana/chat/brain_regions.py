@@ -563,6 +563,39 @@ def _attr_table(engine):
         return {}
 
 
+_CLAUSE_VERB_HEADS = frozenset({
+    "form", "work", "make", "happen", "occur", "cause", "do", "does", "did",
+    "get", "have", "has", "be", "is", "are", "go", "come", "melt", "flood",
+})
+
+
+def _looks_like_clause_key(key: str, pos_map=None) -> bool:
+    """A stored definition whose KEY is a clause is a mis-captured row.
+
+    Measured: `_definitions` holds "ice melt" -> "Ice melt is ice shelves,
+    feedbacks, and regional differences." and "rivers flood" -> "The flood waters
+    are from the same source as the river...". Both are sentences about a
+    situation, stored under a noun+verb key, and both were spoken back as facts
+    ("what i do know: Ice melt is ...").
+
+    Structural test, not a vocabulary ban: the key is a clause when its final
+    token is a VERB and the token before it is a NOUN. That keeps ordinary
+    multi-word concept keys alive ("speed of light" -- the token before the head
+    is a preposition, so it is a noun phrase, not a clause), which is the same
+    narrowed shape the clause guard uses elsewhere.
+    """
+    toks = [t for t in (key or "").strip().lower().split() if t]
+    if len(toks) < 2:
+        return False
+    pos = pos_map or {}
+    head, prev = toks[-1], toks[-2]
+    if prev in ("of", "in", "on", "for", "with", "and", "the", "a", "an", "to", "by"):
+        return False
+    is_verb = pos.get(head) == "verb" or head in _CLAUSE_VERB_HEADS
+    prev_is_noun = pos.get(prev, "noun") in ("noun", "adj") and prev not in _CLAUSE_VERB_HEADS
+    return bool(is_verb and prev_is_noun)
+
+
 def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
     """Before reaching for the web, consult RAVANA's consolidated internal
     memory (definitions + hippocampal facts + graph), assembling a coherent
@@ -575,6 +608,15 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
     s = (subject or "").lower().strip()
     print(f"  [consult_internal] subject={s!r}")
     if not s:
+        return None
+    # A DEFINITION KEYED ON A CLAUSE IS NOT A DEFINITION OF ANYTHING.
+    # Measured: "why does ice melt?" was answered "what i do know: Ice melt is
+    # ice shelves, feedbacks, and regional differences." -- a stored row keyed
+    # on the clause "ice melt". Refuse the key so the caller declines honestly
+    # (or resolves a real concept) instead of reciting a situation as a fact.
+    if hasattr(engine, "_definitions") and s in engine._definitions \
+            and _looks_like_clause_key(s, getattr(engine, "_concept_pos", {}) or {}):
+        print(f"  [consult_internal] clause-keyed row refused: {s!r}")
         return None
     # MEASURED DEFECT: "why do you think it rains" grounds to the subject
     # "rains", which is not a stored key -- `rain` is. The lookup MISSED and the

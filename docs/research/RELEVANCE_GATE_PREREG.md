@@ -59,3 +59,18 @@ either.
 * Run the four cases in one process, same store state, before/after in an A/B.
 * No threshold change to any existing gate; this is a new precondition on one
   answer type.
+
+---
+
+## Outcome (measured 2026-12-16, after implementation attempts)
+
+* **Similarity route: REFUTED.** Best event-term similarity scored the bad answer
+  0.63 and the paraphrase positives 0.62 / 0.60; the effect-clause VERB scored
+  0.47 (bad) vs 0.49 (good). No bar separates them.
+* **Lexical route: REFUTED** (rejects P2/P4).
+* **Structural route (subject inside the effect clause): passed P1-P4, then
+  WITHDRAWN.** It replaced the drainage non-answer with a different non-answer
+  ("less water available for rivers"), which is a lateral move, not a fix.
+* **Not shipped.** The producer defect found on the way (an unconditional subject
+  seed in `_why_how_causal_chain`) and the clause-keyed definition store defect are
+  recorded in the phase plan; the store half is fixed.

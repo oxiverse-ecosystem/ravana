@@ -1552,3 +1552,60 @@ paraphrase positives - a lexical-only guard would reject correct paraphrases).
 
 Pinned in `tests/unit/test_why_direction.py` (agreement helper, effect-answer
 rejection, object case, plural chain realization).
+
+## Phase 21 - RESULT: the relevance guard was refused by its own numbers; the store defect behind it was fixed
+
+The pre-registration (`docs/research/RELEVANCE_GATE_PREREG.md`) required a guard
+that rejects "why do rivers flood?" answered with a drainage-divide sentence while
+still ACCEPTING paraphrase positives. Two vector routes were measured before any
+code was written, and both failed:
+
+| route | bad answer | paraphrase positives |
+|---|---|---|
+| best similarity of the event term to ANY answer word | **0.63** ("water") | 0.62, 0.60 |
+| similarity to the effect-clause VERB | 0.47 ("fall") | 0.49 ("overflow") |
+
+No bar passes the positives and rejects the negative: the 64-D space does not carry
+the distinction. A lexical-only rule rejects the positives outright. **The guard
+was not shipped** - exactly the outcome the pre-registration was written to force.
+
+A structural route ("the subject must sit inside the EFFECT clause") did pass all
+four pre-registered cases, and was implemented and then WITHDRAWN: measured, it
+replaced one confident non-answer with another ("less water available for rivers
+during the summer"). Swapping a wrong answer for a different wrong answer is not a
+fix; the mechanism class is wrong and the measurement said so.
+
+### What the phase DID find and fix
+
+Chasing the answer exposed the real producer and a store defect behind it:
+
+1. **An unconditional subject seed.** In `_why_how_causal_chain` the guarded block
+   that withholds the subject when the EVENT is known was followed by a
+   `_add_nid(...subject...)` "last resort" OUTSIDE the guard. With both seeds, the
+   subject chain won the grade every time - the exact failure the guard above it
+   was written to prevent. Measured: "why does ice melt?" produced
+   `cooling -> freezing -> ice` (how ice FORMS) from the subject seed while the
+   event node `melt` yielded zero assertable chains of its own.
+   The reason it is NOT fixed by simply scoping that line to causes: doing so
+   regressed "how does rain form?" from its correct
+   `evaporation -> clouds -> rain` to a bare definition, because that answer comes
+   from the SUBJECT seed on a backward walk. Both cases are one line apart and the
+   correct rule is "the chain must END at the event" - a chain-level test that needs
+   its own controls, so it is the next item rather than a rushed edit.
+2. **A definition keyed on a clause is refused at READ time** (fixed). The store
+   holds `"ice melt" -> "Ice melt is ice shelves, feedbacks, and regional
+   differences."` and `"rivers flood" -> "The flood waters are from the same source
+   as the river..."` - sentences about a situation, stored under a noun+verb key,
+   and spoken back as facts ("what i do know: Ice melt is ..."). `consult_internal`
+   now refuses a definition whose key is a clause: final token a VERB, preceding
+   token a NOUN (so `speed of light` and `black hole` stay valid keys - verified).
+
+```
+before: why does ice melt? -> "... what i do know: Ice melt is ice shelves,
+                              feedbacks, and regional differences."
+after:                     -> "i don't know why that happens to ice - what i do
+                              know: cooling leads to freezing, and freezing leads
+                              to ice"
+        what is speed of light? -> unchanged (Light is electromagnetic radiation...)
+        what is a river?        -> unchanged
+```
