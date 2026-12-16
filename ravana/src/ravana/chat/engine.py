@@ -9536,6 +9536,93 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             return text
 
+    # ── affect (Phase 42) ───────────────────────────────────────────────────
+    # Baseline: no affect state existed at all (None), "i'm low" answered "Low
+    # sounds raw.", and the next answer was untouched. Appraisal -> affect ->
+    # readers, or nothing.
+    def _affect(self):
+        af = getattr(self, "_affect_state", None)
+        if af is None:
+            try:
+                from .affect import AffectState
+            except Exception:
+                return None
+            af = AffectState()
+            self._affect_state = af
+        return af
+
+    def _appraise_turn(self, user_text: str, response: str) -> None:
+        """Score the turn on Scherer's checks and write it into the affect state.
+
+        Every input here is a MECHANISM already present, never user sentiment:
+        novelty is the situation model's prediction error, conduciveness/norm come
+        from the social act the user performed, control from whether the agent
+        actually knew the answer, urgency from the turn's form, relevance from
+        whether it continued the thread.
+        """
+        af = self._affect()
+        if af is None:
+            return
+        try:
+            from .affect import Appraisal
+            low = (user_text or "").strip().lower()
+            # MEASURED DEFECT: classify_social lives on pfc_workspace._sac, not on
+            # the workspace itself, so the first version of this call raised and
+            # swallowed it -- every turn appraised as "no social act", which made a
+            # distress turn drift the mood POSITIVE. Try the real accessor, and fall
+            # back to the workspace only if it ever grows a public method.
+            # The social-act classifier is built lazily and is not always present;
+            # the ENGINE's own correction detector already ran this turn and is the
+            # authoritative signal. Use it first, then fall back to the classifier.
+            act = ""
+            try:
+                _cl = getattr(self, "_correction_log", None) or []
+                _sev = float(getattr(self.user_model, "correction_severity", 0.0) or 0.0)
+                _last = getattr(self, "_last_turn_was_correction", False)
+                if _last or (_cl and getattr(_cl[-1], "turn", -1) == self.turn_count):
+                    act = "correction"
+                elif _sev > 0.3:
+                    act = "correction"
+            except Exception:
+                act = ""
+            if not act:
+                for _owner in (getattr(self.pfc_workspace, "_sac", None),
+                               self.pfc_workspace):
+                    if _owner is None:
+                        continue
+                    _fn = getattr(_owner, "classify_social", None)
+                    if _fn is None:
+                        continue
+                    try:
+                        act = _fn(low)[0]
+                        break
+                    except Exception:
+                        continue
+            sl = getattr(self, "_situation_last", None)
+            novelty = max(0.0, min(1.0, sl.pe)) if sl is not None else 0.0
+            relevance = 1.0 if (sl is not None and
+                                sl.transition in ("continue", "retain", "resume")) else 0.3
+            cond, norm = 0.0, 0.0
+            if act in ("correction", "contradiction", "insult"):
+                cond, norm = -0.8, -0.6
+            elif act in ("praise", "thanks", "affirmation", "acknowledgment"):
+                cond, norm = 0.5, 0.6
+            _resp = (response or "").lower()
+            declined = any(m in _resp for m in (
+                "i don't know", "i don't have", "no clean", "i'm not sure",
+                "i don't keep", "not something i've"))
+            control = -0.7 if declined else 0.4
+            if cond == 0.0:
+                # answering a question is a mild success; declining is a mild failure
+                cond = -0.25 if declined else 0.2
+            urgency = 0.4 if "?" in low else (0.6 if low.endswith("!") else 0.0)
+            af.update(Appraisal(novelty=novelty, relevance=relevance,
+                                conduciveness=cond, urgency=urgency,
+                                control=control, norm=norm),
+                      cause="decline" if declined else "answer")
+        except Exception:
+            pass
+
     # ── situation model (Phase 41) ──────────────────────────────────────────
     # A turn-local system cannot tell a continuation from a topic change. The
     # situation model predicts the next turn's relation from the current one and
@@ -9646,6 +9733,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         """
         # Clear any stale web-evidence payload from a prior early-return turn.
         self._pending_web_evidence = None
+        # Per-turn appraisal flag: cleared here, set by the correction detector.
+        self._last_turn_was_correction = False
+        self._last_turn_correction_severity = 0.0
         # ── Reference resolution BEFORE any router sees the text (Phase 39) ──
         # "how old is he?" must reach the routers as "how old is biscuit?", else
         # the pronoun is parsed as a content word. Fail-open: a resolver error
@@ -10218,6 +10308,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             pass
         try:
             self._observe_situation(user_input)
+        except Exception:
+            pass
+        try:
+            # verbosity is READ, not decorated: a narrowed state shortens a long
+            # answer at a sentence boundary (Easterbrook 1959 on arousal narrowing).
+            af = self._affect()
+            if af is not None and response and len(response) > 200:
+                _bias = af.verbosity_bias()
+                if _bias < 0.92:
+                    _cut = int(len(response) * _bias)
+                    _idx = response.rfind(". ", 0, max(_cut, 60))
+                    if _idx > 80:
+                        response = response[:_idx + 1]
+            self._appraise_turn(user_input, response or "")
         except Exception:
             pass
         try:

@@ -4305,6 +4305,14 @@ class MemoryMixin:
             out = (response or "").rstrip()
             if not out or out.endswith("?") or len(out) > 240:
                 return response
+            # AFFECT IS A READER HERE (Phase 42): curiosity follows appraisal, so a
+            # lowered mood suppresses the question and arousal raises it. Without
+            # this the affect state would be a scalar nothing consumes.
+            _af = getattr(self, "_affect", None)
+            if _af is not None:
+                _st = _af()
+                if _st is not None and _st.ask_propensity() < 0.5:
+                    return response
             # A closed turn (correction ack, refusal) is answered; do not append
             # a curiosity question to it.
             if getattr(self, "_turn_closed", False):

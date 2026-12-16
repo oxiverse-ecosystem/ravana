@@ -613,6 +613,11 @@ If a concept has been corrected 3+ times, mark for priority web learning.
 
         correction_type = self.user_model.detected_correction_type
         severity = self.user_model.correction_severity
+        # A correction is the strongest appraisal signal there is: the agent got
+        # something wrong and was told so. Record it on the turn so the affect
+        # writer (Phase 42) can score it without re-detecting anything.
+        self._last_turn_was_correction = True
+        self._last_turn_correction_severity = float(severity or 0.0)
 
         # Build correction record
         correction = Correction(

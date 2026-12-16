@@ -2446,3 +2446,52 @@ with the same lexical novelty in an UNPREDICTED relation does (`pe = 1.0`,
 `boundary=True`). If those two fired equally the detector would be measuring novelty,
 not prediction error, and the mechanism would be refuted. 13 tests pass across the
 situation model and dialogue focus.
+
+## Phase 42 - RESULT: affect exists, integrates, and is read by three modules
+
+Baseline (Phase 40a): affect state was `None`; "i'm really low today" got "Low sounds
+raw."; the next answer was untouched.
+
+`ravana/chat/affect.py` implements the review's four commitments (docs/research/
+reports/emotion_dynamics.md):
+* **two axes, no emotions table** -- valence x arousal (Russell 1980, 2003); the label
+  is computed on read and never stored;
+* **appraisal is the only writer** -- Scherer's checks projected onto (v, a) by sign
+  structure, gated by relevance so an irrelevant event cannot move the state;
+* **three timescales** -- emotion lambda 0.35, mood 0.85 (half-life 4.3 turns),
+  temperament a 0.995 running mean acting as the attractor (Kuppens, Oravecz &
+  Tuerlinckx 2010);
+* **every scalar has a reader** -- `verbosity_bias()`, `ask_propensity()` and
+  `label()`, all called from live code paths.
+
+Appraisal inputs are all mechanisms that already exist, never user sentiment:
+novelty is the situation model's prediction error, conduciveness/norm come from the
+engine's own correction detector, control from whether the agent actually knew the
+answer, urgency from the turn's form, relevance from whether the turn continued the
+thread.
+
+Measured across five turns (correct, then corrected, then two ordinary turns):
+
+```
+what is silt?                                    v=+0.03 a=0.03
+that is wrong, silt is fine rock not soil        v=-0.07 a=0.02   <- correction
+thanks, that helped                              v=-0.03 a=0.02   <- relaxing
+why do rivers flood?                             v=-0.01 a=0.08
+what is gravity?                                 v=+0.01 a=0.07   <- back to set point
+```
+
+That is the integrator working: a hit, then recovery over roughly one half-life.
+
+**Two silent no-ops were caught by measuring, both of the exact class this codebase has
+paid for before:**
+1. `classify_social` lives on `pfc_workspace._sac`, not on the workspace -- the first
+   version of the appraisal call raised and swallowed the error, so every turn scored as
+   "no social act" and a distress turn drifted the mood POSITIVE.
+2. That classifier is also built lazily and is absent on early turns, so the appraisal
+   now consumes the engine's own correction detector (`_last_turn_was_correction`,
+   set in `_detect_and_handle_correction`) as the authoritative signal.
+
+**Falsifiers** (`tests/unit/test_affect_dynamics.py`, 6 tests): ablating arousal must
+change an observable (it changes verbosity and initiative); a negative appraisal must
+relax within three half-lives rather than freeze; emotion must decay faster than mood.
+21 tests pass across affect, situation model, dialogue focus and the static guard.
