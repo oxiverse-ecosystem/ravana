@@ -1651,3 +1651,52 @@ Pinned in `tests/unit/test_why_direction.py` (cause chain rejected, how chain ke
 Known neighbour defect found while measuring: `what is global warming?` answers with
 a wrong-sense row stored under `global` ("Global is a cross-functional team that
 helps Cornell thrive worldwide"). That is the store-quality item, not this rule.
+
+## Phase 23 - RESULT: the POS gate for wrong-sense rows was refuted; one empathy clause per turn
+
+### (a) Wrong-sense definitions: a POS gate would break good answers
+
+The plan was to refuse a definition when the key's part of speech cannot be a
+thing (an adjective like `global`, whose stored row is about a Cornell programme).
+Measured on the live POS map first:
+
+| key | POS map says | stored definition |
+|---|---|---|
+| global | adj | "a cross-functional team that helps Cornell thrive worldwide" |
+| wrong | noun | "an underlying concept for legal wrong" |
+| **music** | **adj** | "Music is sound organized in time..." (a GOOD answer) |
+| **love** | **verb** | "Love encompasses a range of strong..." (a GOOD answer) |
+| bees | noun | "the only extant members of the tribe Apini" (a fragment) |
+| ravana | noun | "a question of great importance" (wrong referent) |
+
+The map is unreliable exactly where it would do damage: `music` is tagged an
+adjective and `love` a verb, so a POS gate would refuse two of the system's best
+definitional answers while still admitting `ravana`. **Not built.** Distinguishing
+a wrong SENSE needs source evidence or real WSD - the store records a `source`
+("web"/"chat"/"restored") but not a page title, so the entity mismatch
+(`Global Cornell` vs the adjective `global`) is not currently detectable. That is
+the named missing input, not a tuning problem.
+
+### (b) One empathy clause per turn (fixed)
+
+```
+before: i'm anxious about the exam -> "i hear you. feeling anxious is a lot -
+                                      that sounds really hard. what's behind it?"
+after:                             -> "i hear you. feeling anxious is a lot.
+                                      what's behind it?"
+```
+
+The `validate` move carried a receipt ("that sounds really hard") on top of the
+named feeling, after an `ack` move ("i hear you") had already acknowledged. Naming
+the user's own word IS the acknowledgement (Heritage 1984), so the generic tail was
+a second move saying the same thing. Removed; the move now emits one clause.
+
+Measured across the disclosure set (the Phase 14 properties must survive):
+
+```
+i feel sad today         -> i hear you. feeling sad is a lot. what's behind it?
+i am so tired of everything -> i hear you. that sounds really hard. what's behind it?
+i am so happy today      -> oh nice. glad you're feeling happy. what's behind it?
+i am anxious about the exam -> i hear you. feeling anxious is a lot. what's behind it?
+the weather changed suddenly -> got it - weather. what brought that up?   (not a feeling)
+```

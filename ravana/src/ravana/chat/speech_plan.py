@@ -497,7 +497,13 @@ class SurfaceComposer:
                 # Name the user's OWN felt word instead of judging it: the word
                 # they chose is the ground truth, and repeating it back is what
                 # acknowledgement does (Heritage 1984).
-                return f"feeling {move.target} is a lot — that sounds really hard"
+                # ONE EMPATHY CLAUSE, NOT TWO. Measured: "i'm anxious about the
+                # exam" got "i hear you. feeling anxious is a lot — that sounds
+                # really hard. what's behind it?" -- the ack, then a validate move
+                # that itself contained a receipt ("that sounds really hard") on
+                # top of the named feeling. Naming the user's own word is the
+                # acknowledgement (Heritage 1984); the generic tail repeated it.
+                return f"feeling {move.target} is a lot"
             word = _intensity_affect_word(move.intensity, positive=(move.sign > 0))
             return f"that sounds {word}"
 
