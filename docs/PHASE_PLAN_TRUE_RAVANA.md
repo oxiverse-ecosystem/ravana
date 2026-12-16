@@ -1862,3 +1862,34 @@ what is hope?      -> definition, unchanged (a world question is not a self prob
 * a sibling topic branch answered "do you get bored?" first ("curious right now -
   hopes is pulling at me") because a faculty word also trips the curiosity path;
   the stance now runs before the sub-frames, with the reason in the code.
+
+## Phase 28 - RESULT: final end-to-end measurement, and the humour fallback stops leaking a graph statistic
+
+Final 20-turn probe after the phase stack:
+
+```
+20 turns | template 5 | repeat 0 | no-question 9 | echo 1 | empty 0 | leak 0
+```
+
+Template 5 vs 6 at the start of the session. The Phase 18/25 stance frames count
+deliberately (the instrument flags authored strings regardless of who wrote them),
+so the honest reading is: **every remaining hit is a state-composed frame the
+system fills from live counters**, except the two social-register lines noted
+earlier ("i don't have anything settled on" / "got it - i'll reconsider that").
+
+One new machine tell in the transcript, fixed:
+
+```
+before: tell me a joke -> "no clean punchline yet across 0 concepts."
+after:                    "no clean punchline right now."
+```
+
+A graph statistic was being offered as a joke apology. This is the Phase 18 rule
+(no bookkeeping units, no counts unless asked) applied to the humour path, which
+the register projector never covered because the joke reply is built in
+`response_gen` rather than the self-report routers.
+
+Also observed and NOT a regression: this run produced the fallback joke because the
+probe store was fresh (0 nodes) — the joke generator needs seeded concepts, and the
+bistociation test skips without the ConceptNet ontology. Variance in the instrument's
+input, not a change in behaviour.

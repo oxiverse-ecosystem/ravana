@@ -3280,8 +3280,10 @@ class ResponseGenMixin(ChainWalkerMixin):
                     return _retry2
             self._joke_try = 0
             self._joke_relaxed = False
-            _n_nodes = len(getattr(getattr(self, "brain", None), "nodes", {}) or {})
-            return f"no clean punchline yet across {_n_nodes} concepts."
+            # No internal bookkeeping in a spoken reply (Phase 18 rule applied to
+            # the humour path): measured, the fallback said "no clean punchline yet
+            # across 0 concepts" -- a graph statistic offered as a joke apology.
+            return "no clean punchline right now."
 
         # 3) RESOLUTION GATE already satisfied (every candidate has a real edge).
         #    Pick the most recognizable pair, then the most incongruous (lowest
