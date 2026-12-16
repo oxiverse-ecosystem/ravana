@@ -1766,6 +1766,21 @@ class UserModel:
         """
         self.mine_lexicon(text)
         q_clean = re.sub(r"\s+", " ", text).strip()
+        # ── APPOSITION + RELATIVE PRONOUN is one disclosure, not two ------------
+        # Measured: "my friend wren, she's a ceramicist" mined NOTHING, because the
+        # comma split it into "my friend wren" (no predicate) and "she's a
+        # ceramicist" (unknown subject). Coreference here is unambiguous -- the
+        # pronoun after the comma denotes the noun phrase just named -- so joining
+        # them is a normalisation of the SAME utterance, not new content. Verified:
+        # the joined form "my friend wren is a ceramicist" mines correctly.
+        # ...and the antecedent may ALREADY have been substituted: the dialogue
+        # focus resolver rewrites "she" to the named entity before this runs, so
+        # the same shape arrives as "my friend wren, wren is a ceramicist". Accept
+        # both the pronoun and a repeat of the name (backreference).
+        q_clean = re.sub(
+            r"\bmy\s+(?P<rel>[a-z][a-z'\- ]{1,24}?)\s+(?P<nm>[a-z][a-z'\-]+)\s*,\s*"
+            r"(?:(?:she|he|they)|(?P=nm))(?:\s+(?:is|was)|'s)\b",
+            lambda m: f"my {m.group('rel')} {m.group('nm')} is", q_clean)
         # activity/location/opinion miners key on `\bi\s+`, so "i'm"/"i've"
         # never match. Expand only those two (NOT "i'd") before mining.
         q_clean = _expand_fp_contractions(q_clean)

@@ -1973,7 +1973,18 @@ class SelfQueryMixin:
             if re.match(r"^(?:i\s+)?(?:weigh|weighs|hold|holds)\b", q, re.I) \
                     and re.search(r"\band\b", q):
                 q = ""
-            keep = bool(q) and len(q.split()) >= 2
+            # A ONE-WORD CLAUSE CAN BE THE WHOLE CONTENT. Measured: the favorite
+            # pick renders "black — still and heavy."; the em-dash split made
+            # "black" a one-word clause and this rule dropped it, so the answer
+            # lost its actual choice and read "still and heavy. what about you?".
+            # Keep a single CONTENT word (not a function word, not a remnant).
+            _w = q.split()
+            _FUNC = {"the", "a", "an", "and", "or", "but", "of", "in", "on", "at",
+                     "to", "for", "with", "from", "by", "is", "are", "was",
+                     "were", "it", "this", "that", "these", "those", "and"}
+            _keep_one = (len(_w) == 1 and len(_w[0]) >= 3 and _w[0].isalpha()
+                         and _w[0] not in _FUNC)
+            keep = bool(q) and (len(_w) >= 2 or _keep_one)
             items.append((q if keep else "", delim, keep))
         # A dropped clause may have carried the sentence boundary with it; give
         # that boundary back to the last kept clause instead of a comma.
@@ -2024,6 +2035,14 @@ class SelfQueryMixin:
         # self (so world knowledge is consulted normally).
         t = (user_input or "").lower().strip()
         if not t:
+            return None
+        # A "favorite <category>" question belongs to the palette pick
+        # (_agent_favorite_pick), which returns a concrete choice plus the affect
+        # reason behind it. Measured: the generic stance branch below answered
+        # "what is your favorite color" with the REASON ALONE — "still and heavy.
+        # what about you?" — losing the colour. Abstain so the dedicated branch
+        # answers with pick + reason.
+        if re.search(r"\b(?:your|ur)\s+favou?rite\s+[a-z]", t):
             return None
         # USER-IDENTITY GUARD (round 2026-08-17T1730Z regression fix): a
         # user-identity recall question ("do you remember my name?", "who am

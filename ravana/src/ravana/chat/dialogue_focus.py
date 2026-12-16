@@ -76,10 +76,26 @@ class DialogueFocus:
             return t
         low = t.lower()
         # 1) "how old is he?" -> "how old is biscuit?"
-        if self.entity and re.search(r"\b(?:%s)\b" % "|".join(_PRONOUNS), low):
-            # only when the pronoun stands for the entity, not when the user is
-            # naming a second one ("she said she likes it" is left alone)
-            if not _NAMED.search(low) and len(low.split()) <= 8:
+        _pron = re.search(r"\b(?:%s)\b" % "|".join(_PRONOUNS), low)
+        if _pron:
+            # SAME-UTTERANCE ANTECEDENT WINS. Measured: "who is pora and where is
+            # she?" bound "she" to the PREVIOUS turn's entity (mochi), producing
+            # "i don't know where mochi is yet" -- while the sentence itself named
+            # pora two words earlier. A pronoun prefers the nearest preceding
+            # mention in its own sentence (centering: the centre of the CURRENT
+            # utterance), and only falls back to the cross-turn focus.
+            _pre = low[: _pron.start()]
+            _cand = re.findall(r"\b(?:who\s+is|is\s+it)\s+([a-z][a-z'-]{2,20})"
+                               r"|\bmy\s+[a-z][a-z'-]*\s+([a-z][a-z'-]{2,20})", _pre)
+            _same = ""
+            for _a, _b in _cand:
+                _same = _a or _b or _same
+            if _same:
+                t = t[: _pron.start()] + _same + t[_pron.end():]
+                return t
+            # only when the pronoun stands for the focus entity, not when the user
+            # is naming a second one ("she said she likes it" is left alone)
+            if self.entity and not _NAMED.search(low) and len(low.split()) <= 8:
                 t = re.sub(r"\b(?:%s)\b" % "|".join(_PRONOUNS),
                            self.entity, t, count=1, flags=re.I)
                 return t

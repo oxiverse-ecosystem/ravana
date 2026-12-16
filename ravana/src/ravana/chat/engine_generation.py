@@ -2193,7 +2193,12 @@ class GenerationMixin:
         # "why does <X> matter" is a rhetorical tail, not a question about the
         # noun "matter": measured, "and why does any of this matter?" grounded on
         # "matter" and answered with the physics definition.
-        if query_phrase and qtype in ("why", "general", "hypothetical"):
+        # MEASURED DEFECT: without the "why" requirement this stripped the tail of
+        # any phrase ending in "matter", so "search for dark matter" grounded as
+        # "dark" (and "what is dark matter" would have too). The rhetorical tail
+        # only exists in a why-question.
+        if (query_phrase and qtype in ("why", "general", "hypothetical")
+                and re.search(r"\b(?:why|how\s+come)\b", text.lower())):
             _stripped = re.sub(r"\s+matter$", "", query_phrase.strip(), flags=re.I)
             if _stripped != query_phrase:
                 _stripped = re.sub(r"\s+(?:any of|all of|of)\s*$", "", _stripped).strip()
