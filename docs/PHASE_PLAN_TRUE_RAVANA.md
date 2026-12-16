@@ -1385,5 +1385,14 @@ the same "a probe must not write into the store it measures" family from Phase 8
 3. **Wrong-sense definition row.** The store defines `bees` as "the only extant
    members of the tribe Apini" - a fragment captured as a definition. Store
    quality, same family as Phase 8's disambiguation rows.
+Backlog from the three research memos, not yet built (designs are on disk, with pseudocode):
+versioned claims with `superseded_by` + downstream invalidation (REPAIR §4), an
+acknowledgment that names the changed slot rather than asserting receipt
+(REPAIR §4, testable: perturbing a slot must change the ack), runtime exemplar
+accretion gated on CONFIRMATION only with precision weighting (SPEECH_ACT §4, Feldman
+& Friston 2010), the ten priority-ordered warrant rules R1-R10 and their 12-row
+decision table (REGISTER §6), and two pre-registered falsifications for the warrant
+gate. Take them in that order after the four items above.
+
 4. **Redundant empathy.** `i'm anxious about the exam` -> "feeling anxious is a lot
    - that sounds really hard" (two empathy moves in one clause pair).
