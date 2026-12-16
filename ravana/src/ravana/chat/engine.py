@@ -2107,6 +2107,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # Phase 18b: User priming - track recent user topics for curiosity boosting
         self._user_query_topics: List[str] = []  # last 10 topics user asked about
         self._user_last_topic: str = ""  # most recent user topic
+        # Centering-theory discourse focus (Grosz, Joshi & Weinstein 1995): the
+        # most salient entity of the previous turn, used to resolve a leading
+        # pronoun in a self-repair ("sorry, i mean THEY make honey"). Written
+        # only from a claim the system actually learned, so it can never be a
+        # function word: measured, _last_subject held "wrong" after a correction
+        # because the grounder picks the last content word of the utterance.
+        self._discourse_focus: str = ""
         # B3 (source-monitoring for greetings): the "welcome back" family is a
         # memory CLAIM about a PRIOR session, so it must only fire when we have
         # genuinely resumed from a saved snapshot — NOT on an arbitrary mid-session
@@ -6067,6 +6074,77 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             "", (text or "").strip()).strip()
         return _t
 
+    _REPAIR_FRAME = re.compile(
+        r"^\s*(?:sorry[,\s]+|okay[,\s]+|ok[,\s]+|no[,\s]+|wait[,\s]+)?"
+        r"(?:i\s+mean|i\s+meant|let\s+me\s+(?:rephrase|clarify)|"
+        r"what\s+i\s+meant(?:\s+is)?)\b[,\s:]*", re.I)
+
+    _PRONOUN_SUBJECTS = frozenset(
+        {"they", "it", "he", "she", "this", "that", "these", "those", "them"})
+
+    def _handle_repair_turn(self, user_input: str) -> Optional[str]:
+        """A SELF-REPAIR is a restatement, and it is where cross-turn reference
+        resolution has to work.
+
+        Measured defect: "sorry, i mean they make honey from nectar" was answered
+        "yeah. what do you make of it?" -- a non-sequitur that neither resolved
+        "they" (-> bees, the subject of the previous turn's corrected claim) nor
+        learned the restated fact. A self-repair is the highest-quality signal a
+        learner gets: the speaker is telling you what they meant. The antecedent
+        is the entity the previous turn was about (centering theory: Grosz, Joshi
+        & Weinstein 1995), and the acknowledgment must show the UNDERSTOOD
+        content, not mere receipt (Clark & Brennan 1991, grounding).
+
+        Returns the acknowledgment, or None so the turn falls through (a repair
+        frame with no extractable claim is an aside, not content).
+        """
+        m = self._REPAIR_FRAME.match(user_input or "")
+        if not m:
+            return None
+        claim = (user_input or "")[m.end():].strip(" .,!;:")
+        if not claim:
+            return None
+        # Centering: resolve a LEADING pronoun to the previous turn's focus. Only
+        # a leading pronoun -- an anaphor inside the clause needs a parser this
+        # layer does not have, and guessing there is how a wrong fact gets stored.
+        _parts = claim.split(None, 1)
+        _head = _parts[0].lower().strip(".,!?") if _parts else ""
+        if _head in self._PRONOUN_SUBJECTS and len(_parts) == 2:
+            focus = (getattr(self, "_discourse_focus", "") or "").strip()
+            if not focus:
+                return None
+            claim = f"{focus} {_parts[1]}"
+        try:
+            from ravana.language.learned_props import extract_sentence as _ext
+            rows = _ext(claim) or []
+        except Exception:
+            return None
+        wrote = []
+        lp = getattr(self, "_learned_props", None)
+        for _s, _r, _t in rows[:2]:
+            _s = (_s or "").strip().lower()
+            _t = (_t or "").strip()
+            if not _s or not _t or not _r:
+                continue
+            if _s == _t.lower().strip("."):
+                continue
+            if lp is not None:
+                try:
+                    # A repair outranks an unverified web row for the same
+                    # question: it is first-hand testimony, exactly like an
+                    # explicit correction (see LearnedProps source weighting).
+                    lp.add_sentence(f"{_s} {_r.replace('_', ' ')} {_t}.",
+                                    source="correction")
+                except Exception:
+                    pass
+            wrote.append(f"{_s} {_r.replace('_', ' ')} {_t}")
+        if not wrote:
+            return None
+        self._discourse_focus = wrote[-1].split()[0]
+        # Show the understood content. One clause, no authored prose: the claim
+        # is the user's own words with the pronoun resolved.
+        return f"got it — {wrote[0]}."
+
     def _autobiographical_recall(self, user_input: str) -> Optional[str]:
         # A REPAIR IS NOT A RECOLLECTION REQUEST. Measured: "sorry, i mean they make
         # honey from nectar" was answered `you mentioned: "that's wrong, bees eat
@@ -9700,7 +9778,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     _subj0 = (getattr(_p0, "agent", "") or "").strip().lower()
                 except Exception:
                     _subj0 = ""
-                if (_rel_reply is None and _chk is not None and response
+                _is_rel_q = ("?" in (user_input or "")) or bool(re.match(
+                    r"^(?:what|where|who|whom|whose|when|which|why|how|"
+                    r"do|does|did|is|are|can|could|would|will)\b",
+                    (user_input or "").strip().lower()))
+                if (_is_rel_q and _rel_reply is None and _chk is not None and response
                         and getattr(self, "_last_strategy", "") not in
                         ("hedged_candidate", "metacognitive_uncertainty")
                         and not _chk(user_input, response, _subj0)):
@@ -9767,6 +9849,26 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                                      if _subj else "i don't know why that happens")
                         else:
                             _lead = "i don't know that"
+                        # A PARTIAL CLAUSE IS NOT SOMETHING IT KNOWS. Measured:
+                        # "what do bees eat?" -> "what i do know: the only extant
+                        # members of the tribe Apini" -- a noun-phrase fragment
+                        # from a Wikipedia page, presented as a known fact. A
+                        # clause is offered only if the extractor reads a whole
+                        # assertion from it. And a spoken source tag is stripped
+                        # for the same reason as the web-answer path: provenance
+                        # is metadata, asserted only when the user asks.
+                        if _known:
+                            try:
+                                from ravana.language.learned_props import extract_sentence as _exk
+                                _kr = _exk(_known) or []
+                            except Exception:
+                                _kr = []
+                            if not _kr:
+                                _known = ""
+                            else:
+                                _known = re.sub(
+                                    r"^\s*(?:according\s+to\s+[^,]+,\s*|per\s+[^,]+,\s*|"
+                                    r"from\s+the\s+web,?\s*)", "", _known, flags=re.I)
                         _known_is_uncertain = bool(_known and re.search(
                             r"\b(?:i'm not sure|i don't know|not sure about|don't have a clear read)\b",
                             _known, re.I))
@@ -10320,8 +10422,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 if re.match(r"^\s*(?:thanks|thank\s+you|thx|cheers|"
                             r"much appreciated)\b", _low_in):
                     act, _social_open = "gratitude", True
-                elif re.match(r"^\s*(?:bye|goodbye|see\s+you|good\s+night|"
-                              r"farewell)\b", _low_in):
+                elif re.search(
+                    r"(?:^\s*|,\s*|\.\s*)(?:bye|goodbye|see\s*you|good\s*night|farewell)\s*[!.]*$",
+                    _low_in):
                     act, _social_open = "farewell", True
             # The token cap keeps a greeting that OPENS a real question out of
             # this path; an affective disclosure can be a full sentence.
@@ -10755,6 +10858,25 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._record_own_reply(user_input, _meta_res, subject)
             self.notify_user_idle()
             return _meta_res
+
+        # Self-repair pre-pass. Placed at the TOP (before any knowledge lookup)
+        # because a repair is a restatement of the previous turn, not a new
+        # question: measured, "sorry, i mean they make honey from nectar" fell
+        # through to the generic statement ack and answered "yeah. what do you
+        # make of it?" -- resolving neither the pronoun nor the claim.
+        try:
+            _repair_ack = self._handle_repair_turn(user_input)
+        except Exception:
+            _repair_ack = None
+        if _repair_ack:
+            self._last_strategy = "repair_ack"
+            self._last_responses.append(_repair_ack)
+            if len(self._last_responses) > 10:
+                self._last_responses = self._last_responses[-10:]
+            self._record_own_reply(user_input, _repair_ack, subject)
+            self._turn_closed = True
+            self.notify_user_idle()
+            return _repair_ack
 
         # Temporal-recall pre-check (round 2026-08-14T0103Z, Q59). A "when did
         # i start X" / "since what year have i kept X" query must route to the
@@ -14024,16 +14146,15 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # sketch / doodle (a) ..." — these are DMN free-association requests
         # too, and must be routed to _generate_creative BEFORE _is_action_request
         # can swallow them as tool actions.
+        _is_epistemic_q = bool(
+            user_input.strip().endswith("?")
+            and re.match(r"^(?:if|when|what|why|how|where|is|are|do|does|did)\b",
+                         user_input.lower().strip())
+        )
         _creative_intent = re.search(
             r"\b(poem|story|haiku|song|tale|limerick|rap|verse|lyric|lyrics|"
             r"word|world|scene|character|creature)\b",
-            user_input.lower())
-        # Generative-shape detector: a creative verb applied to an invented
-        # artifact (make up / invent / coin / imagine / draw / sketch / doodle).
-        _creative_shape = re.search(
-            r"\b(make up|invent|coin|imagine|picture|envision|draw|sketch|"
-            r"doodle|compose|create|write|tell|spit|come up with)\b",
-            user_input.lower())
+            user_input.lower()) if not _is_epistemic_q else None
         _gen_verb = self._is_action_request(user_input) if hasattr(self, "_is_action_request") else None
         # A creative request may lack a literal generation verb ("a haiku about
         # sleep", "tell me a story about X" where 'tell' is read as a question
@@ -14056,13 +14177,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # dog") that name no canonical art noun still belong to the DMN
         # generator. Route them to _generate_creative BEFORE the action-request
         # handler can refuse them as tool actions.
-        _is_info_tell = bool(re.search(r"\b(tell\s+(?:me\s+)?about|tell\s+me|explain|describe|give\s+(?:an?\s+)?overview|what\s+is|define)\b", user_input.lower()))
-        if not _skip_creative_router and _creative_shape and not _is_info_tell:
-            resp = self._handle_action_request(user_input, _gen_verb or "write", subject)
-            self._last_strategy = ("creative_generation"
-                                   if getattr(self, "_last_creative", False)
-                                   else "action_request")
-            self._last_responses.append(resp)
+        if not _skip_creative_router and _gen_verb and not _is_epistemic_q:
+            _is_info_tell = bool(re.search(r"\b(tell\s+(?:me\s+)?about|tell\s+me|explain|describe|give\s+(?:an?\s+)?overview|what\s+is|define)\b", user_input.lower()))
+            if not _is_info_tell:
+                resp = self._handle_action_request(user_input, _gen_verb, subject)
+                self._last_strategy = ("creative_generation"
+                                       if getattr(self, "_last_creative", False)
+                                       else "action_request")
+                self._last_responses.append(resp)
             if len(self._last_responses) > 10:
                 self._last_responses = self._last_responses[-10:]
             self.notify_user_idle()
@@ -15072,16 +15194,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         _ev = getattr(self, "_pending_web_evidence", None)
         if _ev:
             self._pending_web_evidence = None
-            _low_r = (response or "").lower()
             _strat = getattr(self, "_last_strategy", "") or ""
+            _rstrat = getattr(self, "_last_response_strategy", "") or ""
             _non_web = (
-                "not sure about that" in _low_r
-                or "don't have a solid grasp" in _low_r
-                or "you mentioned:" in _low_r
-                or "i'll remember" in _low_r
-                or _strat in ("internal_knowledge", "internal_definition",
-                              "consult_internal", "personal_disclosure",
-                              "episodic_recall")
+                _strat in ("internal_knowledge", "internal_definition",
+                           "consult_internal", "personal_disclosure",
+                           "episodic_recall", "honest_uncertainty")
+                or _rstrat in ("attribution_admission", "honest_uncertainty")
             )
             if not _non_web:
                 response = self._footnote_evidence(response, _ev)

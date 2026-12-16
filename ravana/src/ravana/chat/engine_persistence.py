@@ -678,6 +678,10 @@ If a concept has been corrected 3+ times, mark for priority web learning.
                         _lp.add_sentence(f"{_s2} {_r2.replace('_', ' ')} {_t2}.",
                                          source="correction")
                         _learned_claims.append(f"{_s2} {_r2.replace('_', ' ')} {_t2}")
+                        # The corrected claim's subject is now the most salient
+                        # entity for the NEXT turn -- a follow-up repair ("my
+                        # bad, i mean they make honey") resolves its pronoun here.
+                        self._discourse_focus = _s2
         except Exception:
             pass
 

@@ -1241,3 +1241,141 @@ Lesson: a guard on one boundary (frame realization) is invisible to another
 boundary that bypasses it (definition string passed as a frame object). Each
 place a value can enter a constrained subsystem needs its own gate, plus a
 passing case that proves the subsystem still works when the guard fires.
+
+## Phase 17 - RESULT: the register a person notices, and the geometry underneath it
+
+Re-measured the template inventory first (the standing ask): `template_audit.py`
+now reports **639 / 52,142 = 1.2%** authored-prose literals (was 661), and the
+runtime probe reports **5/20 replies** containing an authored sentence (was 6/20,
+and three of the five are deliberately-instrumented state-composed frames).
+So the remaining problem is not prose quantity - it is **register and reference**.
+
+### 17a - Social acts generalise without a phrase list (and why the first attempt failed)
+
+The farewell rule was a regex of closing phrases. A prototype classifier is the
+right mechanism, but the first implementation scored **5/14**: argmax over
+exemplar-spread z-scores picked `acknowledgment` for *everything*, including
+"what is a river?".
+
+**Root cause - the geometry, not the threshold.** Measured on this repo's 64-D
+projected GloVe space: the mean pairwise cosine between the seven class centroids
+is **0.839** (max 0.966). Mean-pooled sentence vectors share a large common
+component, so every utterance is cosine-close to every class and no threshold can
+separate them (the anisotropy result: Mu & Viswanath 2018, *All-but-the-Top*;
+Ethayarajh 2019). Subtracting the common mean drops the same figure to **-0.124**.
+That is an anisotropy correction, not a tuning constant.
+
+Second defect: a *relative* decision needs a referent. Adding a pooled
+**background centroid** ("generic utterance") and requiring a class to beat it
+with a **positive margin** - a zero boundary - gives 15/18, with the misses
+concentrated in controls the production path cannot reach (a wh-question never
+enters the social branch).
+
+Third: a social act is a **formulaic sequence**, not a proposition (Wray 2002).
+Measured without that gate: "bees eat honey" -> `greeting`, "the exam got moved up
+a week" -> `farewell`. Any SHORT clause sits near the short-utterance centroids in
+a mean-pooled space, so geometry cannot see the difference. The gate requires every
+content word of the clause to come from the winning class's own exemplar inventory
+- the same seed data the prototype is built from, so no extra word list.
+
+Fourth: a leave-taking is about the **speaker's boundary, not the world**. The
+store still finds "the weather changed suddenly" close to the parting centroid, so
+a closed-class structural gate rejects a clause opening on a definite/third-person
+determiner. Measured routing: "catch you later" -> `farewell`, "peace out" ->
+`farewell`, "talk soon" -> `farewell`, "until next time" -> `farewell`,
+"alright, i gotta run" -> `farewell` (via its tail clause), "the weather changed
+suddenly" -> `general` (correctly not a goodbye).
+
+**A research memo's recommendation, measured and not adopted.** The delegated
+literature memo proposed replacing the cosine-over-background rule with a
+z-score over each class's own exemplar spread (plus the background guard). A/B on
+the same centred store and the same 22 cases: **cosine+bg 16/22 vs z+bg 14/22** -
+z is noisier at these seed-set sizes (the memo's own §4.5 puts the relative
+standard error of sigma at ~29% for n=7). The rule stays as measured; the memo's
+variance-shrinkage mitigation is the way it could return.
+
+Pinned in `tests/unit/test_speech_act_adaptive.py::TestSocialActGeneralisation`.
+Known limit: "i'm off now" is still swallowed by the affect guard that protects
+"i'm anxious" - an intentional trade recorded in the code.
+
+### 17b - A copular complement is a predicate, not a learning target
+
+```
+before: what should we learn next? -> "two things are pulling at me: basalt and wrong."
+after:                                  "two things are pulling at me: basalt and cell."
+```
+"wrong" came from the user's judgement "i think you are wrong about that". A word
+filling the predicate slot of a copula names a property of the subject, never a
+thing to go and learn. The exclusion is structural (`is/are/seems/feels` + optional
+degree adverb) and is skipped inside a wh-clause - the first version deleted
+`basalt` from "what is basalt used for?", which is the opposite error. Both
+directions are pinned in `test_curiosity_gaps.py`.
+
+### 17c - A self-repair resolves its pronoun and shows the understood content
+
+```
+before: sorry, i mean they make honey from nectar -> "yeah. what do you make of it?"
+after:                                             "got it - bees make honey from nectar."
+```
+Three defects, one mechanism each:
+* a repair is not a recollection request, but it is also not an aside - it fell
+  through to the generic statement ack, which had nothing to acknowledge;
+* the antecedent existed nowhere the repair could read: `_last_subject` held
+  **"wrong"** after the correction turn (the grounder takes the last content word)
+  and is reset at the top of every turn. A **discourse focus** is now written from
+  the subject of a claim the system actually *learned*, and read by the repair
+  pass (centering theory: Grosz, Joshi & Weinstein 1995);
+* the repaired claim was never stored. It is now extracted after pronoun
+  resolution and written with `source="correction"` - first-hand testimony, the
+  same authority as an explicit correction, so it outranks an unverified web row.
+
+Verified in the same run: `what do bees eat?` still answers `Bees eat honey.`
+(the earlier correction survives), and the repair's own fact is stored.
+
+### 17d - Provenance is metadata; speak it only when asked
+
+```
+before: what is basalt used for? -> "... what i do know: according to Wikipedia,
+        Basalt is a dark-coloured volcanic rock rich in magnesium and iron."
+after:                              "... what i do know: Basalt is a dark-coloured
+        volcanic rock rich in magnesium and iron."
+```
+Recipient design (Sacks & Schegloff 1979; Bell 1984): a competent speaker asserts
+the content bare and names the source when the listener asks where it came from or
+when reliability is contested. The store keeps provenance either way; the web
+answer path now prefixes "according to <src>," only when the question asks about
+sources/epistemics, and the "what i do know" clause strips a leading attribution.
+
+Second defect in the same clause: a noun-phrase **fragment** was offered as a
+known fact ("the only extant members of the tribe Apini"). A clause is now offered
+only if the extractor reads a whole assertion from it, so the answer falls back to
+the honest "...yet." instead of a snippet.
+
+### Suite state, stated honestly
+
+80 tests pass across the touched modules (speech acts, curiosity, repair,
+correction, social acts) plus the static dead-code guard. One failure remains:
+`test_curiosity_gaps.py::test_engine_asks_about_a_novel_term_but_not_a_known_one`
+fails on the PRE-change tree as well (verified by stashing the diff and re-running):
+it constructs an engine against the shared store, and `tardigrades` is already known
+there, so the gap it asserts cannot open. That is test isolation, not a regression -
+the same "a probe must not write into the store it measures" family from Phase 8b.
+
+### Next, in order
+
+1. **Self-report register.** `what are you?` still answers "i hold 1593
+   propositions, 471 concepts" and `do you dream?` answers "offline
+   consolidation: 7 queued, 0 replayed, 0 schemas promoted". These are true state
+   reports in code vocabulary. The mechanism is **register projection**: speak a
+   unit in the listener's vocabulary (a hypernym the system can look up) and speak
+   counts only when the question is quantitative. It needs the graph's hypernyms,
+   not a mapping table - verify coverage before building.
+2. **Relevance in why-questions.** `why do rivers flood?` still answers with a
+   drainage-divide fact: the chain is true and does not explain flooding. The
+   chain must be selected by the *asked relation* (event causation), not by any
+   reachable path from the subject.
+3. **Wrong-sense definition row.** The store defines `bees` as "the only extant
+   members of the tribe Apini" - a fragment captured as a definition. Store
+   quality, same family as Phase 8's disambiguation rows.
+4. **Redundant empathy.** `i'm anxious about the exam` -> "feeling anxious is a lot
+   - that sounds really hard" (two empathy moves in one clause pair).

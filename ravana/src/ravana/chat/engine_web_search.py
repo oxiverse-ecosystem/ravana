@@ -675,8 +675,20 @@ class WebSearchMixin:
         _web_mod = modality_from_support(
             min(1.0, 0.5 * self._last_web_trust + 0.5 * (self._last_web_plausibility or 0.0)))
         _src = getattr(self, "_last_web_source", "") or "the web"
-        if _src and _src != "the web":
-            # High-trust known source: prefix naturally.
+        # RECIPIENT DESIGN (Sacks & Schegloff 1979; Bell 1984 style as audience
+        # design): a speaker asserts the content bare and names the source only
+        # when the listener has asked where it came from, or when reliability is
+        # genuinely contested. Measured defect: every definition arrived as
+        # "according to Wikipedia, ..." -- the provenance tag (metadata the
+        # store already keeps) spoken aloud on every turn, which reads as a
+        # machine reading a page rather than someone who knows the thing.
+        _asked_src = bool(re.search(
+            r"\b(?:how\s+do\s+you\s+know|where\s+did\s+you\s+(?:read|hear|learn|see)|"
+            r"what(?:'s|\s+is)\s+your\s+source|which\s+source|who\s+says|"
+            r"according\s+to|is\s+that\s+(?:true|verified)|source|cite|reference)\b",
+            getattr(ctx, "raw_input", "") or "", re.I))
+        if _src and _src != "the web" and _asked_src:
+            # High-trust known source AND the user asked for provenance.
             answer_text = f"according to {_src}, {best}{closer}"
         elif self._last_web_trust < 0.5:
             # Lower trust / forum: hedge explicitly.

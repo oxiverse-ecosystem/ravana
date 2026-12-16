@@ -3958,8 +3958,7 @@ class ResponseGenMixin(ChainWalkerMixin):
             r"word|world|scene|character|creature)\b",
             text.lower()) if not _is_epistemic_q else None
         _creative_shape = re.search(
-            r"\b(make up|invent|coin\s+(?:a|an)\s+(?:new\s+)?(?:word|term|phrase)|"
-            r"imagine|picture|envision|draw|sketch|"
+            r"\b(make up|invent|imagine|picture|envision|draw|sketch|"
             r"doodle|compose|create|come up with)\b",
             text.lower()) if not _is_epistemic_q else None
         if _creative or _creative_shape:
@@ -6787,9 +6786,10 @@ class ResponseGenMixin(ChainWalkerMixin):
         _utt = (getattr(self, "_last_user_input", "") or "") or (
             getattr(ctx, "raw_input", "") or "")
         _feel_m = re.search(
-            r"\b(?:i\s*(?:feel|feeling|am|'m|felt|get|got)\s+(?:so|really|"
-            r"very|quite|a\s+little\s+|kind\s+of\s+)?)([a-z]+(?:\s+[a-z]+)?)"
-            r"\b", _utt.lower())
+            r"\b(?:i\s*(?:feel|feeling|am|'m|felt|get|got)\s+"
+            r"(?:(?:so|really|very|quite|pretty|honestly|actually|truly|just|"
+            r"a\s+little|a\s+bit|kind\s+of|sort\s+of)\s+){0,2})"
+            r"([a-z]+(?:\s+[a-z]+)?)\b", _utt.lower())
         if _feel_m:
             _ft = _feel_m.group(1).strip()
             # The copula regex can grab a trailing closed-class word

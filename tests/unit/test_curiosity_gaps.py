@@ -20,6 +20,24 @@ sys.path.insert(0, os.path.join(_ROOT, "ravana", "src"))
 from ravana.chat.curiosity import InformationGapTracker  # noqa: E402
 
 
+def test_a_copular_complement_is_not_a_learning_target():
+    """Measured defect: after "i think you are wrong about that" the curiosity
+    answer offered "wrong" as a research topic. A word in the predicate slot
+    names a property of the subject, not a thing to go and learn about."""
+    assert "wrong" not in InformationGapTracker.candidate_terms(
+        "i think you are wrong about that")
+    assert "tired" not in InformationGapTracker.candidate_terms(
+        "i am so tired of everything")
+
+
+def test_a_wh_question_keeps_its_theme():
+    """The exclusion must not over-reach: in "what is basalt used for" the
+    wh-word is the subject and `basalt` is the theme -- a real learning target.
+    (Measured: the first version of the predicate rule removed it.)"""
+    assert "basalt" in InformationGapTracker.candidate_terms("what is basalt used for?")
+    assert "river" in InformationGapTracker.candidate_terms("what is a river?")
+
+
 def test_candidate_terms_are_nameable_content_words():
     terms = InformationGapTracker.candidate_terms(
         "i've been reading about cephalopod neuroanatomy, quite amazing")
