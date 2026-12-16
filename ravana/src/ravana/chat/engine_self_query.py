@@ -1239,6 +1239,21 @@ class SelfQueryMixin:
                 f"a view. has your sense of it changed? i'm happy to land one.")
 
     def _route_self_experience(self, user_input: str) -> Optional[str]:
+        """Boundary wrapper: the same register projector as _route_self_query.
+
+        Measured: the dream / feeling / alive answers come from THIS router, not
+        from _route_self_query, so a projector installed on only one of them left
+        "1 turns of talk" and "holding 1582 propositions" in the reply.
+        """
+        _out = self._route_self_experience_impl(user_input)
+        if _out:
+            try:
+                _out = self._project_self_register(_out, user_input)
+            except Exception:
+                pass
+        return _out
+
+    def _route_self_experience_impl(self, user_input: str) -> Optional[str]:
         """Experiential self-model responder (cortical midline structures).
 
         A query about the AGENT's OWN experience — feelings, fears, dreams,
@@ -1831,6 +1846,101 @@ class SelfQueryMixin:
         return f
 
     def _route_self_query(self, user_input: str) -> Optional[str]:
+        """Boundary wrapper: every self-report passes through the register
+        projector, so a new sub-frame cannot reintroduce code vocabulary."""
+        _out = self._route_self_query_impl(user_input)
+        if _out:
+            try:
+                _out = self._project_self_register(_out, user_input)
+            except Exception:
+                pass
+        return _out
+
+    # Internal bookkeeping units. These name RAVANA's own mechanisms, not
+    # anything a listener knows or asked about -- measured, none of them has a
+    # definition or a hypernym in the store (all empty; only "concept" is even a
+    # graph node), so there is no listener-side word to project them onto. The
+    # honest move is therefore NOT to speak the unit: no synonym table, no
+    # invented vocabulary.
+    # Requires a COUNT next to the unit. Without the digit this pattern would
+    # also strip a knowledge answer ("the nodes of a plant stem"), which is the
+    # opposite of what a register rule is for.
+    _INTERNAL_UNIT = re.compile(
+        r"\b\d[\d,]*\s+(?:propositions?|concepts?|schemas?|replays?|"
+        r"replay\s+cycles?|episodes?|edges?|nodes?)\b"
+        r"|\b\d[\d,]*\s+turns?\s+of\s+(?:talk|conversation)\b", re.I)
+
+    _QUANTITY_Q = re.compile(
+        r"\bhow\s+(?:many|much)\b|\bwhat(?:'s|\s+is)\s+(?:your|the)\s+(?:size|count)\b",
+        re.I)
+
+    def _project_self_register(self, text: str, user_input: str) -> str:
+        """Speak state at the listener's granularity.
+
+        Two structural rules, both from recipient design (Sacks & Schegloff 1979;
+        Clark & Haviland 1977 given-new contract; Grice 1975 quantity):
+          * a count is spoken only if the question asked for one;
+          * a bookkeeping unit the listener has no word for is not spoken -
+            measured, NONE of them has a definition or a hypernym in the store,
+            so there is no listener-side word to project onto (and a synonym
+            table is not allowed), so the unit is simply not said.
+        Delimiters are preserved with their clause so dropping a clause cannot
+        turn two sentences into a comma splice. Inline removal first ("running
+        with 1,582 propositions and no body" -> "running with no body"), clause
+        removal only when nothing usable survives ("i hold 1,579 propositions").
+        """
+        src = (user_input or "").lower()
+        if not text:
+            return text
+        if self._QUANTITY_Q.search(src):
+            return text
+        _t = re.sub(r"\(\s*\d[\d,]*\s+turns?\s+so\s+far\s*\)", "", text)
+        raw = re.split(r"(\.\s+|\?\s+|!\s+|\s+[—–-]\s+|,\s+)", _t)
+        items = []          # (clause, delimiter, keep)
+        for i in range(0, len(raw), 2):
+            clause = raw[i]
+            delim = raw[i + 1] if i + 1 < len(raw) else ""
+            q = self._INTERNAL_UNIT.sub("", clause)
+            q = re.sub(r"\b(and|with|across)\s+and\b", r"\1", q, flags=re.I)
+            # A removed count can orphan a coordinator: "i weigh 1,582 concepts
+            # and 1,582 propositions at valence 0.00" -> "i weigh and at ...".
+            q = re.sub(r"\band\s+(?=(?:at|in|on|for|with|from|to|by)\b)", "", q, flags=re.I)
+            q = re.sub(r"\band\s*$", "", q, flags=re.I)
+            q = re.sub(r"\s{2,}", " ", q).strip(" ,;—–-\t")
+            # A clause reduced to a bare transitive verb lost its object with
+            # the count ("i hold", "holding") and is not a clause any more.
+            q = re.sub(r"\b(?:holding|hold|holds|has|have|had|weigh|weighs|"
+                       r"across|contains?|with)\s*$", "", q, flags=re.I).strip()
+            # A weighing/holding clause whose whole object WAS the state list
+            # is not a sentence any more: drop it rather than emit "i weigh and
+            # pick what fits". Honest qualitative forms ("i hold very little")
+            # carry no coordinator and survive.
+            if re.match(r"^(?:i\s+)?(?:weigh|weighs|hold|holds)\b", q, re.I) \
+                    and re.search(r"\band\b", q):
+                q = ""
+            keep = bool(q) and len(q.split()) >= 2
+            items.append((q if keep else "", delim, keep))
+        # A dropped clause may have carried the sentence boundary with it; give
+        # that boundary back to the last kept clause instead of a comma.
+        for idx in range(len(items)):
+            if not items[idx][2]:
+                continue
+            j = idx + 1
+            while j < len(items) and not items[j][2]:
+                if items[j][1].strip() in (".", "?", "!"):
+                    items[idx] = (items[idx][0], items[j][1], True)
+                    break
+                j += 1
+        out = "".join(c + d for c, d, k in items if k).strip()
+        if not out:
+            return text
+        out = re.sub(r"\s+([.!?,])", r"\1", out)
+        out = re.sub(r"\s{2,}", " ", out)
+        if out and out[-1] not in ".!?":
+            out += "."
+        return out
+
+    def _route_self_query_impl(self, user_input: str) -> Optional[str]:
         # MEASURED DEFECT: this method is called from THREE sites in
         # process_turn (the intent-router block, the compositional block, and an
         # unconditional fallback), and only some applied the stance-frame guard.
@@ -1872,6 +1982,34 @@ class SelfQueryMixin:
         # handler's is_identity_query shape exactly (no per-topic table).
         if _is_user_identity_query(t):
             return None
+
+        # 0) QUANTITATIVE self-state question. Measured: "how many things do you
+        # know?" answered "i'm not sure about that so far" while the engine held
+        # 1579 propositions and 453 concepts -- the number was in state the whole
+        # time. A quantity question about the agent asks for the count, and the
+        # count is a state READ, not a guess. (The register projector keeps these
+        # numbers precisely because the question asked for them.)
+        if (re.search(r"\bhow\s+(?:many|much)\b.*"
+                      r"\b(?:know|knows|learn|learned|learnt|remember|hold|holds|have)\b", t)
+                or re.search(r"\bhow\s+(?:many|much)\s+"
+                             r"(?:things|words|concepts|facts|propositions|turns)\b", t)
+                or re.search(r"\bwhat(?:'s|\s+is)\s+(?:your|the)\s+(?:size|count)\b", t)):
+            # Placed BEFORE the sub-frame dispatch: measured, the later position
+            # was unreachable -- an upstream gate returned None first and the
+            # quantity question fell into the generic uncertainty path.
+            _local_state = self._self_state_facts()
+            _bits = []
+            if _local_state.get("props"):
+                _bits.append(f"{_local_state['props']} propositions")
+            if _local_state.get("concepts"):
+                _bits.append(f"{_local_state['concepts']} concepts")
+            _turns = _local_state.get("turns") or 0
+            if _turns:
+                _bits.append(f"{_turns} turn{'s' if _turns != 1 else ''} of talk")
+            if _bits:
+                return "right now i hold " + ", ".join(_bits) + "."
+            return "almost nothing is stored yet — we've only just started."
+
         # AGENT-IDENTITY FIRST, BEFORE ANY WORLD LOOKUP. Measured: "what is your
         # name?" was answered with the dictionary entry for "name" ("Name is a
         # term used for identification by an external observer"), because the

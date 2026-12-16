@@ -1396,3 +1396,70 @@ gate. Take them in that order after the four items above.
 
 4. **Redundant empathy.** `i'm anxious about the exam` -> "feeling anxious is a lot
    - that sounds really hard" (two empathy moves in one clause pair).
+
+## Phase 18 - RESULT: the self-report speaks at the listener's granularity
+
+The largest remaining machine tell was the self-report: `what are you?` answered
+"i hold 1579 propositions, 453 concepts", `do you dream?` answered a bookkeeping
+dump, and `how many things do you know?` answered **"i'm not sure about that so
+far"** while the count was sitting in state the whole time.
+
+### Pre-flight: the listener-side vocabulary does not exist (measured)
+
+The planned mechanism was register projection - speak a code unit as the ordinary
+word it IS in the graph. Measured first, against a fresh engine:
+
+| unit | definition | graph node | hypernym |
+|---|---|---|---|
+| proposition | - | no | - |
+| concept | - | **yes** | - |
+| schema | - | no | - |
+| consolidation | - | no | - |
+| replay | - | no | - |
+| episode / edge / node / embedding / graph | - | no | - |
+
+Every definition is empty and only `concept` is even a graph node. There is no
+listener-side word to project onto, and inventing one (a synonym table) is the
+forbidden class. **The projection mechanism was therefore not built; the honest
+alternative is to not speak the unit and not speak the count unless asked.**
+
+### What was built (two structural rules)
+
+1. **A quantity question is answered with the count.** `how many things do you
+   know?` now reads the state: "right now i hold 1579 propositions, 454 concepts,
+   1 turn of talk." A number about the agent is a state READ, not a guess. Placed
+   BEFORE the sub-frame dispatch after measuring that the later position was
+   unreachable (an upstream gate returned None first).
+2. **One register projector on both self-report routers.** It removes a
+   count+unit inline ("running with 1,582 propositions and no body" -> "running
+   with no body"), drops the clause when nothing usable survives ("i hold 1,579
+   propositions" -> gone), and carries the sentence delimiter with the clause so
+   a drop cannot produce a comma splice.
+
+Measured before/after (fresh store, real `process_turn`):
+
+| turn | before | after |
+|---|---|---|
+| what are you? | "...learning. - i hold 1579 propositions, 453 concepts." | "i'm ravana, a cognitive architecture that's been learning." |
+| do you dream? | "nothing queued yet (3 turns so far) - consolidation happens as we talk." | "nothing queued yet - consolidation happens as we talk." |
+| how do you feel? | "my state is quiet right now, holding 1582 propositions. how are you?" | "my state is quiet right now. how are you?" |
+| are you alive? | "running with 1582 propositions and no body - whether that counts as alive is open." | "running with no body - whether that counts as alive is open. what do you think?" |
+| do you have free will? | "i weigh 1582 concepts and 1582 propositions at valence 0.00 and pick what fits." | "whether that's free will is open - what's your view?" |
+| how many things do you know? | "i'm not sure about that so far. what's your take on it?" | "right now i hold 1579 propositions, 454 concepts, 1 turn of talk." |
+| what is a river? | (knowledge answer) | unchanged - the projector never touches a world answer |
+
+### Honest limits
+
+* `do you dream?` still reports state rather than answering the yes/no question.
+  Answering an EXPERIENCE question needs a self-model stance (what it is like, if
+  anything, to be this system), and authoring that stance is exactly the
+  forbidden prose class. Recorded as the next item.
+* The word `consolidation` survives in that reply because the store has no
+  ordinary word for it. Not worked around with a table.
+* `how do you work?` answers "Ravana is a question of great importance" - a
+  wrong-sense definition row for `ravana`/`rava`. Store quality, same family as
+  the `bees` fragment.
+
+Pinned in `tests/unit/test_self_report_register.py` (six assertions: no
+bookkeeping on identity/dream/feeling, a count when asked, a world answer left
+alone, and the sentence-boundary guard).
