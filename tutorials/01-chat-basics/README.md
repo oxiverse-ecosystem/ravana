@@ -303,6 +303,24 @@ A: Memory is a powerful yet seemingly imperfect brain...
 | Coherence gate | `ravana/src/ravana/chat/coherence_gate.py` |
 | GRACE modules | `ravana-v2/src/ravana_grace/core/` |
 | Sleep consolidation | `ravana-v2/src/ravana_grace/core/sleep.py` |
+| Multi-turn faculties | `ravana/src/ravana/chat/{situation_model,goal_stack,affect,gap_ledger,variety,dialogue_focus,speech_plan,construction_store}.py` |
+
+---
+
+## Multi-turn faculties & long-session probes
+
+Across a multi-turn conversation, `CognitiveChatEngine` maintains:
+- **Situation & goal tracking** (`situation_model.py`, `goal_stack.py`): segments episodes by prediction error and suspends/resumes interrupted goals only when no new request is open.
+- **Affect & empathy** (`affect.py`): appraisal-driven valence × arousal state (modulating verbosity and curiosity propensity), kept strictly separate from user distress receipts.
+- **Curiosity & variety** (`gap_ledger.py`, `variety.py`): `p(1-p)` gap tracking with repair ladders, plus separate `TermLedger` (conceptual pacts) and `SpeechLedger` (fact-level variety).
+- **Conceptualizer → Constructions** (`speech_plan.py`, `construction_store.py`): non-linguistic `PreverbalIntent` realized through usage-weighted constructions rather than canned prose.
+
+Run the isolated 60-turn validation probe or baseline check:
+```bash
+python scripts/chat_probe.py --turns 60 --out scratch/chat_probe_60.txt
+python scripts/baseline_faculties.py
+python scripts/template_audit.py
+```
 
 ---
 

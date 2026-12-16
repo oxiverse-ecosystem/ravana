@@ -1,11 +1,37 @@
-# Remaining work: plan for phases 45-49
+# Remaining work: roadmap (Phases 45-54+)
 
-Status at writing: four faculties landed (41-44), CI fixes committed, PR #733 open.
-Each phase below states the defect, the mechanism, the falsifier, and the measurement
-that decides whether it worked. Ordered by "what a human talking to RAVANA would notice
-first", not by ease.
+Status: **Phases 45-53 landed on this branch** (with measured results in
+`docs/PHASE_PLAN_TRUE_RAVANA.md`).
+
+| Phase | Faculty / Mechanism | Measured Result |
+|---|---|---|
+| 45 | Empathy channel (`UserState` + structural graded-state gate) | Distress -> empathic receipt 3/3; agent valence delta 0 |
+| 46 | Multi-turn goals (`GoalStack`, Altmann & Trafton 2002) | Interrupt -> suspend -> resume within 6 turns; 0 open-request interrupts |
+| 47 | 60-turn long-session validation (`scripts/chat_probe.py --turns 60`) | Thread continuity `0.967`, repeat `0.083`, `empty=0`, `leak=0` |
+| 48 | Curiosity in the wild (`GapLedger` counters & `p_know` buckets) | `2/60` asks, 100% peaking in `mid` `p_know` (`0.25..0.75`) |
+| 49 | Variety selector + emission enforcement (`SpeechLedger`) | `gravity` repeat sim `0.564 -> 0.236`; single-def keeps `"as before,"` |
+| 50 | `PreverbalIntent` schema (Levelt Conceptualizer) | `response_gen.py` `slot_tpl` `25 -> 18` |
+| 51 | Usage-based `ConstructionStore` (Goldberg CxG + Basal Ganglia) | 3 corrections demote & rotate construction; online `acquire()` |
+| 52 | Formulator migration (`curiosity`, `realizer_lexicon`, `engine`) | Authored prose `636 -> 606` (1.1%); 60-turn templates `11/60 -> 1/60` |
+| 53 | Distributional pre-predicate modifier induction (`InformationGapTracker`) | Unseen modifiers (`blorpy`, `pretty`) excluded automatically |
+
+## Remaining Work (Phase 54+)
+
+1. **Complete Formulator migration (remaining 606 authored literals):**
+   Migrate the remaining `reply_prose` / `question_tpl` branches in
+   `engine_self_query.py` (92), `engine.py` (76), `response_gen.py` (69), and
+   `engine_reasoning.py` (41) onto `PreverbalIntent` -> `ConstructionStore`.
+2. **Sense disambiguation & single-letter tokens:**
+   Add domain/context disambiguation for polysemous technical terms (e.g.
+   `"garbage collection"` in computing vs. waste management) and preserve
+   single-letter technical symbols (`"big o notation"`).
+3. **Self-model ontology & store cleanup:**
+   Move remaining `self_ontology.py` frames into typed data tables and run the
+   offline review pass on legacy store keys.
 
 ---
+
+## Completed Phase Specs (45-49, reference)
 
 ## Phase 45 — Empathy: the user's state must reach the reply
 
