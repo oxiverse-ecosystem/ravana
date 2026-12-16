@@ -1463,3 +1463,45 @@ Measured before/after (fresh store, real `process_turn`):
 Pinned in `tests/unit/test_self_report_register.py` (six assertions: no
 bookkeeping on identity/dream/feeling, a count when asked, a world answer left
 alone, and the sentence-boundary guard).
+
+## Phase 19 - DIAGNOSIS (no code yet): why-questions answer the wrong thing twice
+
+Measured on a fresh engine, one process, three probes:
+
+| question | strategy | answer |
+|---|---|---|
+| why do rivers flood? | `decomposed_why` | "Drainage divides keep rivers separated from other courses of water and causes upstream water within the confines of the divide to fall into the downhill stream." |
+| why is the sky blue? | `internal_knowledge` | "sky is blue; sky leads to sunlight." |
+| why do we sleep? | `decomposed_why` | "Sleep leads to memory consolidation, and that in turn leads to recall." |
+
+Three distinct defects, in order of how much they matter:
+
+1. **Relevance.** The rivers answer is true and never mentions flooding. The
+   sub-answer selection accepted a sourced sentence that shares the SUBJECT
+   (`rivers`) but not the EVENT (`flood`). A `why` question is about the
+   predicate; a sentence that only matches the noun cannot explain it.
+2. **Direction.** "why do we sleep?" received what sleep LEADS TO. A cause
+   question needs incoming causal edges at the event; the structured relation
+   path (`_structured_fact_answer(sq_target, sq_rel)` in the decomposition loop)
+   returned the outgoing one. This is the same direction trap recorded for the
+   chain walker, one layer up: the decomposition path never asks the walker for a
+   direction at all.
+3. **Restatement.** "why is the sky blue?" -> "sky is blue; ..." restates the
+   question with a copula and presents it as a reason. A restatement is not an
+   explanation, and a structural test exists (the answer contains the question's
+   own subject+predicate pair).
+
+### The guard to build next, and why it is not built yet
+
+The relevance fix is a precondition on a WHY sub-answer: the candidate must
+mention the event, lexically or by similarity to the event term. The cheap
+lexical-only version was NOT shipped because it rejects correct paraphrases
+("heavy rainfall makes rivers overflow"), which trades a confident non-answer for
+a lost answer. The version worth building needs an event term plus the graph's
+similarity bar and a measurement on a why-question set (positives AND paraphrase
+positives), which is its own phase. Direction (2) is the smaller change: ask the
+walker for INCOMING edges at the event, and pin it with a chain of known shape so
+direction cannot be read from the surface order.
+
+Recorded here so the next session starts from the measurement rather than the
+symptom.
