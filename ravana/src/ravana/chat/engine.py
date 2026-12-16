@@ -7000,7 +7000,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     except Exception:
                         _fw = set()
                     _isv0 = getattr(getattr(self, "comprehender", None), "_is_verb", None)
-                    for _w in re.findall(r"[a-z]{4,}", (user_input or "").lower()):
+                    for _w in re.findall(r"[a-z]{3,}", (user_input or "").lower()):
                         if _w in _fw:
                             continue
                         if _isv0 is not None:
@@ -9970,7 +9970,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
 
             if is_farewell or getattr(self, "_turn_closed", False):
                 return response
-            if getattr(self, "_last_response_strategy", "") == "empathy":
+            if getattr(self, "_last_response_strategy", "") in ("empathy", "emotional_empathy"):
+                return response
+            if getattr(self, "_last_strategy", "") == "emotional_empathy":
                 return response
             out = (response or "").rstrip()
             if not out or out.endswith("?"):
@@ -12652,17 +12654,28 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # word. Structure decides instead: a graded first-person predicate
             # ("i am really low") is a state report; "i am a teacher" is not.
             _m_st = re.search(
-                r"\bi\s*(?:'m|\s+am|\s+feel|\s+felt)\s+"
+                r"\bi\s*(?:'m|\s+am|\s+feel|\s+felt|\s+was|"
+                r"'ve\s+been|\s+have\s+been|\s+had\s+been)\s+"
+                r"(?:feeling\s+)?"
                 r"(?:(really|very|so|pretty|quite|totally|completely|kind\s+of|"
-                r"sort\s+of|a\s+bit|a\s+little)\s+)?([a-z']+)",
+                r"sort\s+of|a\s+bit|a\s+little)\s+)?"
+                r"([a-z']+(?:\s+(?:out|up|down|off|over))?)",
                 (user_input or "").lower())
             _st_hit = False
+            _st_phrase = ""
             if _m_st:
-                _st_pos = (getattr(self, "_concept_pos", {}) or {}).get(_m_st.group(2))
-                _st_hit = bool(_m_st.group(1)) or _st_pos in ("adj", "adverb", "verb")
+                _st_phrase = _m_st.group(2)
+                _st_head = _st_phrase.split()[0]
+                _st_pos = (getattr(self, "_concept_pos", {}) or {}).get(_st_head)
+                _st_feeling = bool(re.search(
+                    r"\bi\s*(?:'m|'ve\s+been|\s+am|\s+was|\s+have\s+been|\s+had\s+been)\s+feeling\b",
+                    (user_input or "").lower()))
+                _st_hit = (bool(_m_st.group(1)) or _st_feeling
+                           or (" " in _st_phrase)
+                           or _st_pos in ("adj", "adverb", "verb"))
             if _st_hit:
                 try:
-                    _emot = self._emotional_response(None, ("negative", _m_st.group(2)))
+                    _emot = self._emotional_response(None, ("negative", _st_phrase))
                 except Exception:
                     _emot = None
                 if _emot:

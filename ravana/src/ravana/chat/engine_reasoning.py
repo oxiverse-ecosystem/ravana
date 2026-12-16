@@ -2096,11 +2096,15 @@ class ReasoningMixin:
         #  (b) a predicate tagged adj/adverb/verb is a state, not an attribute
         #      (an attribute disclosure predicates a NOUN: "i am a teacher").
         _m_pred = re.match(
-            r"\s*i\s+(?:am|feel|felt)\s+(?:(really|very|so|pretty|quite|totally|"
+            r"\s*i\s+(?:(?:am|feel|felt|was)|(?:have|had)\s+been)\s+"
+            r"(?:feeling\s+)?"
+            r"(?:(really|very|so|pretty|quite|totally|"
             r"completely|kind\s+of|sort\s+of|a\s+bit|a\s+little)\s+)?"
-            r"([a-z']+)", q)
+            r"([a-z']+(?:\s+(?:out|up|down|off|over))?)", q)
         if _m_pred:
-            _degree, _word = _m_pred.group(1), _m_pred.group(2)
+            _degree, _phrase = _m_pred.group(1), _m_pred.group(2)
+            _word = _phrase.split()[0]
+            _has_particle = (" " in _phrase)
             _pos = (getattr(self, "_concept_pos", {}) or {}).get(_word)
             _is_affect = False
             try:
@@ -2112,7 +2116,8 @@ class ReasoningMixin:
             # state: "called"/"named" is tagged verb, so the POS test alone
             # rejected a real disclosure.
             _naming = _word in ("called", "named", "known")
-            if (not _naming) and (_degree or _is_affect or _pos in ("adj", "adverb", "verb")):
+            _is_feeling_prog = bool(re.match(r"\s*i\s+(?:am|was|(?:have|had)\s+been)\s+feeling\b", q))
+            if (not _naming) and (_degree or _is_affect or _is_feeling_prog or _has_particle or _pos in ("adj", "adverb", "verb")):
                 return False
         # Exclude request/creative frames (the TPJ gate, A2) — a self-disclosure
         # is never embedded in an imperative "tell/write/imagine me a ..." frame.

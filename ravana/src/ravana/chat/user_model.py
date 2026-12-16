@@ -5117,7 +5117,18 @@ class UserModel:
                     and _obj_toks[0] == "up"
                     and _verb in ("grow", "grew", "grown", "growing")):
                 continue
-            _obj = self._opinion_topic(_gm.group(2).strip().lower())
+            # Aspectual framing ("i started learning woodworking recently"):
+            # promote the lexical verb ("learning") and keep its object ("woodworking").
+            _obj_span = _gm.group(2).strip().lower()
+            if _verb in _ASPECTUAL_VERBS and _obj_toks and _activity_verb_ok(_obj_toks[0]):
+                _verb = _obj_toks[0]
+                _obj_toks = _obj_toks[1:]
+                _obj_span = " ".join(_obj_toks)
+            _obj_span = re.sub(
+                r"\b(?:recently|lately|today|yesterday|now|currently)\b",
+                "", _obj_span, flags=re.IGNORECASE,
+            ).strip()
+            _obj = self._opinion_topic(_obj_span) if _obj_span else ""
             if _obj and 1 <= len(_obj.split()) <= 5:
                 _put_fact(canonical_activity_attr("does", _verb),
                           f"{self._verb_stem(_verb)} {_obj}", 0.5)
