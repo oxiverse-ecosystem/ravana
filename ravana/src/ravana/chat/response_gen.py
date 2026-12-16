@@ -3877,6 +3877,22 @@ class ResponseGenMixin(ChainWalkerMixin):
                 return (f"{effect.capitalize()} -- because {cause.lower()}.")
         return None
 
+    @staticmethod
+    def _leads_verb_for(subject: str) -> str:
+        """"X leads to Y" must agree with X.
+
+        Measured: "evaporation leads to clouds, and clouds leads to rain" -- the
+        chain realizer inflected the verb for a singular subject regardless of
+        the label. Closed-class + morphology test (plural pronouns, and a
+        trailing -s that is not -ss/-us/-is/-ics), no verb table.
+        """
+        t = (subject or "").strip().lower()
+        if t in ("they", "we", "you", "i"):
+            return "lead"
+        if t.endswith("s") and not t.endswith(("ss", "us", "is", "ics")):
+            return "lead"
+        return "leads"
+
     def _causal_chain_from_graph(self, target: str) -> Optional[str]:
         """W2: realize a causal sub-answer as a CAUSE -> SUBJECT -> EFFECT chain
         by reading the GRAPH'S OWN typed causal edges (never fabricating a
@@ -3916,7 +3932,7 @@ class ResponseGenMixin(ChainWalkerMixin):
         for c, w in sorted(causes_in, key=lambda x: -x[1])[:2]:
             clauses.append(f"{c.capitalize()} causes {target.lower()}")
         for e2, w in sorted(effects_out, key=lambda x: -x[1])[:2]:
-            clauses.append(f"{target.lower()} leads to {e2.lower()}")
+            clauses.append(f"{target.lower()} {self._leads_verb_for(target)} to {e2.lower()}")
         if len(clauses) >= 2:
             return "; ".join(clauses) + "."
         return None
@@ -7315,7 +7331,8 @@ class ResponseGenMixin(ChainWalkerMixin):
                     # counterfactual framing plus the repeated subject trips the
                     # structural scorer. Rather than weaken a safety gate, use
                     # the form that is already accepted and reads better.
-                    _pairs = [f"{_labels[i]} leads to {_labels[i + 1]}"
+                    _pairs = [f"{_labels[i]} {self._leads_verb_for(_labels[i])} "
+                              f"to {_labels[i + 1]}"
                               for i in range(len(_labels) - 1)]
                     _narr = ", and ".join(_pairs)
                     if getattr(self, "_trace_enabled", False):
@@ -10184,7 +10201,7 @@ class ResponseGenMixin(ChainWalkerMixin):
                 return None
             _best, _g = _ok[0]
             _labels = _best.labels
-            _pairs = [f"{_labels[i]} leads to {_labels[i + 1]}"
+            _pairs = [f"{_labels[i]} {self._leads_verb_for(_labels[i])} to {_labels[i + 1]}"
                       for i in range(len(_labels) - 1)]
             _narr = ", and ".join(_pairs)
             if getattr(self, "_trace_enabled", False):
@@ -11006,11 +11023,38 @@ class ResponseGenMixin(ChainWalkerMixin):
             except Exception:
                 pass
 
+            # ── DIRECTION (measured 2026-12-16) ─────────────────────────────
+            # "why do we sleep?" was answered "Sleep leads to memory
+            # consolidation, and that in turn leads to recall" -- the EFFECTS of
+            # sleeping, for a question that asks for its CAUSES. A cause question
+            # must be satisfied by an incoming causal edge at the event, never by
+            # the outgoing direction the chain query returns by construction.
+            # _causal_chain_from_graph already reads both directions (incoming
+            # causes + outgoing effects) from the graph's own PROVENANCED typed
+            # edges, so it is the right reader for this question type; when it has
+            # nothing, the turn declines honestly instead of asserting an effect.
+            _cat = str(getattr(decomposition, "category", "") or "").upper()
+            _is_why = ("WHY" in _cat) or ((sq_rel or "").strip().lower()
+                                          in ("causes", "causal", "cause", "because"))
+            if _is_why and sq_target:
+                try:
+                    _cause_chain = self._causal_chain_from_graph(sq_target)
+                except Exception:
+                    _cause_chain = None
+                if _cause_chain:
+                    sq.is_answered = True
+                    sq.answer = _cause_chain
+                    sq.confidence = 0.8
+                    answered_sqs.append(sq)
+                    continue
+
             # Step 1b (Work A0): structured relation retrieval BEFORE web. Cheap,
             # grounded in the HRR store / graph, decoded through the discrete atom
             # set. If a confident chain is recovered, answer from structure and
             # skip the web round-trip (and skip emitting ungrounded text).
-            if sq_target and sq_rel:
+            # SKIPPED for a cause question: hrr_query_chain walks OUTGOING edges,
+            # which answers "what does X lead to", not "why X happens".
+            if sq_target and sq_rel and not _is_why:
                 try:
                     structured = self._structured_fact_answer(sq_target, sq_rel)
                     if structured:

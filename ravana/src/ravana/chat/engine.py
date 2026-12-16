@@ -9824,7 +9824,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         # clause plus "about X", which produced "i don't know why it
                         # happens about plants". The subject belongs INSIDE the
                         # frame, not stapled to the end of it.
+                        # OBJECT CASE. Measured: "i don't know why that happens
+                        # to we yet" -- the frame takes an object, and the parsed
+                        # subject is in subject case. Closed-class pronoun map
+                        # (grammatical vocabulary, not topic knowledge).
+                        _OBJ = {"i": "me", "we": "us", "he": "him", "she": "her",
+                                "they": "them", "who": "whom"}
                         _s = _subj or "it"
+                        # Object form for frames that take one ("happens to X");
+                        # the subject form stays for copular frames ("where X is").
+                        _s_obj = _OBJ.get(_s.strip().lower(), _s)
                         if _rel2 == "located":
                             _plural0 = bool(_subj) and _s.endswith("s") and not _s.endswith("ss")
                             _lead = f"i don't know where {_s} {'are' if _plural0 else 'is'}"
@@ -9845,7 +9854,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                             # "why plants happens" is ungrammatical (plural subject,
                             # singular verb). The frame keeps the event generic and
                             # names the subject as the thing affected.
-                            _lead = (f"i don't know why that happens to {_s}"
+                            _lead = (f"i don't know why that happens to {_s_obj}"
                                      if _subj else "i don't know why that happens")
                         else:
                             _lead = "i don't know that"

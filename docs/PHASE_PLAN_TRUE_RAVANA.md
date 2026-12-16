@@ -1505,3 +1505,50 @@ direction cannot be read from the surface order.
 
 Recorded here so the next session starts from the measurement rather than the
 symptom.
+
+## Phase 20 - RESULT: a why-question no longer answers with its own consequence
+
+The Phase 19 diagnosis named three defects. The direction one is fixed.
+
+**Root cause.** `_decomposition_generation_path` answers each sub-question through
+`_structured_fact_answer` -> `hrr_query_chain`, which walks OUTGOING edges by
+construction. For a cause question that is the opposite of what was asked, so
+"why do we sleep?" returned "Sleep leads to memory consolidation, and that in turn
+leads to recall" - a true statement about sleep's consequences, offered as its
+reason. The engine already had a direction-aware reader,
+`_causal_chain_from_graph`, which walks the graph's own PROVENANCED causal edges
+in BOTH directions (incoming causes + outgoing effects); the decomposition path
+simply never called it.
+
+**Fix.** A sub-question whose decomposition category is WHY (or whose relation is
+causal) is now answered by `_causal_chain_from_graph` first, and the
+outgoing-chain reader is skipped for it. When the graph holds no cause for the
+event, the turn declines honestly instead of asserting an effect.
+
+```
+before: why do we sleep?  -> "Sleep leads to memory consolidation, and that in
+                              turn leads to recall."        (effects)
+after:  why do we sleep?  -> "i don't know why that happens to us yet."
+        why do plants grow? -> "i don't know why that happens to plants yet."
+```
+
+**Two grammar defects found on the way, both fixed structurally:**
+* `"i don't know why that happens to we yet"` - the frame takes an OBJECT and the
+  parsed subject is in subject case. A closed-class pronoun map (i/we/he/she/they)
+  is grammatical vocabulary, not topic knowledge, so it is allowed; the subject
+  form is kept for the copular frames beside it ("where X is"), which is why the
+  first version of this fix (mapping `_s` itself) would have produced "where us
+  are".
+* `"evaporation leads to clouds, and clouds leads to rain"` - the chain realizer
+  inflected the verb for a singular subject regardless of the label. One agreement
+  helper now serves all three realization sites (`-ss`/`-us`/`-is`/`-ics` are not
+  plural; plural pronouns are).
+
+**Honest limit.** `why do rivers flood?` still returns a sourced sentence about
+drainage divides: relevance, not direction. The web path accepts an answer that
+shares the SUBJECT but never names the EVENT. That is the next phase (it needs an
+event term plus the graph's similarity bar, validated on a why-set that includes
+paraphrase positives - a lexical-only guard would reject correct paraphrases).
+
+Pinned in `tests/unit/test_why_direction.py` (agreement helper, effect-answer
+rejection, object case, plural chain realization).
