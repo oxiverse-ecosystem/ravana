@@ -2547,16 +2547,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 pass
 
         confirmations = {
-            "chitchat": "switched to chit-chat mode — keeping it light!",
-            "casual": "switched to casual mode — keeping it relaxed and open!",
-            "terse": "switched to terse mode — keeping replies brief.",
-            "verbose": "switched to verbose mode — providing detailed explanations.",
-            "confident": "switched to confident mode.",
-            "cautious": "switched to cautious mode.",
-            "expert": "switched to expert mode — focusing on technical precision.",
-            "formal": "switched to formal mode — focusing on structured reasoning.",
-            "creative": "switched to creative mode — exploring imaginative ideas!",
-            "default": "switched to default mode.",
+            "chitchat": "mode: chit-chat.",
+            "casual": "mode: casual.",
+            "terse": "mode: terse.",
+            "verbose": "mode: verbose.",
+            "confident": "mode: confident.",
+            "cautious": "mode: cautious.",
+            "expert": "mode: expert.",
+            "formal": "mode: formal.",
+            "creative": "mode: creative.",
+            "default": "mode: default.",
         }
         return confirmations.get(self.epistemic_register, "switched mode — updated settings.")
 
@@ -6398,8 +6398,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     # Replay the targeted episode directly (embedding-independent
                     # content-addressable recall — exactly the asked-for turn).
                     return f"you mentioned: \"{_hit_rec.get('text', '')}\""
-            return ("not that i recall — you haven't told me about that yet. "
-                    "what did you want me to know?")
+            from .speech_plan import PreverbalIntent
+            return self._realize_intent(PreverbalIntent(
+                act="recall_miss", target="that", question=True
+            ))
 
         # ── (C) CONTRADICTION-RECONCILE: "does that still fit / have i changed"
         #    — report the user's CURRENT real stance, not a stale echo. ──
@@ -10624,8 +10626,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         except Exception:
                             _askable = False
                         if _askable:
-                            response = (f"hmm, {_subj_cap} could mean a few different "
-                                        f"things — which one do you mean?")
+                            from .speech_plan import PreverbalIntent
+                            response = self._realize_intent(PreverbalIntent(
+                                act="disambiguate", target=_subj_cap, question=True
+                            ))
                         elif re.search(r"may refer to|topics referred to by the same "
                                        r"term|is a disambiguation", response or "", re.I):
                             # A POINTER PAGE IS NOT A DEFINITION. Measured: with the
@@ -14254,8 +14258,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # (RAVANA bar — honest uncertainty > confident garbage). Do NOT fall
             # through to web/graph which would confabulate.
             self._last_strategy = "episodic_remember_miss"
-            _closed = ("honestly, i don't actually have that stored from what "
-                       "you've told me so far. what was it?")
+            from .speech_plan import PreverbalIntent
+            _closed = self._realize_intent(PreverbalIntent(
+                act="recall_miss", target="that", question=True
+            ))
             self._last_responses.append(_closed)
             if len(self._last_responses) > 10:
                 self._last_responses = self._last_responses[-10:]

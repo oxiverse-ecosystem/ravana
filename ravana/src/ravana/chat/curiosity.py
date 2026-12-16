@@ -68,9 +68,9 @@ like love hate prefer enjoy need want
 #: Suffixes that make a token a verb or adverb rather than a nameable thing.
 _VERBISH = ("ing", "ed", "ly")
 
-#: Question forms, chosen by whether the term arrived in a statement or a query.
-_ASK_STATEMENT = "you mentioned {x} — what is it?"
-_ASK_QUERY = "i don't have {x} yet. what should i know about it?"
+#: Question forms, realized via PreverbalIntent / short tokens.
+_ASK_STATEMENT = "mentioned"
+_ASK_QUERY = "unknown"
 
 
 @dataclass
@@ -235,8 +235,12 @@ class InformationGapTracker:
         return best
 
     def ask_text(self, gap: Gap, statement: bool = True) -> str:
-        tpl = _ASK_STATEMENT if statement else _ASK_QUERY
-        return tpl.format(x=gap.concept)
+        if statement:
+            return f"you mentioned {gap.concept} — what?"
+        from ravana.chat.speech_plan import PreverbalIntent, realize_intent
+        return realize_intent(PreverbalIntent(
+            act="ask_curiosity", target=gap.concept, question=True
+        ))
 
     def mark_asked(self, concept: str, turn: int) -> None:
         c = (concept or "").lower()

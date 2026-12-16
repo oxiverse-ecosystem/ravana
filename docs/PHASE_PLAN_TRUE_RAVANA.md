@@ -2846,3 +2846,19 @@ Falsifiers (`tests/unit/test_conceptualizer_constructions.py`):
   and automatically rotate to an alternative construction; weights persist across reload.
 * Online `acquire()` adds a new construction and realizes it immediately.
 * **5 passed** across `test_conceptualizer_constructions.py` and `test_no_silent_dead_code.py`.
+
+
+## Phase 52 - RESULT: Formulator migration & template reduction
+
+Migrated `curiosity.py` (`ask_text`), `realizer_lexicon.py` (`user_leads`, `follows`),
+and `engine.py` (mode switches, `recall_miss`, `disambiguate`) onto `PreverbalIntent` ->
+`ConstructionStore` (`_realize_intent`) and short structural tokens (`<= 3` words).
+
+Measured:
+* `scripts/template_audit.py`: authored prose dropped `628 (1.2%) -> 606/53234 (1.1%)`:
+  - `slot_tpl`: `18 -> 12` (Phase 50+52 total: `25 -> 12`)
+  - `engine.py`: `89 -> 76`
+  - `realizer_lexicon.py`: `8 -> 0`
+  - `curiosity.py`: `2 -> 0`
+* `tests/unit/test_conceptualizer_constructions.py` + `test_no_silent_dead_code.py`:
+  **5 passed**.
