@@ -9603,7 +9603,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 # A longer/shorter variant that shares the same opening sentence
                 # (e.g. a 583-char Wikipedia paragraph whose first 171 chars are
                 # identical to `current`) will truncate to the exact same reply.
-                if (len(plow) >= 30 and plow in clow) or (len(clow) >= 30 and clow in plow):
+                if (len(plow) >= 20 and plow in clow) or (len(clow) >= 20 and clow in plow):
                     return True
                 if difflib.SequenceMatcher(None, clow, plow).ratio() >= 0.75:
                     return True
@@ -9668,9 +9668,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         core = re.sub(r"\n?\[source:[^\]]+\]\s*$", "", response).strip()
         if not core or core.lower().startswith("as before,"):
             return response
+        if (strat == "definition_with_assoc" and subj not in core.lower()
+                and re.match(r"^(?:a|an|the)\s+", core, re.I)):
+            _head_w = (subj.split() or [""])[-1]
+            _cop = "are" if (_head_w.endswith("s") and not _head_w.endswith(("ss", "us", "is", "ics", "ness", "sis"))) else "is"
+            core = f"{subj} {_cop} {core}"
+            response = core
         if sl.was_said(subj, core, turn):
             alt = self._variety_alternative(subj, core)
             if alt:
+                if (subj not in alt.lower()
+                        and re.match(r"^(?:a|an|the)\s+", alt, re.I)):
+                    _head_w = (subj.split() or [""])[-1]
+                    _cop = "are" if (_head_w.endswith("s") and not _head_w.endswith(("ss", "us", "is", "ics", "ness", "sis"))) else "is"
+                    alt = f"{subj} {_cop} {alt}"
                 sl.record(subj, alt, turn)
                 return alt
             marked = f"as before, {core}"

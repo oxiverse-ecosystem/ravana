@@ -9129,7 +9129,7 @@ class ResponseGenMixin(ChainWalkerMixin):
                     subject=subject, target=defn,
                     discourse_type="explain", free_energy=0.2, min_len=10)
                 if s:
-                    text = s
+                    text = s if subject.lower() in s.lower() else f"{subject} {_cop} {s}"
                 else:
                     text = f"{subject} {_cop} {defn}."
             except Exception:
