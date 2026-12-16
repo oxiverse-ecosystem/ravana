@@ -2009,3 +2009,55 @@ Pinned in `tests/unit/test_definition_title_provenance.py` (7 tests: round-trip,
 head mismatch refused, plural stem match, matching title unaffected, fail-open for
 untitled rows, backfill surviving a reload, and the writer carrying the fetched
 title). 36 tests pass across the definition suites + static guard.
+
+## Phase 32 - ROUTE 4 for why-relevance (validated offline), and two record corrections
+
+### Route 4: the definition is the bridge
+
+The three earlier routes all tried to measure relatedness with geometry. This one
+uses the system's OWN stored knowledge: `flood` has a definition whose head is
+**overflow**, so an answer that says "rivers overflow" is about the event in the
+system's own vocabulary, while a drainage sentence is not.
+
+Rule: an answer counts only if the EFFECT clause (the clause on the effect side of
+a connective - "makes/causes/leads to" forward, "because/due to" backward) contains
+the event or the head of the event's stored definition, stem-insensitive.
+
+Measured (`scripts/probe_why_relevance_route4.py`), **4/5, and zero false accepts**
+on the negatives - the property all three earlier routes failed:
+
+| case | verdict | want |
+|---|---|---|
+| P1 drainage-divides sentence (subject only) | refuse | refuse OK |
+| P2 "heavy rainfall makes rivers **overflow** their banks" | accept (via `overflow`) | accept OK |
+| P5 "decreased snowfall ... less water available for rivers" (the rule-killer) | refuse | refuse OK |
+| "Flooding happens because heavy rain falls" (backward cue) | accept | accept OK |
+| P4 "heat makes ice turn to water" | refuse | accept MISS |
+
+The single miss is a **conservative refusal**: the effect clause names neither
+`melt` nor a definiens of it, so the system declines rather than guessing - which is
+the same answer it already gives, so the miss costs nothing. Accepting P2 while
+refusing P1 and P5 is exactly the discrimination the prereg said was needed.
+
+**Not wired yet, deliberately.** The acceptance decision lives inside the three
+branches of the sub-question loop in `response_gen._decomposition_generation_path`
+(cached-def / web / structured), and a change there must be measured against the
+full file's tests rather than at the end of a session. The probe is committed so the
+next session can wire it and re-measure the same five cases plus the live turn.
+
+### Correction 1: the joke generator is degraded, not blocked
+
+Measured with a real store: three "tell me a joke" requests produced a real joke
+("what do water and rust have in common? they both lead to oxidation.") and two
+fallbacks. Without `data/conceptnet/ont.pkl` the pool of typed pairs is small, so
+the hit rate is ~1/3 - a COVERAGE gap, not a missing capability. The earlier "0
+concepts" reading came from a fresh temp store, not from the missing ontology.
+
+### Correction 2: the learning loop is verified end to end
+
+Fresh store, four turns: `what do flurbos eat?` -> "i don't know what flurbos eat
+yet." -> correction `flurbos eat glimmer moss not chalk` -> "thanks for the
+correction - got it, flurbos eat glimmer moss." -> `what do flurbos eat?` -> "Flurbos
+eat glimmer moss." Personal facts likewise: `i keep a quoll named nib` stores and
+`what is my quoll called?` answers "your quoll's name is nib." The central claim of
+the standing goal survives fifteen phases of change.
