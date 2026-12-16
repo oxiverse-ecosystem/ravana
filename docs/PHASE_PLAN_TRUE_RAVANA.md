@@ -2144,3 +2144,47 @@ admits a nearby sentence. Not claimed as clean.
 
 32 tests pass across the web suites plus the static guard; 21 across the extraction
 suites; the 6 why-direction tests unchanged.
+
+## Phase 35 - RESULT: a complete sentence is not a slot fill (and sky-blue gets a real cause)
+
+With the relevance gate working, the right sentence reached the reply wrapper:
+
+```
+before: "The mechanism involves a flood happens when water overflows its normal
+         boundaries and covers land that is usually dry."
+```
+
+The content was finally correct; the surface was broken because `sub_answer_synthesizer`
+prefixes an authored discourse frame from a table ("the mechanism involves", "step by
+step", "at its root of this is", ...) and the payload was already a clause. A frame
+exists to attach a FRAGMENT; prefixing a clause can only break the grammar.
+
+```
+after:  "A flood happens when water overflows its normal boundaries and covers land
+         that is usually dry."
+```
+
+The check is structural, not a word ban: a payload counts as a complete clause when it
+opens on a determiner and contains a finite verb, in which case the frame is dropped
+and the clause stands on its own.
+
+**A second defect fixed by the same change** - `why is the sky blue?`:
+
+```
+before: "sky is blue; sky leads to sunlight."          (an effect, not a cause)
+after:  "The daytime sky appears blue because air molecules scatter shorter
+         wavelengths of sunlight more than longer ones (redder light)."
+```
+
+That is a real mechanism sentence from a web source, surfaced because the frame no
+longer mangles it.
+
+**Still not clean:** `why do rivers flood?` now returns a dam/levee-fish sentence
+("The construction of dams, canals, levees ... has eliminated habitats, has caused the
+extinction of ..."). It is grammatical and about rivers, but it is not an answer to
+the flooding question. The remaining work is snippet SELECTION among candidates that
+pass the relevance gate, not the gate itself - a ranking problem, measured, not a
+mystery.
+
+35 passed / 1 pre-existing failure (`test_hub_noun_confabulation_is_ungrounded`,
+proven previous by stashing the diff before this session's changes).
