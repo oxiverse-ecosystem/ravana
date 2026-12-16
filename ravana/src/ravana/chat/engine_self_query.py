@@ -1283,7 +1283,7 @@ class SelfQueryMixin:
             r"\b(?:feeling|feel|sad|happy|lonely|afraid|scared|fear|proud|"
             r"regrets?|dreams?|wishes?|hopes?|curious|curiosity|tired|body|rather|"
             r"alive|free will|conscious|secret|hobbies?|favorite|"
-            r"like|love|enjoy|kind of person|describe)\b", t)
+            r"like|love|enjoy|kind of person|describe|on\s+your\s+mind)\b", t)
         if not _intro:
             return None
         # Johnson (1993) Source Monitoring: a query about the USER's own
@@ -1412,8 +1412,8 @@ class SelfQueryMixin:
                 _parts.append(f"holding {_sd['props']} propositions")
             return ", ".join(_parts) + ". how are you?"
 
-        # 1c) Boredom / curiosity self-query: read live curiosity gaps.
-        if re.search(r"\b(bored|curious|curiosity)\b", t):
+        # 1c) Boredom / curiosity / "on your mind" self-query: read live curiosity gaps.
+        if re.search(r"\b(bored|curious|curiosity|on\s+your\s+mind)\b", t):
             if _cur:
                 return f"curious right now — {_cur} is pulling at me. what are you curious about?"
             return f"steady ({_sd['concepts']} concepts, {_sd['props']} propositions). what should we explore?"
@@ -1789,7 +1789,7 @@ class SelfQueryMixin:
                     break
             except Exception:
                 continue
-        for _attr in ("_brain", "_graph", "_pmi", "brain", "_semantic_graph",
+        for _attr in ("_brain", "_graph", "graph", "_pmi", "brain", "_semantic_graph",
                       "_concept_graph"):
             g = getattr(self, _attr, None)
             if g is None:

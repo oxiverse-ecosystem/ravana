@@ -3321,8 +3321,8 @@ class UserModel:
                     # must itself be a valid/learnable species for this to apply.
                     _pre_txt = q_clean[: _m.start()].rstrip()
                     _rel_match = re.search(
-                        r"\bmy\s+([\w-]+)\s*(?:'s)?\s+"
-                        r"(?:a|an|the\s+)?(?:[\w'-]+\s*)*",
+                        r"\bmy\s+([\w-]+)\s*(?:'s|is|was)\s+"
+                        r"(?:a|an|the\s+)?(?:[\w'-]+\s*){0,6}$",
                         _pre_txt, re.IGNORECASE)
                     _rel_w = _rel_match.group(1).strip().lower() if _rel_match else None
                     if _rel_w is not None and (

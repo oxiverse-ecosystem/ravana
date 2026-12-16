@@ -6815,6 +6815,19 @@ class ResponseGenMixin(ChainWalkerMixin):
             _is_affect_word = _is_affect(_ft)
             if _is_affect_word:
                 affect_term = _ft
+            elif re.match(r"^(?:not|never|no\s+longer)\s+", _ft):
+                # Left-IFG negation scope: "i'm not mad, just a little
+                # disappointed" must NOT surface the negated token ("mad")
+                # from the detector; scan the rest of the utterance for a
+                # non-negated affect word instead.
+                _neg_tok = _ft.split()[-1]
+                if affect_term == _neg_tok:
+                    affect_term = ""
+                _rest = _utt[_feel_m.end():].lower()
+                for _rw in re.findall(r"[a-z]+", _rest):
+                    if _rw != _neg_tok and _is_affect(_rw):
+                        affect_term = _rw
+                        break
         felt = f"feeling {affect_term}" if affect_term else f"feeling {val_word}"
 
         # ROUND 2026-08-29 D1b (fix): COARSE-BAND COLLAPSE. The dispatcher's

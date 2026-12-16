@@ -991,7 +991,7 @@ class PrefrontalWorkspace:
             re.compile(r"\bcall\s+me\s+(.+)", re.IGNORECASE),
         ],
         "farewell": [
-            re.compile(r"\b(bye|goodbye|see\s*you|good\s*night|farewell)\b", re.IGNORECASE),
+            re.compile(r"\b(bye|goodbye|see\s*you|see\s*ya|good\s*night|farewell|gotta\s*run|talk\s*(?:to\s*you\s+)?soon|speak\s*soon|catch\s*you\s*later)\b", re.IGNORECASE),
         ],
         "analogy": [
             re.compile(r"(.+?)\s*:\s*(.+?)\s*::\s*(.+?)\s*:\s*(.+)", re.IGNORECASE),

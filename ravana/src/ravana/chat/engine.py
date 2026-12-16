@@ -3935,7 +3935,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # set {live, from, grew, grow} so any place-anchored disclosure is
         # recallable from the one 'location' fact. Structural (one verb set,
         # not a per-place table).
-        if re.search(r"\b(where do i live|what city|what town|where am i (?:from|grew up)|where did i grow up|where (?:was|were) i (?:from|born|raised))\b", q) and \
+        if re.search(r"\b(where (?:do|did) i (?:\w+\s+){0,3}live|what city|what town|where am i (?:from|grew up)|where did i grow up|where (?:was|were) i (?:from|born|raised))\b", q) and \
                 re.search(r"\b(live|from|grew|grow)\b", q):
             # Try "grew up" first (more specific), then "location" (generic)
             _v = pf.get("i", "grew up") if pf else None
@@ -13205,11 +13205,56 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # introductions, greetings, what_is, tell_me, general queries should NOT
         # trigger recall mode — they are about NEW information, not past recall.
         recall_topic = self._detect_recall_trigger(user_input)
+        _pfc_qtype, _pfc_parts = ("general", [])
+        try:
+            _pfc_qtype, _pfc_parts = self.pfc_workspace.detect_question_type(
+                user_input, concept_pos=getattr(self, '_concept_pos', None))
+        except Exception:
+            pass
+        if _pfc_qtype == "analogy" and len(_pfc_parts) == 2:
+            # Gentner Structure-Mapping (rlPFC BA10): compare two concepts via
+            # shared graph neighbors/relations and semantic similarity rather
+            # than dumping a single-subject definition of the first noun.
+            _a = _pfc_parts[0].strip().lower()
+            _b = _pfc_parts[1].strip().lower()
+            if _a and _b and hasattr(self, "graph") and hasattr(self, "_concept_keywords"):
+                def _nbrs(lbl: str):
+                    out = {}
+                    for nid in self._concept_keywords.get(lbl, [])[:2]:
+                        for tgt, edge in self.graph.get_outgoing(nid):
+                            tn = self.graph.get_node(tgt)
+                            if tn and tn.label:
+                                out[tn.label.lower()] = getattr(edge, "relation_type", "semantic")
+                    return out
+                _na, _nb = _nbrs(_a), _nbrs(_b)
+                _shared = [k for k in _na if k in _nb and k not in (_a, _b)]
+                if _shared:
+                    _ans = f"both {_a} and {_b} connect to {', '.join(_shared[:3])}."
+                    self._last_strategy = "analogy_mapping"
+                    self._last_responses.append(_ans)
+                    self.notify_user_idle()
+                    return _ans
+                _va, _vb = self._glove_vector(_a), self._glove_vector(_b)
+                if _va is not None and _vb is not None:
+                    _sim = float(np.dot(_va, _vb))
+                    _a_top = list(_na.keys())[:2]
+                    _b_top = list(_nb.keys())[:2]
+                    _bits = []
+                    if _a_top:
+                        _bits.append(f"{_a} links to {', '.join(_a_top)}")
+                    if _b_top:
+                        _bits.append(f"{_b} links to {', '.join(_b_top)}")
+                    if _bits:
+                        _ans = (f"{'; '.join(_bits)} — "
+                                f"{'close' if _sim >= 0.35 else 'distant'} structural match ({_sim:.2f}).")
+                        self._last_strategy = "analogy_mapping"
+                        self._last_responses.append(_ans)
+                        self.notify_user_idle()
+                        return _ans
         if recall_topic:
             # Cross-check: get question type to filter false positives
             try:
-                qtype, _ = self.pfc_workspace.detect_question_type(
-                    user_input, concept_pos=getattr(self, '_concept_pos', None))
+                qtype = _pfc_qtype
                 # Only enter recall mode for non-introductory question types
                 # Introduction/greeting/what_is/tell_me/general are about new info
                 recall_blocklist = {"introduction", "greeting", "wellbeing", 
