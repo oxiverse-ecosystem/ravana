@@ -1893,3 +1893,36 @@ Also observed and NOT a regression: this run produced the fallback joke because 
 probe store was fresh (0 nodes) — the joke generator needs seeded concepts, and the
 bistociation test skips without the ConceptNet ontology. Variance in the instrument's
 input, not a change in behaviour.
+
+## Phase 29 - PRE-FLIGHT (measured, not implemented): the title check is the right mechanism
+
+The wrong-sense blocker is "the store records `source` but no page title". Before
+asking for a schema change, the mechanism was validated against the live API:
+
+| request | page title | head | key head | verdict |
+|---|---|---|---|---|
+| `Global` | **Global** | global | global | same -> not flagged |
+| `Global_Cornell` | **Global Cornell** (missing page) | cornell | global | **different -> flagged** |
+| `Bees` | **Bee** (redirect) | bee | bee (stem) | same -> not flagged |
+
+Two things follow, and both matter:
+
+1. **The head comparison is the right test.** `Bees -> Bee` passes on a stem match
+   (otherwise every plural key would be refused), and `Global Cornell` fails on a
+   real head mismatch. That is exactly the discrimination a heuristic could not
+   give: "the Sun" inside the light definition would have been a false positive for
+   an entity-mention rule, while a title-head rule looks at what the PAGE is about.
+2. **The row did not come from the Wikipedia path.** `Global` resolves to itself, so
+   the Cornell sentence arrived through a search SNIPPET whose title would have been
+   something like "Global Cornell | Cornell …". Recording the result title at
+   `_write_definition` and comparing heads at read time therefore catches it, and
+   the fix belongs where snippets are ingested.
+
+**Why it is not implemented here.** The write path is `_write_definition` with five
+call sites, and the durable store is an append-only JSONL whose rows are also
+rebuilt into `DefinitionView` at boot. Adding a `title` field is backward-compatible
+(JSON key, absent in old rows -> fail-open) but it touches the store schema, the
+writer signature, and every call site. That is a session of its own, and it is the
+kind of change whose failure mode - a field silently dropped, exactly the
+`__getstate__` lesson from the reconstruction work - is only visible after a boot
+cycle. Handing it a validated design is better than half-landing it.
