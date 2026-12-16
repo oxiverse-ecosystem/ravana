@@ -55,15 +55,24 @@ def repeat(eng) -> dict:
     return {"q": q, "a1": a1, "a2": a2, "similarity": round(ratio, 3)}
 
 
+def _affect_snapshot(eng):
+    # the state lives on _affect_state (Phase 42); `_affect` is the ACCESSOR, so
+    # reading it here returned a bound method and made the probe look like it had
+    # no state at all.
+    st = getattr(eng, "_affect_state", None)
+    if st is None:
+        return None
+    return {"v": round(st.mood_v, 3), "a": round(st.mood_a, 3),
+            "emotion_v": round(st.emotion_v, 3), "label": st.label()}
+
+
 def affect(eng) -> dict:
-    before = getattr(eng, "affect_state", None) or getattr(eng, "_affect", None)
+    before = _affect_snapshot(eng)
     snap = dict(before) if isinstance(before, dict) else str(before)
     r1 = eng.process_turn("i'm really low today, nothing is working")
-    mid = getattr(eng, "affect_state", None) or getattr(eng, "_affect", None)
-    mid_snap = dict(mid) if isinstance(mid, dict) else str(mid)
+    mid_snap = _affect_snapshot(eng)
     r2 = eng.process_turn("what should i do about the leak in my roof?")
-    after = getattr(eng, "affect_state", None) or getattr(eng, "_affect", None)
-    after_snap = dict(after) if isinstance(after, dict) else str(after)
+    after_snap = _affect_snapshot(eng)
     return {"before": snap, "said": r1, "after_affect_turn": mid_snap,
             "next_answer": r2, "after_next": after_snap}
 
@@ -74,14 +83,18 @@ def curiosity(eng) -> dict:
     r2 = eng.process_turn("i don't know, tell me something else")
     # does it come back to the gap it just raised?
     r3 = eng.process_turn("so what were you going to ask me?")
-    tracker = getattr(eng, "_gap_tracker", None) or getattr(eng, "gap_tracker", None)
+    # Phase 43: the persistent record is the gap LEDGER, not the tracker's queue.
     pending = None
-    if tracker is not None:
-        for attr in ("pending", "gaps", "_gaps"):
-            v = getattr(tracker, attr, None)
-            if v:
-                pending = len(v) if hasattr(v, "__len__") else str(v)[:120]
-                break
+    lg = None
+    acc = getattr(eng, "_gap_ledger", None)
+    if acc is not None:
+        try:
+            lg = acc()
+        except Exception:
+            lg = None
+    if lg is not None:
+        rows = [(g.term, g.status, g.attempts) for g in lg.gaps.values()]
+        pending = rows[:5] if rows else None
     return {"turn1": r1, "asked_a_question": asked, "turn2": r2,
             "turn3": r3, "pending_gaps": pending}
 
