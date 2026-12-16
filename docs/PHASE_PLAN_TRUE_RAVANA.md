@@ -1700,3 +1700,40 @@ i am so happy today      -> oh nice. glad you're feeling happy. what's behind it
 i am anxious about the exam -> i hear you. feeling anxious is a lot. what's behind it?
 the weather changed suddenly -> got it - weather. what brought that up?   (not a feeling)
 ```
+
+## Phase 24 - RESULT: a page's heading is not an answer
+
+Re-ran the 20-turn probe after the phase stack (runtime templates 6 -> **4/20**,
+echo 1, leak 0) and the transcript showed a new defect:
+
+```
+U: what is basalt used for?
+A: Basalt is a dark-coloured volcanic rock rich in magnesium and iron. Listed
+   Below Are 7 Different Ways in Which Basalt Can Be Used #1. [source: ...]
+```
+
+The page's heading and a list marker were read out as part of the answer.
+
+**Rule:** the prose about the subject is the answer; the page's own structure is
+not. `_drop_page_furniture` walks the snippet's sentences and STOPS at the first
+heading - Title-Case dominance (>=60% of words capitalised, 3+ words), a bare list
+marker (`#1`), a page-navigation phrase (read more / click here / advertisement /
+contents), or a sentence with no final punctuation. Stopping (rather than skipping)
+means prose before a heading survives and nothing after it does.
+
+```
+before: "Basalt is a dark-coloured volcanic rock ... Listed Below Are 7 Different
+         Ways in Which Basalt Can Be Used #1."
+after:  "Basalt is a dark-coloured volcanic rock rich in magnesium and iron."
+control (must survive): "A river is a stream of water. It flows downhill. It can
+         flood after heavy rain."   -> unchanged
+```
+
+The spoken `[source: ...]` tag is deliberately NOT touched: the code documents it
+as a product decision (provenance for the user), and the register memo's rule -
+speak the warrant when the listener asks or when reliability is contested - does
+not override an explicit product choice. Recorded here so a later session does not
+"fix" it by accident.
+
+Pinned in `tests/unit/test_web_furniture.py` (furniture dropped, multi-sentence
+prose preserved, navigation phrase dropped).
