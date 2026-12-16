@@ -9558,8 +9558,27 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         Never a synonym swap and never authored prose: a second stored definition,
         or a composed answer built from propositions about the same subject.
         """
+        import difflib
         sl = self._speech_ledger()
         turn = int(getattr(self, "turn_count", 0) or 0)
+        recent = sl.recently_said_about(subject, turn) if sl is not None else []
+        prior_texts = [p for p in ([current] + list(recent)) if p]
+
+        def _too_similar(cand: str) -> bool:
+            clow = cand.lower().strip()
+            for p in prior_texts:
+                plow = p.lower().strip()
+                if not plow:
+                    continue
+                # A longer/shorter variant that shares the same opening sentence
+                # (e.g. a 583-char Wikipedia paragraph whose first 171 chars are
+                # identical to `current`) will truncate to the exact same reply.
+                if (len(plow) >= 30 and plow in clow) or (len(clow) >= 30 and clow in plow):
+                    return True
+                if difflib.SequenceMatcher(None, clow, plow).ratio() >= 0.75:
+                    return True
+            return False
+
         # 1) another definition the store holds for this subject
         try:
             # `_definitions` is a DefinitionView (read-only projection); the
@@ -9578,7 +9597,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 elif isinstance(d, str):
                     t = d
                 t = (t or "").strip()
-                if not t or t == current:
+                if not t or t == current or _too_similar(t):
                     continue
                 if sl is not None and sl.was_said(subject, t, turn):
                     continue
@@ -9588,12 +9607,47 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # 2) a composed answer from propositions about the subject
         try:
             comp = self._composed_answer(subject, getattr(self, "_last_user_input", "") or "")
-            if comp and comp.strip() != current:
+            if comp and comp.strip() != current and not _too_similar(comp.strip()):
                 if sl is None or not sl.was_said(subject, comp, turn):
                     return comp.strip()
         except Exception:
             pass
         return ""
+
+    def _enforce_variety_at_emission(self, response: str, user_input: str) -> str:
+        """Apply SpeechLedger variety across all definition/knowledge strategies.
+
+        MEASURED DEFECT (Phase 49): `definition_with_assoc` bypassed
+        `brain_regions.py`'s `consult_internal` variety check, so `what is gravity?`
+        repeated verbatim with a `[source: ...]` tag even when 3 definitions were
+        stored. Enforcing at emission ensures every definition path uses
+        `_variety_alternative` or marks redundancy with `as before,`.
+        """
+        if not response:
+            return response
+        strat = getattr(self, "_last_strategy", None) or ""
+        if strat not in ("definition_with_assoc", "web_direct_answer", "internal_knowledge"):
+            return response
+        sl = self._speech_ledger()
+        if sl is None:
+            return response
+        subj = (getattr(self, "_last_subject", None) or "").strip().lower()
+        if not subj:
+            return response
+        turn = int(getattr(self, "turn_count", 0) or 0)
+        core = re.sub(r"\n?\[source:[^\]]+\]\s*$", "", response).strip()
+        if not core or core.lower().startswith("as before,"):
+            return response
+        if sl.was_said(subj, core, turn):
+            alt = self._variety_alternative(subj, core)
+            if alt:
+                sl.record(subj, alt, turn)
+                return alt
+            marked = f"as before, {core}"
+            sl.record(subj, marked, turn)
+            return marked
+        sl.record(subj, core, turn)
+        return response
 
     # ── gap ledger (Phase 43) ───────────────────────────────────────────────
     # The old tracker POPPED a gap when it asked, so a gap lived one turn. The
@@ -10402,6 +10456,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             _prefer = getattr(self, "_prefer_composed", None)
             if _prefer is not None and not getattr(self, "_turn_closed", False):
                 response = _prefer(response, user_input)
+            _var = getattr(self, "_enforce_variety_at_emission", None)
+            if _var is not None:
+                response = _var(response, user_input)
             _pro = getattr(self, "_fix_dangling_pronoun", None)
             if _pro is not None:
                 response = _pro(response, user_input)

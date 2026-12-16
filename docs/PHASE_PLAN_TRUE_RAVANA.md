@@ -2757,3 +2757,38 @@ retuning was warranted.
 Falsifier (`tests/unit/test_gap_ledger.py`): lifecycle counters and `asked_buckets`
 peak in `mid` `p_know` verified both in unit tests and in the 60-turn wild session.
 13 passed across `test_gap_ledger.py` and `test_no_silent_dead_code.py`.
+
+
+## Phase 49 - RESULT: variety's ceiling is content (and selector fixes)
+
+Measured repeat similarity across multi-definition and single-definition subjects
+in an isolated store (`scratch/verify_p49.py`, `scripts/baseline_faculties.py`):
+
+Root causes found in the SELECTOR when multiple definitions were already present:
+1. `definition_with_assoc` bypassed `brain_regions.py`'s `consult_internal` variety
+   check, so `what is gravity?` repeated `"Gravity is a fundamental force."` (with
+   a `[source: ...]` tag) even when 3 definitions were stored. Added
+   `_enforce_variety_at_emission` in `engine.py` across `definition_with_assoc`,
+   `web_direct_answer`, and `internal_knowledge`.
+2. `_variety_alternative` only checked exact string equality and exact SHA1 in
+   `SpeechLedger.was_said`, so prefix-overlapping Wikipedia paragraphs for `river`
+   (385/583 chars sharing the exact same 171-char opening sentence) were treated as
+   "different" and then truncated to the identical 171-char sentence (`SIM=1.000`).
+   Added substring/prefix overlap and `SequenceMatcher >= 0.75` filtering in
+   `_variety_alternative`.
+
+Measured after fix:
+* Multi-definition subjects:
+  - `gravity` (3 distinct defs): `SIM = 0.224` (`baseline_faculties.py`: `0.564 -> 0.236`), no marker.
+  - `basalt` (5 defs): `SIM = 0.520`, no marker.
+* Single-definition (or single-unique-lead) subjects:
+  - `quokka` (1 def): `SIM = 0.939`, keeps `"as before,"` marker.
+  - `volcano` (1 def): `SIM = 0.968`, keeps `"as before,"` marker.
+  - `river` (4 stored rows all sharing one 171-char lead sentence): `SIM = 0.969`,
+    honestly falls back to `"as before,"` marker instead of silently repeating.
+
+Falsifier (`tests/unit/test_variety_budgets.py`): multi-definition repeat drops
+below 0.6, single-definition keeps `"as before,"`, and prefix-overlapping duplicates
+are skipped. 37 passed across `test_variety_budgets.py`, `test_goal_stack.py`,
+`test_gap_ledger.py`, `test_situation_model.py`, `test_empathy_channel.py`, and
+`test_no_silent_dead_code.py`.
