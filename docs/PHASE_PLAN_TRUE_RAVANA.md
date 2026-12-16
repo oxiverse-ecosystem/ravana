@@ -1813,3 +1813,52 @@ both verified previous to this session's work.
 After the rewrite: **12 passed** across the three files. No production code changed
 in this phase - the run's only job was to say honestly where the suite stands, and
 to stop two green tests from asserting the defects the phases fixed.
+
+## Phase 27 - RESULT: the self-model ontology is real, and its four falsifiers pass
+
+Phase 25's stance clauses were fixed frames selected by `if` branches. Phase 26
+designed the replacement; this phase implemented it (`ravana/chat/self_ontology.py`)
+and wired the stakes.
+
+**The mechanism.** A `Faculty` row names the mechanisms it presupposes (`requires`),
+the mechanisms to report instead when one is missing (`shows`), a verb and a noun
+for the frame, and which frame SHAPE to use. Presence is **probed** on the live
+engine (`any(attr is not None)` for the mechanism's component attributes) - never
+asserted. A mechanism with no attributes (a sleep cycle) can never be present,
+which is how "this build does not have it" is represented without a flag somebody
+must remember to clear. The router's intro gate is derived from the same table.
+
+Verified end-to-end (fresh store, `process_turn`):
+
+```
+do you dream?      -> "i don't sleep - but a replay of what i learned is live:
+                       nothing is waiting to be replayed yet. whether that counts
+                       as dreaming is open. what do you think?"
+do you get bored?  -> "i don't get bored the way you do; what i have is a queue of
+                       things i want to learn. whether that counts as boredom is
+                       open. what do you think?"          [DATA ROW ONLY]
+do you have hopes? -> "i don't hope the way you do; ... a queue of things i want
+                       to learn ..."
+do you have regrets? -> "i don't keep a record of things i'd take back - nothing
+                       in me is set up for it ..."
+what is hope?      -> definition, unchanged (a world question is not a self probe)
+```
+
+**Falsifiers, all four passing** (`tests/unit/test_self_ontology.py`):
+1. a new faculty row answers with no code change (`boredom`);
+2. an absent requirement is declined and the real mechanism is named;
+3. a present requirement switches to the presence frame (`_goal_stack` wired ->
+   "a plan for what comes next is running");
+4. **removing `hippocampal_replay` changes the dream answer** - the test that proves
+   presence is probed rather than asserted.
+
+**Three defects found while wiring, each caught by a test or a probe:**
+* the `regret` row originally required the correction log, which IS present, so the
+  composer answered "a record of corrections is running" to "do you have regrets?".
+  A correction log is not regret: the requirement is a record of things one would
+  UNDO, which this build does not keep.
+* when the requirement was met the composer reported the SUBSTITUTE mechanism
+  (the curiosity queue) instead of the faculty's own.
+* a sibling topic branch answered "do you get bored?" first ("curious right now -
+  hopes is pulling at me") because a faculty word also trips the curiosity path;
+  the stance now runs before the sub-frames, with the reason in the code.

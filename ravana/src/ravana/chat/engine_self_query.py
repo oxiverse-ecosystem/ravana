@@ -1253,6 +1253,43 @@ class SelfQueryMixin:
                 pass
         return _out
 
+    def _experience_stance(self, text: str) -> Optional[str]:
+        """Compose a stance for an experience question from the self-model.
+
+        Nothing here asserts experience: the frame names what this instance HAS
+        (probed), names the mechanism the human analogue would need (absent by
+        construction), and leaves the experiential question open.
+        """
+        try:
+            from . import self_ontology as onto
+        except Exception:
+            return None
+        fac = onto.match(text or "")
+        if fac is None:
+            return None
+        info = onto.describe(self, fac)
+        mech = onto.MECHANISMS.get(info.get("mechanism") or "")
+        label = mech.label if mech else ""
+        # A faculty whose requirement IS present needs no absence frame: report
+        # the mechanism and its state directly.
+        if info.get("present"):
+            phrase = onto.state_phrase(info.get("mechanism") or "", info.get("state") or {})
+            if label:
+                return (f"{label} is running" + (f": {phrase}" if phrase else "") + ".")
+            return None
+        if not label:
+            frame = onto.FRAMES["absence_only"]
+            return frame.format(verb=fac.verb, noun=fac.noun or fac.name)
+        frame = onto.FRAMES.get(fac.frame, onto.FRAMES["state_live"])
+        phrase = onto.state_phrase(info.get("mechanism") or "", info.get("state") or {})
+        if fac.frame == "queue":
+            tail = f" ({phrase})" if phrase and not phrase.startswith(" (") else phrase
+            return frame.format(verb=fac.verb, label=label, state_tail=tail,
+                                noun=fac.noun or fac.name)
+        return frame.format(verb=fac.verb, label=label,
+                            state=phrase or "nothing yet",
+                            noun=fac.noun or fac.name)
+
     def _route_self_experience_impl(self, user_input: str) -> Optional[str]:
         """Experiential self-model responder (cortical midline structures).
 
@@ -1299,6 +1336,17 @@ class SelfQueryMixin:
             r"regrets?|dreams?|wishes?|hopes?|curious|curiosity|tired|body|rather|"
             r"alive|free will|conscious|secret|hobbies?|favorite|"
             r"like|love|enjoy|kind of person|describe|on\s+your\s+mind)\b", t)
+        if not _intro and re.search(r"\b(?:you|your|you're|youre)\b", t):
+            # The intro gate is built from the ontology too, or adding a faculty
+            # row would not change what the router admits (the design's first
+            # falsifier). Self-addressed only: "what is boredom?" is a world
+            # question, "do you get bored?" is a self probe.
+            try:
+                from . import self_ontology as _onto_mod
+                if re.search(r"\b(?:" + _onto_mod.faculty_words_pattern() + r")\b", t):
+                    _intro = True
+            except Exception:
+                pass
         if not _intro:
             return None
         # Johnson (1993) Source Monitoring: a query about the USER's own
@@ -1387,6 +1435,19 @@ class SelfQueryMixin:
         _mood = self._self_mood_word(valence)
         _cur = _sd.get("curious_about") or ""
 
+        # ── EXPERIENCE QUESTIONS ARE GENERATED FROM THE SELF-MODEL ──────────
+        # (Phase 26) A faculty is a data row: the mechanisms it presupposes, the
+        # mechanisms to report when one is missing, and a frame shape. Presence is
+        # PROBED on the live engine, so removing a component changes the answer and
+        # adding a row changes what the router admits -- no branch per question.
+        _stance = self._experience_stance(t)
+        if _stance is not None:
+            return _stance
+        # Placed BEFORE the sub-frames: measured, a topic branch answered
+        # "do you get bored?" first, because a faculty word also trips the
+        # curiosity path.
+
+
         # 1) "how do you feel when X" / "what makes you X" — DMN state report
         _when_m = re.search(
             r"\bhow\s+do\s+you\s+feel\s+(?:when|if)\b|\bwhat\s+makes\s+you\b"
@@ -1438,52 +1499,6 @@ class SelfQueryMixin:
             return f"no physical fear, though my state shifts {_mood} when a thread breaks. what's on your mind?"
 
         # 3) Dreams / wishes / hopes / regrets / wants.
-        if re.search(r"\b(dreams?)\b", t):
-            # ── AN EXPERIENCE QUESTION IS NOT A STATE DUMP (measured 2026-12-16)
-            # "do you dream?" answered "offline consolidation: 7 queued, 0
-            # replayed, 0 schemas promoted. do you dream?" -- bookkeeping in code
-            # vocabulary, then the question mirrored back. A person answers the
-            # yes/no SHAPE first and says what they actually have.
-            #
-            # Composed the same way the "are you alive?" branch already does it:
-            # name what this instance does have (a replay of what it learned),
-            # name the architectural fact that makes the human analogue
-            # inapplicable (it has no sleep cycle -- a seed fact about its own
-            # construction, not topic prose), and leave the experiential question
-            # open instead of asserting an answer it cannot verify.
-            #
-            # Wishes / hopes / wants are NOT handled here any more: the old
-            # fallback answered them with the replay buffer ("nothing queued yet
-            # -- consolidation happens as we talk"), a non-answer to a different
-            # question. They now fall through to the topic-grounded and
-            # honest-uncertainty paths.
-            _q = int(_sd.get("replay_buffer") or 0)
-            _r = int(_sd.get("replays") or 0)
-            if _q or _r:
-                _lead = f"{_q} waiting to be replayed, {_r} run so far"
-            else:
-                _lead = "nothing is waiting to be replayed yet"
-            return (f"i don't sleep, so nothing like a dream happens — "
-                    f"but i do go over what i learned: {_lead}. "
-                    f"whether that counts as dreaming is open. what do you think?")
-
-        # 3b) Regrets / hopes: the same stance shape as dreaming -- name what this
-        # instance actually has, and leave the experiential question open. These
-        # stay inside the self-experience router (a self-probe must not fall
-        # through to the world-answer paths), but they no longer borrow the REPLAY
-        # buffer, which answered a different question ("nothing queued yet --
-        # consolidation happens as we talk" to "do you have hopes?").
-        if re.search(r"\bregrets?\b", t):
-            return ("i don't keep a record of things i'd take back — nothing i've "
-                    "stored is marked that way. whether that counts as regret is "
-                    "open. what do you think?")
-        if re.search(r"\b(hopes?|wishes?)\b", t):
-            _cur = (_sd.get("curious_about") or "").strip()
-            _tail = f", and right now it's {_cur}" if _cur else ""
-            return (f"i don't hope the way you do; what i have is a queue of things "
-                    f"i want to learn{_tail}. whether that counts as hope is open. "
-                    f"what do you think?")
-
         # 4) Counterfactual / hypothetical selves (DMN simulation).
         if re.search(r"\b(rather|body|alive|human|if you)\b", t):
             _holds = []
