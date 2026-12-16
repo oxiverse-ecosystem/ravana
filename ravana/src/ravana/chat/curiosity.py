@@ -51,7 +51,7 @@ these those who whom whose which what when where why how
 is are was were be been being am do does did done have has had having
 can could will would shall should may might must
 not no never none nobody nothing yes yeah yep nope ok okay hmm oh ah um uh
-just very really quite too also only even still yet again more most much many
+just very really quite pretty rather too also only even still yet again more most much many
 some any all both each every few other another such same own other
 im ive id ill youre theyre dont doesnt didnt cant couldnt wont wouldnt isnt
 thanks thank please sorry hi hello hey bye goodbye

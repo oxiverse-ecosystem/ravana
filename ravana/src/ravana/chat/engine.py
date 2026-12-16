@@ -3749,6 +3749,23 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             except Exception:
                 pass
 
+        # (0b) Progressive/wrapped self-activity recall:
+        # "what did i say i've been learning?" -> match `does:learn` in pf.facts.
+        _m_act_prog = re.search(
+            r"\bwhat\s+(?:did\s+i\s+say\s+i(?:\s+have)?|have\s+i|am\s+i)\s+"
+            r"(?:been\s+)?([a-z]{3,}ing)\b", q)
+        if _m_act_prog and pf is not None:
+            _v_ing = _m_act_prog.group(1).lower()
+            try:
+                from .user_model import canonical_activity_attr as _caa
+                _slot = _caa("does", _v_ing)
+            except Exception:
+                _slot = f"does:{_v_ing}"
+            for _k, _f in pf.facts.items():
+                if (isinstance(_k, tuple) and len(_k) == 3 and _k[0] == "i"
+                        and _k[1] == _slot and not getattr(_f, "superseded", False)):
+                    return f"you {_f.value}."
+
         # ── (0) META-IDENTITY query: answer from RAVANA's LIVE model of the
         # USER (Bug 5, round 2026-08-15T1537Z). Queries like "do i seem like
         # a real person to you" / "what am i to you" / "tell me something
