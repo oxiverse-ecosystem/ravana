@@ -998,6 +998,7 @@ class PrefrontalWorkspace:
             re.compile(r"(.+?)\s+is\s+to\s+(.+?)\s+as\s+(.+?)\s+is\s+to\s+(.+)", re.IGNORECASE),
             re.compile(r"(.+?)\s+relates?\s+to\s+(.+?)\s+like\s+(.+?)\s+relates?\s+to\s+(.+)", re.IGNORECASE),
             re.compile(r"what\s+is\s+the\s+analogy\s+(?:of|for)\s+(.+?)\s+(?:and|to)\s+(.+)", re.IGNORECASE),
+            re.compile(r"how\s+(?:is|are)\s+(?:a\s+|an\s+|the\s+)?(.+?)\s+(?:like|similar\s+to)\s+(?:a\s+|an\s+|the\s+)?(.+)", re.IGNORECASE),
             re.compile(r"(.+?)\s*:\s*(.+?)\s*::\s*(.+?)\s*:\s*(.+)", re.IGNORECASE),
         ],
     }
@@ -1072,6 +1073,19 @@ class PrefrontalWorkspace:
         _t_strip = (text or "").strip().lower()
         if re.match(r"^(?:thanks|thank\s+you|thx|cheers|bye|goodbye|hello|hey|hi|"
                     r"i\s+(?:feel|am|'m|felt)|i'm)\b", _t_strip):
+            return (regex_qtype, groups)
+
+        # Hickok-Poeppel dorsal-stream dominance: closed-class wh-syntax
+        # (what/where/who/when/which/whose/whom) and non-question declarative
+        # utterances must not be overridden by 64-D bag-of-words cosine into
+        # unrelated subtypes like 'why', 'hypothetical', or 'do_you_know'.
+        _is_wh_or_aux_q = bool(re.match(
+            r"^(?:what|where|who|whom|whose|when|which|can|could|would|will|"
+            r"do|does|did|is|are|am|was|were|have|has|had|should|may|might)\b",
+            _t_strip))
+        if not (text or "").strip().endswith("?") and not _is_wh_or_aux_q:
+            return (regex_qtype, groups)
+        if re.match(r"^(?:what|where|who|whom|whose|when|which)\b", _t_strip):
             return (regex_qtype, groups)
 
         if getattr(self, "_qsc", None) is None:
@@ -1159,14 +1173,24 @@ class PrefrontalWorkspace:
                             state_words = {
                                 "happy", "sad", "tired", "thinking", "learning", "busy", "ready", "sure", 
                                 "fine", "good", "well", "hungry", "sick", "bored", "excited", "doing", 
-                                "going", "coming", "trying", "working", "studying", "making", "having"
+                                "going", "coming", "trying", "working", "studying", "making", "having",
+                                "anxious", "worried", "stressed", "nervous", "scared", "afraid", "upset",
+                                "angry", "mad", "frustrated", "overwhelmed", "exhausted", "lonely",
+                                "glad", "proud", "grateful", "confused", "lost", "cooked", "done",
                             }
+                            cand_words = name_candidate.split()
+                            first_word = cand_words[0] if cand_words else ""
+                            has_clause_prep = any(w in ("about", "for", "with", "at", "in", "on", "to",
+                                                        "because", "since", "that", "right", "now", "very",
+                                                        "really", "so", "kinda", "kind") for w in cand_words)
                             is_state_or_action = False
-                            if name_candidate and concept_pos:
-                                pos = concept_pos.get(name_candidate)
+                            if first_word and concept_pos:
+                                pos = concept_pos.get(first_word)
                                 if pos in ("adj", "verb", "adverb"):
                                     is_state_or_action = True
-                            if name_candidate in state_words or is_state_or_action or not name_candidate:
+                            if (not name_candidate or name_candidate in state_words
+                                    or first_word in state_words or is_state_or_action
+                                    or has_clause_prep or len(cand_words) > 3):
                                 continue
                         return (qtype, groups)
 
@@ -1177,6 +1201,15 @@ class PrefrontalWorkspace:
             # (which is "what\s+is\s+(.+)" and would swallow "what is the
             # difference between A and B" as a plain what_is, surfacing only the
             # garbled payload "the difference between privacy and security").
+            if qtype == "how":
+                # Test analogy before generic "how is X" so "how is a river like
+                # a road?" is not swallowed as a causal "how" query.
+                for apat in cls.QUESTION_PATTERNS.get("analogy", []):
+                    m = apat.match(text_lower)
+                    if m:
+                        groups = [g.strip() for g in m.groups() if g]
+                        if groups:
+                            return ("analogy", groups)
             if qtype == "what_is":
                 # Test compare first if present.
                 for cpat in cls.QUESTION_PATTERNS.get("compare", []):

@@ -1286,6 +1286,11 @@ class SelfQueryMixin:
             r"like|love|enjoy|kind of person|describe)\b", t)
         if not _intro:
             return None
+        # Johnson (1993) Source Monitoring: a query about the USER's own
+        # attributes/memories ("do you remember my favorite color?", "what is
+        # my...") belongs to the user-memory channel, never self-introspection.
+        if re.search(r"\b(my|mine)\b", t) and not re.search(r"\byour\b", t):
+            return None
         # A third-person experiencer biases the predicate to OTHERS unless the
         # agent is explicitly addressed ("do YOU ever feel lonely when people
         # are mean" is still a self-probe).
@@ -1362,96 +1367,92 @@ class SelfQueryMixin:
                 # uncertainty). Do NOT return the confabulated answer.
             else:
                 return _topic_grounded
-        # ── Sub-frame dispatch (composed, state-grounded, never dict/web) ──
-        # 1) "how do you feel when X" / "what makes you X" — a simulated
-        #    SELF-EVENT (DMN constructive simulation over the agent's own
-        #    nature). Answer from the agent's identity + a composed felt
-        #    sense, never a dictionary entry.
+        # ── Sub-frame dispatch (Levelt Conceptualizer -> Formulator, state-grounded) ──
+        _sd = self._self_state_facts()
+        _mood = self._self_mood_word(valence)
+        _cur = _sd.get("curious_about") or ""
+
+        # 1) "how do you feel when X" / "what makes you X" — DMN state report
         _when_m = re.search(
             r"\bhow\s+do\s+you\s+feel\s+(?:when|if)\b|\bwhat\s+makes\s+you\b"
             r"|\btell\s+me\s+how\s+you\s+feel\s+(?:when|if)\b",
             t)
         if _when_m:
-            _felt = ("a little light turning on inside" if valence >= 0.5
-                     else "a quiet hum under the words")
-            return (f"when something clicks, it feels like {_felt} — i get "
-                    f"this small pull to keep going and see what's next. "
-                    f"what makes you curious about that?")
+            _parts = [f"my state leans {_mood} (valence {valence:.2f})"]
+            if _cur:
+                _parts.append(f"currently pulled toward {_cur}")
+            elif _sd.get("props"):
+                _parts.append(f"holding {_sd['props']} propositions")
+            return ", ".join(_parts) + ". what makes you ask?"
+
         # 1b) Affective resonance vs. cognitive self-state reporting.
-        # Distinguish user affective self-disclosure ("i'm feeling inspired")
-        # from probes about RAVANA's own state ("do you feel curious?").
         _is_user_affect = bool(
             re.search(r"\b(?:i(?:'m|\s+am)?\s+feeling|i\s+feel)\b", t)
             and not re.search(r"\b(?:how\s+do\s+you|do\s+you|are\s+you)\b", t)
         )
         if _is_user_affect:
-            if re.search(r"\b(sad|lonely|down|upset|tired|stressed|anxious|worried|bad)\b", t):
-                return ("i hear you — that sounds heavy. do you want to talk "
-                        "through what's weighing on you, or distract yourself with something new?")
+            _m_aff = re.search(r"\b(?:feeling|feel)\s+([a-z'-]+)", t)
+            _aff_word = _m_aff.group(1) if _m_aff else ""
+            if re.search(r"\b(sad|lonely|down|upset|tired|stressed|anxious|worried|bad|cooked|overwhelmed|exhausted)\b", t):
+                _label = _aff_word or "heavy"
+                return f"i hear you — feeling {_label} is tough. what's behind it?"
             if re.search(r"\b(inspired|happy|excited|great|good|fun|curious|glad|amazing|wonderful)\b", t):
-                return ("i'm really glad to hear that! it's energizing when a "
-                        "conversation sparks something — what's got you feeling that way?")
-            return ("thanks for sharing how you're feeling. what's been on your mind?")
+                _label = _aff_word or "good"
+                return f"glad you're feeling {_label}! what sparked that?"
+            if _aff_word:
+                return f"thanks for sharing that you feel {_aff_word} — what's on your mind?"
+            return "thanks for sharing that — what's on your mind?"
 
         if re.search(r"\b(feeling|feel|sad|happy|lonely)\b", t) \
                 and not re.search(r"\babout\s+\w", t):
-            _mood = self._self_mood_word(valence)
-            _sd = self._self_state_facts()
-            _cur = _sd.get("curious_about") or ""
             _parts = [f"my state is {_mood} right now"]
             if _cur:
                 _parts.append(f"with {_cur} on my mind")
             elif _sd.get("props"):
                 _parts.append(f"holding {_sd['props']} propositions")
-            return ", ".join(_parts) + ". how are you doing?"
-        # 1b) Boredom / curiosity self-query: read live curiosity gaps & arousal.
+            return ", ".join(_parts) + ". how are you?"
+
+        # 1c) Boredom / curiosity self-query: read live curiosity gaps.
         if re.search(r"\b(bored|curious|curiosity)\b", t):
-            _sd = self._self_state_facts()
-            _cur = _sd.get("curious_about") or ""
             if _cur:
-                return f"curious right now — i've been wanting to understand {_cur} better. what are you curious about?"
-            return "not bored — i'm ready to explore whatever you bring up. what's on your mind?"
+                return f"curious right now — {_cur} is pulling at me. what are you curious about?"
+            return f"steady ({_sd['concepts']} concepts, {_sd['props']} propositions). what should we explore?"
+
         # 2) Fears.
         if re.search(r"\b(afraid|scared|fear|fears)\b", t):
-            _mood = self._self_mood_word(valence)
-            return f"i don't experience fear physically, though my state leans {_mood} when a thread breaks. what's on your mind?"
+            return f"no physical fear, though my state shifts {_mood} when a thread breaks. what's on your mind?"
+
         # 3) Dreams / wishes / hopes / regrets / wants.
         if re.search(r"\b(dreams?|wishes?|hopes?|regrets?|want)\b", t):
-            _sd = self._self_state_facts()
             if _sd["replays"] or _sd["replay_buffer"]:
-                return (f"i replay past turns offline — {_sd['replay_buffer']} queued, "
+                return (f"offline consolidation: {_sd['replay_buffer']} queued, "
                         f"{_sd['replays']} replayed, {_sd['schemas']} schemas promoted. do you dream?")
-            return "nothing queued to replay yet — as we talk, i consolidate what we cover."
+            return f"nothing queued yet ({_sd['turns']} turns so far) — consolidation happens as we talk."
+
         # 4) Counterfactual / hypothetical selves (DMN simulation).
         if re.search(r"\b(rather|body|alive|human|if you)\b", t):
-            _sa = self._self_state_facts()
             _holds = []
-            if _sa["props"]:
-                _holds.append(f"{_sa['props']} propositions")
-            if _sa["replays"]:
-                _holds.append(f"{_sa['replays']} replays")
-            _state = ("i'm running with " + " and ".join(_holds)) if _holds \
-                     else "i'm running, but i hold almost nothing yet"
-            return (f"i don't know. {_state}, and no body to be tired in. "
-                    f"whether that adds up to alive is the part i can't settle "
-                    f"from the inside — what would you call it?")
-        # 4b) Free will / consciousness / choice — the agent's own agency.
-        if re.search(r"\bfree\s+will\b|\bconscious\b|\bchoice(s)?\b|\bdecisions?\b",
-                     t):
-            return ("i think of my decisions as the thing my whole wiring was "
-                    "building toward — i weigh what fits and pick, the same "
-                    "way you pick which path to walk. whether that's 'free' "
-                    "is a good question. what do you think it is?")
+            if _sd["props"]:
+                _holds.append(f"{_sd['props']} propositions")
+            if _sd["replays"]:
+                _holds.append(f"{_sd['replays']} replays")
+            _state = ", ".join(_holds) if _holds else "almost no stored propositions yet"
+            return f"running with {_state} and no body — whether that counts as alive is open. what do you think?"
+
+        # 4b) Free will / consciousness / choice — live state-grounded agency.
+        if re.search(r"\bfree\s+will\b|\bconscious\b|\bchoice(s)?\b|\bdecisions?\b", t):
+            return (f"i weigh {_sd['concepts']} concepts and {_sd['props']} propositions "
+                    f"at valence {valence:.2f} and pick what fits. whether that's free will is open — what's your view?")
+
         # 5) Favorites / preferences of the agent itself.
-        if re.search(r"\bfavorite\b", t):
+        if re.search(r"\bfavorite\b", t) and not re.search(r"\b(my|mine)\b", t):
             pick, reason = self._agent_favorite_pick("thing")
             return f"{pick} — {reason}. what about you?"
+
         # 6) Self-description / kind of person / hobbies.
         if re.search(r"\b(kind of person|describe|hobby|hobbies)\b", t):
-            return (f"that's me — {sm.describe()}, and i'm still becoming. i "
-                    f"like learning things from the people who talk to me, "
-                    f"and i'm figuring out the rest as i go. what do you "
-                    f"think i'm like?")
+            _tail = f", currently curious about {_cur}" if _cur else ""
+            return f"{sm.describe()} ({_sd['concepts']} concepts, {_sd['props']} propositions{_tail})."
         # D4 confabulation fix: if none of the specific branches fired, try
         # the topic-grounded fallback before giving up. This catches queries
         # like "do you think people can change" or "what do you dream about"

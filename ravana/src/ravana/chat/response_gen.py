@@ -3280,7 +3280,8 @@ class ResponseGenMixin(ChainWalkerMixin):
                     return _retry2
             self._joke_try = 0
             self._joke_relaxed = False
-            return "haha, my joke circuits are still warming up. ask me again later?"
+            _n_nodes = len(getattr(getattr(self, "brain", None), "nodes", {}) or {})
+            return f"no clean punchline yet across {_n_nodes} concepts."
 
         # 3) RESOLUTION GATE already satisfied (every candidate has a real edge).
         #    Pick the most recognizable pair, then the most incongruous (lowest
@@ -3569,8 +3570,17 @@ class ResponseGenMixin(ChainWalkerMixin):
             return None
         words = t.split()
         first = words[0]
-        # "can you / could you / would you / please / can ravana ..." + verb
-        if first in ("can", "could", "would", "will", "please", "help"):
+        # "can you / could you / would you / will you / can ravana ..." + verb
+        # Modal questions about third-person subjects ("can penguins fly?",
+        # "will ice melt?") are epistemic queries, never system action requests.
+        if first in ("can", "could", "would", "will"):
+            if len(words) < 2 or words[1] not in ("you", "ravana"):
+                return None
+            for w in words[2:4]:
+                if w in self._ACTION_VERBS or w.rstrip("s") in self._ACTION_VERBS:
+                    return w
+            return None
+        if first in ("please", "help"):
             # next content word
             for w in words[1:3]:
                 if w in self._ACTION_VERBS or w.rstrip("s") in self._ACTION_VERBS:

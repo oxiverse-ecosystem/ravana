@@ -281,6 +281,7 @@ from ravana.core.situation_model import SituationModel
 from ravana.core.event_schema import EventSchemaLibrary
 from ravana.core.in_prompt_reasoner import (
     answer_evaluative_framing,
+    answer_in_prompt_causal,
     answer_self_evaluation,
 )
 from ravana.ontology import DerivedOntology
@@ -7488,6 +7489,32 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         _cands = [w for w in re.findall(r"[a-z']+", _q)
                   if len(w) >= 3 and w not in _stop and w not in _TAIL_SCAFFOLD_REC]
         if not _cands:
+            # Howard & Kahana (2002) temporal-context recency: when the user
+            # asks "what did you just say?" / "what did you say just before
+            # that?" with no topical content word, retrieve the most recent
+            # non-empty reply from RAVANA's own reply buffer or history.
+            if re.search(r"\b(just|before|last|earlier|previous|prior)\b", _q):
+                _store = getattr(self, "_own_replies", {}) or {}
+                _latest = None
+                _latest_turn = -1
+                for _entries in _store.values():
+                    if not _entries:
+                        continue
+                    _e = _entries[-1]
+                    if isinstance(_e, dict) and _e.get("reply"):
+                        _t = int(_e.get("turn", 0) or 0)
+                        if _t >= _latest_turn:
+                            _latest_turn = _t
+                            _latest = _e.get("reply")
+                if _latest:
+                    return f'i said: "{_latest}"'
+                _hist = getattr(self, "conversation_history", []) or []
+                for _h in reversed(_hist):
+                    if isinstance(_h, dict) and _h.get("speaker") == "agent" and _h.get("text"):
+                        return f'i said: "{_h["text"]}"'
+                _last_r = getattr(self, "_last_responses", []) or []
+                if _last_r:
+                    return f'i said: "{_last_r[-1]}"'
             return None
         # DEFECT C/D FIX (round 2026-08-19T0625Z): retrieve by TOPICAL OVERLAP
         # with the stored reply's source utterance, not by substring match of the
@@ -7684,6 +7711,32 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         _cands = [w for w in re.findall(r"[a-z']+", _q)
                   if len(w) >= 3 and w not in _stop and w not in _TAIL_SCAFFOLD_REC]
         if not _cands:
+            # Howard & Kahana (2002) temporal-context recency: when the user
+            # asks "what did you just say?" / "what did you say just before
+            # that?" with no topical content word, retrieve the most recent
+            # non-empty reply from RAVANA's own reply buffer or history.
+            if re.search(r"\b(just|before|last|earlier|previous|prior)\b", _q):
+                _store = getattr(self, "_own_replies", {}) or {}
+                _latest = None
+                _latest_turn = -1
+                for _entries in _store.values():
+                    if not _entries:
+                        continue
+                    _e = _entries[-1]
+                    if isinstance(_e, dict) and _e.get("reply"):
+                        _t = int(_e.get("turn", 0) or 0)
+                        if _t >= _latest_turn:
+                            _latest_turn = _t
+                            _latest = _e.get("reply")
+                if _latest:
+                    return f'i said: "{_latest}"'
+                _hist = getattr(self, "conversation_history", []) or []
+                for _h in reversed(_hist):
+                    if isinstance(_h, dict) and _h.get("speaker") == "agent" and _h.get("text"):
+                        return f'i said: "{_h["text"]}"'
+                _last_r = getattr(self, "_last_responses", []) or []
+                if _last_r:
+                    return f'i said: "{_last_r[-1]}"'
             return None
         _q_set = set(_cands)
         # Search _agent_stances for a stance whose topic overlaps the query.
@@ -9401,6 +9454,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         mine_personal_facts) and refreshed after observe_user_query; see
         _record_dialogue_turn.
         """
+        # Clear any stale web-evidence payload from a prior early-return turn.
+        self._pending_web_evidence = None
         # ── Turn boundary instrumentation BEFORE any early return ───────────
         # The spike log and turn counter belong to the WRAPPER. Social replies,
         # relation questions, compound/curiosity/sense answers and the other
@@ -11340,6 +11395,17 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # ("do you know everything about X"). These are handled by pure
         # functions that never confabulate.
         try:
+            _causal_ip = answer_in_prompt_causal(user_input)
+            if _causal_ip is not None:
+                self._last_strategy = "in_prompt_causal"
+                self._last_responses.append(_causal_ip)
+                if len(self._last_responses) > 10:
+                    self._last_responses = self._last_responses[-10:]
+                self.notify_user_idle()
+                return _causal_ip
+        except Exception:
+            pass
+        try:
             _eval = answer_evaluative_framing(user_input)
             if _eval is not None:
                 self._last_strategy = "evaluative_framing"
@@ -11788,11 +11854,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # holding up with it?" is the machine mistaking a topic for a feeling.
             _personal = bool(re.search(r"\b(?:i|i'm|i've|i'd|my|our|me)\b",
                                        (_cl_txt or "").lower()))
-            _ask = ("how are you holding up with it?" if _personal
-                    else "what made you think of that?")
+            _val = 0.5
+            try:
+                _val = float(getattr(getattr(self, "emotion", None), "state", None).valence)
+            except Exception:
+                _val = 0.5
             _name = _clause or _topic
+            if _personal and _val < 0.45:
+                _ask = "how are you feeling about it?"
+            elif _name:
+                _ask = f"what's new with {_name}?" if _personal else "what brought that up?"
+            else:
+                _ask = "tell me more?"
             _resp = (f"got it — {_name}. {_ask}" if _name
-                     else "got it. tell me more about that?")
+                     else f"got it. {_ask}")
             self._last_responses.append(_resp)
             if len(self._last_responses) > 10:
                 self._last_responses = self._last_responses[-10:]
@@ -14828,7 +14903,21 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # only append the grounded evidence; no re-decision, no double execution.
         _ev = getattr(self, "_pending_web_evidence", None)
         if _ev:
-            response = self._footnote_evidence(response, _ev)
+            # Only cite web search if the reply isn't an honest-uncertainty
+            # abstention or a user-memory recall (those didn't use web results).
+            _low_r = (response or "").lower()
+            _strat = getattr(self, "_last_strategy", "") or ""
+            _non_web = (
+                "not sure about that" in _low_r
+                or "don't have a solid grasp" in _low_r
+                or "you mentioned:" in _low_r
+                or "i'll remember" in _low_r
+                or _strat in ("internal_knowledge", "internal_definition",
+                              "consult_internal", "personal_disclosure",
+                              "episodic_recall")
+            )
+            if not _non_web:
+                response = self._footnote_evidence(response, _ev)
             # Cleared immediately after the append -- a stale payload must not
             # survive into the next turn (asserted by the adjacency test).
             self._pending_web_evidence = None

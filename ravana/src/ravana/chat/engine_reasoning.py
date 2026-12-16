@@ -2103,8 +2103,8 @@ class ReasoningMixin:
         # cat") carry no new disclosure proposition and still fall through to
         # the episodic-remember recall path below.
         _has_self_disclosure_prop = bool(re.search(
-            r"\b(i\s+(love|like|hate|enjoy|prefer|am|feel|have)|my\s+(favorite|"
-            r"name)\s+is|my\s+\w+\s+is)\b", q))
+            r"\b(i\s+(love|like|hate|enjoy|prefer|am|feel|have)|"
+            r"my\s+(?:\w+\s+){1,3}(?:is|are))\b", q))
         if re.search(r"\b(remember|remind me)\b", q) and _has_self_disclosure_prop:
             # Intentional encode directive: treat as a self-disclosure statement.
             return True
@@ -2414,7 +2414,16 @@ class ReasoningMixin:
                             (user_input or "").lower(),
                         )
                         if _poss_ack:
-                            ack = f"got it — your {_poss_ack.group(1)}. how are you holding up with it?"
+                            _noun = _poss_ack.group(1)
+                            _val = 0.5
+                            try:
+                                _val = float(getattr(self.emotion.state, "valence", 0.5))
+                            except Exception:
+                                pass
+                            if _val < 0.45:
+                                ack = f"got it — your {_noun}. what happened with it?"
+                            else:
+                                ack = f"noted — your {_noun}."
                         else:
                             ack = _reflective_ack_from_vad(self)
             elif parsed[0] == "favorite":

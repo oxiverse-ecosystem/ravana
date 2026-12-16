@@ -2371,7 +2371,7 @@ class UserModel:
                                                 source="seed_regex")
 
         def _split_possessive_attr(attr: str):
-            """D6 (round 2026-08-08b-d): 'my partner's name is theo' must model
+            r"""D6 (round 2026-08-08b-d): 'my partner's name is theo' must model
             an ENTITY (partner) and its attribute (name), not collapse onto the
             user's own self-profile. The multi-word attr pattern
             (r'\bmy\s+(...)\s+is\s+...') captures 'partner's name' as one attr
