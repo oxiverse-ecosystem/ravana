@@ -2395,3 +2395,54 @@ after:  why does any of this matter? -> [ground_query] deictic -> focus topic
 
 6 tests in `test_dialogue_focus.py`, including the two that pin this hotfix: the
 surface text must survive untouched, and a topic may never exceed four words.
+
+## Phase 41a - RESULT: the situation model segments the conversation, and returns are not shifts
+
+Research synthesis in `docs/research/FOUR_FACULTIES.md`; the four full reviews (~176 KB)
+are committed under `docs/research/reports/`. Baselines in
+`scratch/baseline_faculties.json`.
+
+`ravana/chat/situation_model.py`:
+* a **forward model** `T[(relation, entity_class)] -> P(next relation)`, learned online,
+  with a pooled fallback row;
+* **prediction error** `PE = 1 - P(observed | current)` standardised against the last
+  three observations, so the threshold is adaptive (Reynolds, Zacks & Braver 2007: a
+  boundary is prediction error above threshold in the current event model, not absolute
+  novelty);
+* a boundary needs BOTH `z > 2.0` AND the proposition being unabsorbable by slot
+  substitution (the Reynolds condition);
+* on a boundary the frame is flushed to an **episode archive** and re-seeded (Swallow,
+  Zacks & Abrams 2009: encoding is gated at boundaries);
+* the turn is classified `continue / retain / shift / resume` against the frame that was
+  CURRENT, per centering theory.
+
+Measured on a 6-turn probe (4 turns of one thread, one genuine topic change, one
+return):
+
+```
+U: why do rivers flood?                            | continue b=0 pe=0.00
+U: and how does that affect the farmland ...       | retain   b=0 pe=0.00
+U: what about the soil that gets left behind?      | retain   b=0 pe=0.00
+U: so what happens to the towns downstream?        | retain   b=0 pe=0.00
+U: quantum entanglement is spooky                  | ----     b=1 pe=1.00   <- boundary
+U: why do rivers flood?                            | resume   b=0 pe=1.00   <- return
+```
+
+**Three defects were found and fixed while wiring it, each by measurement:**
+1. With a perfectly predicted history, `sd = 0` skipped the standardisation and every
+   surprise scored `z = 0` -- the detector could never fire on a well-learned sequence,
+   which is exactly when a real boundary matters. The sd is now floored.
+2. Keying the forward model **only** on the entity class made it blind to novel
+   entities (no row -> `PE = 0` -> no boundary, the case segmentation exists for). A
+   pooled row is learned alongside the specific one.
+3. The transition was classified AFTER the frame reset, so boundary turns reported
+   "continue" against an empty frame. It now classifies against the frame just closed.
+   And a return to an archived topic restores that frame as `resume` -- the case a
+   lexical-distance classifier gets wrong by construction.
+
+**The falsifier holds** (`tests/unit/test_situation_model.py`): a lexically novel turn
+in the PREDICTED relation does not segment (`pe < 0.5`, `boundary=False`) while a turn
+with the same lexical novelty in an UNPREDICTED relation does (`pe = 1.0`,
+`boundary=True`). If those two fired equally the detector would be measuring novelty,
+not prediction error, and the mechanism would be refuted. 13 tests pass across the
+situation model and dialogue focus.

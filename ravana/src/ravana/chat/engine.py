@@ -9536,6 +9536,53 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             return text
 
+    # ── situation model (Phase 41) ──────────────────────────────────────────
+    # A turn-local system cannot tell a continuation from a topic change. The
+    # situation model predicts the next turn's relation from the current one and
+    # segments the conversation when the prediction fails (Zacks et al. 2007;
+    # Reynolds, Zacks & Braver 2007). Question type stands in for the relation
+    # being sought -- a closed-class structural mapping, not authored content.
+    _QTYPE_RELATION = {
+        "why": "causes", "how": "process", "what_is": "is_a",
+        "tell_me": "is_a", "compare": "contrast", "do_you_know": "knows",
+        "hypothetical": "would", "general": "state",
+    }
+
+    def _situation_state(self):
+        sm = getattr(self, "_situation", None)
+        if sm is None:
+            try:
+                from .situation_model import SituationModel
+            except Exception:
+                return None
+            sm = SituationModel()
+            self._situation = sm
+            self._situation_last = None
+        return sm
+
+    def _observe_situation(self, user_text: str) -> None:
+        sm = self._situation_state()
+        if sm is None:
+            return
+        try:
+            low = (user_text or "").strip().lower()
+            qtype = "general"
+            m = re.match(r"^\s*(why|how|what|who|where|when)\b", low)
+            if m:
+                qtype = {"what": "what_is"}.get(m.group(1), m.group(1))
+            elif low.startswith(("tell me", "describe", "explain")):
+                qtype = "tell_me"
+            elif " or " in low and "?" in low:
+                qtype = "compare"
+            relation = self._QTYPE_RELATION.get(qtype, "state")
+            topic = ""
+            st = getattr(self, "_focus_state", None)
+            if st is not None:
+                topic = (st.topic or "") or (st.entity or "")
+            self._situation_last = sm.observe(relation, topic, "")
+        except Exception:
+            pass
+
     def _focus_deictic_subject(self, text: str) -> str:
         """The previous topic, when this turn refers back with that/this/it.
 
@@ -10167,6 +10214,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._source_gate_ctx = None
         try:
             self._observe_references(user_input, response or "")
+        except Exception:
+            pass
+        try:
+            self._observe_situation(user_input)
         except Exception:
             pass
         try:
