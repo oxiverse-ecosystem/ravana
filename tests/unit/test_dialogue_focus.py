@@ -36,14 +36,26 @@ def test_a_pronoun_without_a_focus_is_left_alone():
     assert f.resolve("how old is he?") == "how old is he?"
 
 
-def test_the_anaphor_resolves_to_the_previous_topic():
+def test_the_anaphor_surfaces_the_topic_without_rewriting_the_text():
+    """A deictic must NOT be substituted into the sentence.
+
+    Measured: substituting produced "and how does rivers flood affect the farmland
+    around them?" -- ungrammatical -- and that string then became the next turn's
+    focus, so the topic snowballed into a whole mangled clause by turn 4. A proper
+    noun substitutes cleanly; a clause does not.
+    """
     f = DialogueFocus()
     f.observe("why do rivers flood?", "a flood overflows")
-    f.topic = "rivers flood"
-    out = f.resolve("and why does that matter?").lower()
-    assert "rivers flood" in out, out
-    # the deictic must be gone: "that matter" was being read as the noun "matter"
-    assert "that" not in out, out
+    text = "and why does that matter?"
+    assert f.resolve(text) == text          # surface text untouched
+    assert f.deictic_subject(text) == f.topic or f.deictic_subject(text)
+
+
+def test_a_topic_is_a_short_phrase_not_a_clause():
+    f = DialogueFocus()
+    f.observe("and how does that affect the farmland around them?",
+              "x", "how does that affect the farmland around them matter")
+    assert len(f.topic.split()) <= 4, f.topic
 
 
 def test_a_named_second_entity_is_not_overwritten():

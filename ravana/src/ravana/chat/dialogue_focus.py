@@ -58,7 +58,16 @@ class DialogueFocus:
                     self.entity = cand
                     break
         if question_topic:
-            self.topic = question_topic.strip()
+            # A topic is a short noun phrase, not a clause: a 6-word topic that is
+            # itself a mangled sentence is how the snowball started. Keep at most
+            # four content words, and never extend an existing topic.
+            words = [w for w in re.findall(r"[a-z][a-z'-]+", question_topic.lower())
+                     if w not in ("the", "a", "an", "of", "in", "on", "for", "and",
+                                  "or", "to", "by", "with", "from", "as", "at",
+                                  "does", "do", "did", "is", "are", "was", "were",
+                                  "that", "this", "it", "any", "them", "they")]
+            if words:
+                self.topic = " ".join(words[:4])
 
     # ── resolve ──────────────────────────────────────────────────────────────
     def resolve(self, text: str) -> str:
@@ -74,14 +83,24 @@ class DialogueFocus:
                 t = re.sub(r"\b(?:%s)\b" % "|".join(_PRONOUNS),
                            self.entity, t, count=1, flags=re.I)
                 return t
-        # 2) "and why does that matter?" -> "and why does <topic> matter?"
-        if self.topic:
-            m = _DEICTIC_FRAME.search(t)
-            if m and m.group(1).lower() in ("that", "this", "it"):
-                if "matter" in low and "why" in low:
-                    # the anaphor is the SUBJECT of "matter", so drop the verb too:
-                    # "why does that matter" -> "why does <topic> matter" keeps the
-                    # frame and only swaps the deictic term.
-                    pass
-                t = t[:m.start(1)] + self.topic + t[m.end(1):]
+        # 2) A deictic is NOT rewritten into the text.
+        #
+        # MEASURED DEFECT (baseline run, 6-turn thread): substituting the topic
+        # string produced "and how does rivers flood affect the farmland around
+        # them?" -- ungrammatical, and worse, that text became the NEXT turn's
+        # focus topic, so by turn 4 the "topic" was a whole mangled clause
+        # ("the soil rivers flood affect the farmland around them gets left
+        # behind"). A proper noun substitutes cleanly; a clause does not.
+        #
+        # So the deictic stays in the surface string and travels as a HINT that
+        # grounding may use when its own parse yields no content subject.
         return t
+
+    def deictic_subject(self, text: str) -> str:
+        """The focus topic, if this turn refers back with that/this/it."""
+        if not self.topic:
+            return ""
+        m = _DEICTIC_FRAME.search(text or "")
+        if m and m.group(1).lower() in ("that", "this", "it"):
+            return self.topic
+        return ""

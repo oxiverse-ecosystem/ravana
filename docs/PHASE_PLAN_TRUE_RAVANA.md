@@ -2361,3 +2361,37 @@ repeated to the end of the interrogative prefix.
 5 new tests (pronoun resolves / no focus -> untouched / anaphor resolves to topic / a
 second named entity is not overwritten / end-to-end across turns) and **129 passed, 1
 skipped** across the chat, repair, social-act, self-experience and static-guard suites.
+
+## Phase 40a - HOTFIX: the anaphor substitution made ungrammatical text and the topic snowballed
+
+The four-faculty baseline (`scripts/baseline_faculties.py`) found a regression that
+Phase 39 shipped. Substituting the focus TOPIC into the sentence produced:
+
+```
+U: and how does that affect the farmland around them?
+   parsed as: "and how does rivers flood affect the farmland around them?"
+U: what about the soil that gets left behind?
+   parsed as: "what about the soil rivers flood affect the farmland around them gets
+              left behind?"
+```
+
+The mangled text then became the NEXT turn's focus topic, so the "topic" grew by one
+clause per turn. **A proper noun substitutes cleanly; a clause does not.**
+
+Fix, in two parts:
+1. `DialogueFocus.resolve()` now rewrites ONLY pronouns, which are grammatical in
+   place. A deictic (`that/this/it`) stays in the surface string and travels as a
+   HINT - `deictic_subject()` - which `_ground_query_impl` consumes when its own
+   parse yields no content subject. Nothing ungrammatical ever reaches a router.
+2. A topic is capped at four content words and a deictic follow-up never overwrites
+   it; a rhetorical tail is stripped (`"why does <X> matter" -> "<X>"`), which is
+   what had grounded "and why does any of this matter?" on the physics of MATTER.
+
+```
+before: and why does that matter?    -> "... matter is In physical science ..."
+after:  why does any of this matter? -> [ground_query] deictic -> focus topic
+                                        'happens towns downstream'  (stays on thread)
+```
+
+6 tests in `test_dialogue_focus.py`, including the two that pin this hotfix: the
+surface text must survive untouched, and a topic may never exceed four words.

@@ -9536,6 +9536,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             return text
 
+    def _focus_deictic_subject(self, text: str) -> str:
+        """The previous topic, when this turn refers back with that/this/it.
+
+        NOT a text rewrite: see the measured snowball in dialogue_focus. Grounding
+        consumes this when its own parse finds no content subject.
+        """
+        st = getattr(self, "_focus_state", None)
+        if st is None:
+            return ""
+        try:
+            return st.deictic_subject(text)
+        except Exception:
+            return ""
+
     def _observe_references(self, user_text: str, answer_text: str) -> None:
         st = self._dialogue_focus_state()
         if st is None:
@@ -9550,7 +9564,15 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 r"was|were|can|could|would|will|about)\s+)+", "",
                 (user_text or "").strip().lower())
             topic = re.sub(r"[?.!]+$", "", topic).strip()
-            st.observe(user_text, answer_text, topic)
+            # "why does any of this matter?" is a deictic follow-up: it has no
+            # topic of its own, and taking one ("matter") made the next turn's
+            # focus the physics of matter.
+            _low = (user_text or "").lower()
+            _deictic_followup = bool(
+                re.search(r"\b(?:that|this|it)\b", _low)
+                and not re.search(r"\b(?:is|are|was|were)\b\s+(?:that|this)\s+\w+", _low))
+            if not _deictic_followup:
+                st.observe(user_text, answer_text, topic)
         except Exception:
             pass
 
