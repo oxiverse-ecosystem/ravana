@@ -72,10 +72,27 @@ def _clean(target: str) -> Optional[str]:
         # their heads: "viscosity due to its relatively low" (silica content
         # lost), "precipitation in the form of drizzle or very". Back off to the
         # last preposition/conjunction so the stored phrase is complete.
+        # The whole closed-class preposition set, not a sample: "within" was
+        # missing, so a 15-word target cut at "of" five words later and stored
+        # "upstream water within the confines" -- the dangling PP this rule
+        # exists to prevent. A closed class is structural vocabulary, so listing
+        # it fully costs nothing and closes the gap by construction.
         _CUT = {"of", "in", "on", "to", "for", "with", "by", "from", "as",
-                "at", "due", "and", "or", "such"}
+                "at", "due", "and", "or", "such", "within", "into", "onto",
+                "over", "under", "through", "about", "upon", "across", "along",
+                "around", "behind", "beyond", "during", "without", "between",
+                "among", "against", "toward", "towards", "per", "via"}
+        # CUT AT THE HEAD PHRASE, NOT "AT" THE PREPOSITION.
+        # Measured 2026-12-16: "Drainage divides keep rivers separated ... and
+        # causes upstream water within the confines of the divide to fall ..."
+        # stored the target "upstream water within the confines" -- the old rule
+        # backed off TO the last preposition, which keeps a PP whose own
+        # complement was severed ("within the confines" of WHAT?). That fragment
+        # was then served as the CAUSE in "why do rivers flood?". Stopping at the
+        # first preposition after the head keeps a complete noun phrase
+        # ("upstream water") and never leaves a dangling modifier.
         _end = None
-        for _i in range(len(words) - 1, 1, -1):
+        for _i in range(1, len(words)):
             if words[_i].lower() in _CUT:
                 _end = _i
                 break

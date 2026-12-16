@@ -2061,3 +2061,51 @@ correction - got it, flurbos eat glimmer moss." -> `what do flurbos eat?` -> "Fl
 eat glimmer moss." Personal facts likewise: `i keep a quoll named nib` stores and
 `what is my quoll called?` answers "your quoll's name is nib." The central claim of
 the standing goal survives fifteen phases of change.
+
+## Phase 33 - ROOT CAUSE FOUND for "why do rivers flood?": a dangling preposition, not a relevance gate
+
+Four attempts tried to judge the ANSWER. The defect was in how the STORED FACT was
+cut.
+
+`data/props_learned.jsonl` holds:
+
+```
+{"subject": "water", "relation": "causes",
+ "target": "upstream water within the confines",
+ "evidence": "Drainage divides keep rivers separated from other courses of water and
+              causes upstream water within the confines of the divide to fall into
+              the downhill stream."}
+```
+
+`_clean()` caps a target at 8 words and then backs off **to** the last preposition,
+which keeps a PP whose own complement has just been severed: "within the confines"
+— of *what*? The fragment is a syntactically plausible noun phrase, so nothing
+downstream could tell it apart from a real one, and it was served as the cause.
+
+Two structural errors, both closed:
+1. backing off **to** the preposition instead of **before** it;
+2. the preposition set was a SAMPLE — `within` was missing, so the loop walked past
+   it to `of` five words later and produced exactly the fragment it exists to avoid.
+   A closed class is structural vocabulary; listing all of it costs nothing.
+
+```
+before: ('water', 'causes', 'upstream water within the confines')
+after:  ('water', 'causes', 'upstream water')
+controls unchanged: 'evaporation causes clouds ...' -> ('evaporation','causes','clouds')
+                    'heavy rain causes rivers ...'  -> ('heavy rain','causes','rivers')
+```
+
+This also corrects Phase 32's diagnosis: the sentence was never the definition store
+(`flood`'s stored definition is good — "A flood is an overflow of water that
+submerges land that is usually dry", support 198). It was a proposition.
+
+**Legacy rows are NOT rewritten.** `scripts/repair_truncated_targets.py` re-derives
+each target from its own stored evidence. The dry run rewrote rows in BOTH
+directions and some for the worse — `'state or quality' -> 'one'` — because the
+evidence re-extracts through whatever extractor version now exists, not the one that
+wrote the row. Applying it would be the blind rewrite this codebase has already been
+burned by, so the script ships as a measurement tool only, and the count is recorded
+rather than acted on. The live "rivers flood" answer therefore still uses the old
+fragment until that row is superseded; the class can no longer be created.
+
+21 tests pass across the extraction/learned-props suites.
