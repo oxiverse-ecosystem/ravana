@@ -9511,6 +9511,49 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             return response
 
+    # ── dialogue focus (Phase 39) ───────────────────────────────────────────
+    # Measured: "how old is he?" answered "Old habits can be like old friends",
+    # and "and why does that matter?" answered a definition of the WORD matter.
+    # A deictic term is not a content word: resolve it against the previous
+    # utterance's centre before any router sees the text.
+    def _dialogue_focus_state(self):
+        st = getattr(self, "_focus_state", None)
+        if st is None:
+            try:
+                from .dialogue_focus import DialogueFocus
+            except Exception:
+                return None
+            st = DialogueFocus()
+            self._focus_state = st
+        return st
+
+    def _resolve_references(self, text: str) -> str:
+        st = self._dialogue_focus_state()
+        if st is None:
+            return text
+        try:
+            return st.resolve(text)
+        except Exception:
+            return text
+
+    def _observe_references(self, user_text: str, answer_text: str) -> None:
+        st = self._dialogue_focus_state()
+        if st is None:
+            return
+        try:
+            # Strip the WHOLE interrogative prefix, not one word: "and why does
+            # rivers flood matter" left "does do rivers flood matter" as the focus
+            # topic, which then got substituted into the next anaphor.
+            topic = re.sub(
+                r"^\s*(?:(?:and|so|but|then)\s+)?"
+                r"(?:(?:why|how|what|when|where|which|who|does|do|did|is|are|"
+                r"was|were|can|could|would|will|about)\s+)+", "",
+                (user_text or "").strip().lower())
+            topic = re.sub(r"[?.!]+$", "", topic).strip()
+            st.observe(user_text, answer_text, topic)
+        except Exception:
+            pass
+
     def process_turn(self, user_input: str) -> str:
         """Process input and generate a response, auto-learning when needed.
 
@@ -9534,6 +9577,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         """
         # Clear any stale web-evidence payload from a prior early-return turn.
         self._pending_web_evidence = None
+        # ── Reference resolution BEFORE any router sees the text (Phase 39) ──
+        # "how old is he?" must reach the routers as "how old is biscuit?", else
+        # the pronoun is parsed as a content word. Fail-open: a resolver error
+        # must never take a turn down.
+        user_input = self._resolve_references(user_input)
         # ── Turn boundary instrumentation BEFORE any early return ───────────
         # The spike log and turn counter belong to the WRAPPER. Social replies,
         # relation questions, compound/curiosity/sense answers and the other
@@ -10095,6 +10143,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # leakage even if generation raised.
             self._pending_source_context = None
             self._source_gate_ctx = None
+        try:
+            self._observe_references(user_input, response or "")
+        except Exception:
+            pass
         try:
             self._record_dialogue_turn(
                 user_input, response,

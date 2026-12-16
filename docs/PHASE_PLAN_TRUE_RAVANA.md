@@ -2306,3 +2306,58 @@ same rule Phase 31 adopted for untitled definitions.
 
 18 tests pass across the extraction, correction and integrity suites plus the static
 guard.
+
+## Phase 39 - RESULT: legacy data quarantined, and pronouns/anaphora now resolve across turns
+
+### 39a. The unverifiable rows are quarantined, not deleted
+
+Plan A was "purge the 2,411 truncated propositions". Measuring the subset showed only
+**573** are provably unusable (evidence <= 100 chars AND the target's own words absent
+from it); the other ~1,838 at 100 chars do cover their target. And on reading the
+deletions, several were probably TRUE - "fish is all vertebrates except tetrapods" is
+correct, only its evidence was lost.
+
+So the script quarantines instead of deleting: the active store keeps only evidenced
+propositions (8,165 -> 7,592) and the 573 move to `data/props_quarantine.jsonl` with
+`quarantine_reason` and a timestamp, plus a timestamped `.bak`. Nothing is destroyed,
+and the store stops serving what it cannot justify.
+
+### 39b. A deictic term is not a content word
+
+Measured over four turns:
+
+```
+U: i have a dog named biscuit
+U: how old is he?              -> "Old habits can be like old friends."
+U: why do rivers flood?        -> "A flood happens when water overflows ..."
+U: and why does that matter?   -> "... what i do know: matter is In physical
+                                   science, matter is anything that has mass ..."
+```
+
+Two failures, one defect: `he` and `that` were parsed as content words. There was NO
+dialogue focus at all - `_last_subject` was None and `_discourse_focus` empty after a
+turn that plainly established an entity.
+
+`ravana/chat/dialogue_focus.py` keeps two slots (the entity the user last named, the
+topic of the last answer) and resolves them at the TOP of `process_turn`, before any
+router sees the text. The framing is centring theory (Grosz, Joshi & Weinstein 1995)
+and Clark (1996) on given/new: a pronoun denotes the CENTRE of the previous utterance,
+so it must be bound before parsing, not after. **[M]** the mapping to two slots is
+engineering, not a claim about brains.
+
+```
+after:  U: how old is he?            -> "your dog is biscuit."      (resolved; age
+                                        unknown, and it says what it knows)
+        U: and why does that matter? -> "... rainfall leads to runoff, and runoff
+                                        leads to rivers ..."         (the river
+                                        thread, not the physics of matter)
+```
+
+A defect found while wiring: topic extraction stripped only ONE leading wh-word, so
+"and why does rivers flood matter" left the focus topic as "does do rivers flood
+matter" and that string was substituted into the next anaphor. The strip is now
+repeated to the end of the interrogative prefix.
+
+5 new tests (pronoun resolves / no focus -> untouched / anaphor resolves to topic / a
+second named entity is not overwritten / end-to-end across turns) and **129 passed, 1
+skipped** across the chat, repair, social-act, self-experience and static-guard suites.

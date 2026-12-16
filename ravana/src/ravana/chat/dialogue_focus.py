@@ -1,0 +1,87 @@
+"""Dialogue focus: what the last turns were about, so pronouns and "that" resolve.
+
+Measured 2026-12-16, three turns deep:
+
+    U: i have a dog named biscuit
+    A: noted - i'll remember your dog is biscuit.
+    U: how old is he?
+    A: Old habits can be like old friends.        <- "he" resolved to nothing, and
+                                                     "old" became the topic
+    U: why do rivers flood?
+    A: A flood happens when water overflows ...
+    U: and why does that matter?
+    A: ... what i do know: matter is In physical science, matter is anything
+       that has mass ...                          <- "that" became the WORD "matter"
+
+Both failures are the same one: a deictic term is treated as a content word. A
+listener resolves it against the discourse focus before parsing (Clark 1996,
+*Using Language*, on given/new and bridging; Grosz, Joshi & Weinstein 1995 on
+centering - the CENTER of the previous utterance is what a pronoun most likely
+denotes). **[M]** the mapping to a focus stack is engineering, not a claim about
+brains.
+
+Nothing here is authored prose: the tracker stores what the user named and what the
+last answer was about, and substitution is mechanical.
+"""
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+_PRONOUNS = ("he", "she", "him", "her", "his", "hers", "they", "them", "their")
+_NAMED = re.compile(r"\b(?:named|called)\s+([a-z][a-z'-]{1,20})\b", re.I)
+_PROPER = re.compile(r"(?<![.!?]\s)(?<!^)\b([A-Z][a-z]{2,15})\b")
+#: A follow-up frame whose subject is anaphoric: "why does THAT matter", "what
+#: about THIS", "how is THAT possible".
+_DEICTIC_FRAME = re.compile(
+    r"\b(?:why|how|what|when|where|does|do|did|is|was|about)\b[^?.!]{0,24}?"
+    r"\b(that|this|it)\b", re.I)
+
+
+class DialogueFocus:
+    """Two slots and two rules. Small on purpose: a focus stack that cannot be
+    inspected is worse than none."""
+
+    def __init__(self) -> None:
+        self.entity: str = ""       # what the user last named ("biscuit")
+        self.topic: str = ""        # what the last answer was about ("rivers flood")
+
+    # ── observe ──────────────────────────────────────────────────────────────
+    def observe(self, user_text: str, answer_text: str, question_topic: str = "") -> None:
+        m = _NAMED.search(user_text or "")
+        if m:
+            self.entity = m.group(1)
+        else:
+            # fall back to a proper noun that is not sentence-initial
+            for cand in _PROPER.findall(user_text or ""):
+                if cand.lower() not in ("i",):
+                    self.entity = cand
+                    break
+        if question_topic:
+            self.topic = question_topic.strip()
+
+    # ── resolve ──────────────────────────────────────────────────────────────
+    def resolve(self, text: str) -> str:
+        t = (text or "").strip()
+        if not t:
+            return t
+        low = t.lower()
+        # 1) "how old is he?" -> "how old is biscuit?"
+        if self.entity and re.search(r"\b(?:%s)\b" % "|".join(_PRONOUNS), low):
+            # only when the pronoun stands for the entity, not when the user is
+            # naming a second one ("she said she likes it" is left alone)
+            if not _NAMED.search(low) and len(low.split()) <= 8:
+                t = re.sub(r"\b(?:%s)\b" % "|".join(_PRONOUNS),
+                           self.entity, t, count=1, flags=re.I)
+                return t
+        # 2) "and why does that matter?" -> "and why does <topic> matter?"
+        if self.topic:
+            m = _DEICTIC_FRAME.search(t)
+            if m and m.group(1).lower() in ("that", "this", "it"):
+                if "matter" in low and "why" in low:
+                    # the anaphor is the SUBJECT of "matter", so drop the verb too:
+                    # "why does that matter" -> "why does <topic> matter" keeps the
+                    # frame and only swaps the deictic term.
+                    pass
+                t = t[:m.start(1)] + self.topic + t[m.end(1):]
+        return t
