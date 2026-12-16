@@ -2967,6 +2967,27 @@ class MemoryMixin:
         t = (user_input or "").lower().strip(" ?!.")
         if not t:
             return None
+        # ── Phase 43: "what were you going to ask me?" is a question about the
+        # AGENT'S OWN pending intention, not about the transcript. Measured
+        # baseline: it was answered "hello. we were on quokka." -- the topic
+        # recall path swallowed it because the word "ask" never appeared in the
+        # user's own utterances. The ledger knows what is actually pending.
+        if re.search(r"\b(?:what|which)\b.*\b(?:ask|wanted to know|wondering)"
+                     r"\b.*\b(?:me)?\b", t) and re.search(
+                         r"\b(?:were|was|are|did|do)\s+you\b", t):
+            _lg = getattr(self, "_gap_ledger", None)
+            if _lg is not None:
+                try:
+                    _lgr = _lg()
+                except Exception:
+                    _lgr = None
+                if _lgr is not None:
+                    _sum = _lgr.summary()
+                    if _sum:
+                        return _sum + "."
+                    # No authored prose: report the state, which is that there is
+                    # nothing pending. A longer sentence here would be a template.
+                    return "nothing is pending."
         # R3 (round v3): a first-person self-disclosure STATEMENT (e.g.
         # "i play the veena", "i run a marine research boat") is something to
         # STORE, not a memory/recall query. Routing it through the episodic
@@ -4376,6 +4397,36 @@ class MemoryMixin:
                 return response
             statement = not (user_input or "").strip().endswith("?")
             q = tracker.ask_text(gap, statement=statement)
+            # ── Phase 43: the LEDGER decides whether this gap may be asked now ──
+            # It refuses a dormant gap, a gap whose spaced retry has not come due,
+            # and a gap whose previous attempt used this same surface form. Then it
+            # records the ask so the gap SURVIVES the turn (the old tracker popped
+            # it here, which is why nothing was ever chased).
+            _lg = getattr(self, "_gap_ledger", None)
+            if _lg is not None:
+                try:
+                    _lgr = _lg()
+                except Exception:
+                    _lgr = None
+                if _lgr is not None:
+                    _lgr.register(gap.concept, turn)
+                    _prop = 1.0
+                    _af = getattr(self, "_affect", None)
+                    if _af is not None:
+                        try:
+                            _st = _af()
+                            if _st is not None:
+                                _prop = _st.ask_propensity()
+                        except Exception:
+                            _prop = 1.0
+                    if _lgr.next_ask(turn, propensity=_prop,
+                                     form_fn=lambda _g: q) is None:
+                        return response
+                    _lgr.mark_asked(gap.concept, turn, form=q)
+                    try:
+                        self._pending_ask_term = gap.concept
+                    except Exception:
+                        pass
             tracker.mark_asked(gap.concept, turn)
             if out and out[-1] not in ".!?":
                 out += "."

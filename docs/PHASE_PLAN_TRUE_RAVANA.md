@@ -2495,3 +2495,53 @@ paid for before:**
 change an observable (it changes verbosity and initiative); a negative appraisal must
 relax within three half-lives rather than freeze; emotion must decay faster than mood.
 21 tests pass across affect, situation model, dialogue focus and the static guard.
+
+## Phase 43a - RESULT: curiosity is chased, not dropped
+
+Baseline: the agent asked nothing, `pending_gaps` was null, and "what were you going to
+ask me?" was answered **"hello. we were on quokka."**
+
+**Root cause:** `InformationGapTracker.mark_asked` POPPED the gap from the queue. A gap
+therefore existed for exactly one turn and could never be resumed -- the queue was a
+mailbox, not an intention.
+
+`ravana/chat/gap_ledger.py` (review: docs/research/reports/curiosity_followthrough.md):
+* `gap = salience * p(1-p) * sqrt(1+dependents)` -- the non-monotonicity is the point:
+  half-knowledge is the most curious state (Loewenstein 1994; Kang et al. 2009);
+* `priority = gap * lp_hat * novelty / (1+attempts)`, where `lp_hat` is an EMA of
+  information actually gained on each touch -- a gap that yields nothing demotes instead
+  of being re-asked (Oudeyer & Kaplan 2007; Schmidhuber 2010);
+* spaced retries (`due = touch + BASE*2^rung`), a surface-form history so a second attempt
+  must differ, a repair ladder and a 2-pursuit budget, ending DORMANT;
+* a closed gap is never re-opened by meeting the term again (that is how a system
+  rediscovers the same unknown forever);
+* propensity from the affect state is a GATE on asking, so mood modulates curiosity.
+
+Measured end to end:
+
+```
+U: i found a strange mineral called zorblaxite in the quarry
+A: noted - i'll remember you found ... zorblaxite. you mentioned quarry - what is it?
+   ledger: quarry asked, form recorded
+U: i dont know, tell me something else
+   ledger: quarry open, attempts 1, rung 1, retry spaced     (NOT re-asked verbatim)
+U: what were you going to ask me?
+A: i still want to know about quarry.                        (was: "hello. we were on quokka.")
+```
+
+**Three defects found by measuring while wiring it:**
+1. Registering a fresh gap with `due_at = turn + 4` made every FIRST ask impossible --
+   the ledger vetoed the very gap it had just noticed, so it registered gaps it could
+   never raise. Spacing belongs to retries, not to first contact.
+2. Multiplying priority by propensity pushed every real gap (~0.11) below the threshold
+   at a normal state (~0.59), so nothing was ever asked. Propensity is now a gate.
+3. `mark_asked` incremented `attempts`, so ONE unanswered question consumed the whole
+   budget and the gap went dormant on the first refusal. Asking is not a failed pursuit.
+
+**Falsifiers** (`tests/unit/test_gap_ledger.py`, 10 tests): the curve must peak at
+half-knowledge; no-progress gaps must demote; a second attempt must differ in surface
+form; the budget must end in dormancy; a closed gap must not reopen; the ledger must
+survive a reload; propensity must gate. **74 passed, 1 failed** across the curiosity,
+memory, dialogue, affect and static-guard suites -- the failure
+(`test_curiosity_gaps::test_engine_asks_about_a_novel_term_but_not_a_known_one`) is the
+long-standing shared-store one, pre-existing.

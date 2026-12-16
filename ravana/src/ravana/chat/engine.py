@@ -9536,6 +9536,66 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             return text
 
+    # ── gap ledger (Phase 43) ───────────────────────────────────────────────
+    # The old tracker POPPED a gap when it asked, so a gap lived one turn. The
+    # ledger keeps it, spaces the retry, demotes a gap that yields no learning
+    # progress, and remembers the surface form so a second attempt must differ.
+    def _gap_ledger(self):
+        lg = getattr(self, "_gaps_ledger", None)
+        if lg is not None:
+            return lg
+        try:
+            from .gap_ledger import GapLedger
+        except Exception:
+            return None
+        path = None
+        try:
+            _dd = getattr(self, "_data_dir", None) or os.environ.get("RAVANA_DATA_DIR")
+            if _dd:
+                path = os.path.join(str(_dd), "data", "gap_ledger.json")
+        except Exception:
+            path = None
+        self._gaps_ledger = GapLedger(path=path)
+        return self._gaps_ledger
+
+    _REFUSAL_MARKERS = (
+        "i don't know", "i dont know", "no idea", "not sure", "dunno",
+        "never mind", "nevermind", "skip", "tell me something else",
+        "doesn't matter", "does not matter", "forget it",
+    )
+
+    def _resolve_pending_ask(self, user_input: str) -> None:
+        """What happened to the question the agent asked last turn?
+
+        A gap is an ACTION TENDENCY with a due time, not a memory trace
+        (Ghibellini & Meier 2025: the Zeigarnik memory advantage does not
+        replicate, the resumption tendency does). So: answered -> close,
+        refused/ignored -> advance the repair ladder and space the retry.
+        """
+        term = getattr(self, "_pending_ask_term", "")
+        if not term:
+            return
+        lg = self._gap_ledger()
+        if lg is None:
+            self._pending_ask_term = ""
+            return
+        try:
+            low = (user_input or "").strip().lower()
+            turn = int(getattr(self, "turn_count", 0) or 0)
+            if not low:
+                lg.on_non_answer(term, turn)
+            elif any(m in low for m in self._REFUSAL_MARKERS):
+                lg.on_non_answer(term, turn)
+            elif term in low:
+                # the user talked about it: the gap got some material
+                lg.record_touch(term, 0.4)
+            elif len(low.split()) >= 4:
+                # a substantive turn that never came back to it: still no answer
+                lg.on_non_answer(term, turn)
+        except Exception:
+            pass
+        self._pending_ask_term = ""
+
     # ── affect (Phase 42) ───────────────────────────────────────────────────
     # Baseline: no affect state existed at all (None), "i'm low" answered "Low
     # sounds raw.", and the next answer was untouched. Appraisal -> affect ->
@@ -9736,6 +9796,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # Per-turn appraisal flag: cleared here, set by the correction detector.
         self._last_turn_was_correction = False
         self._last_turn_correction_severity = 0.0
+        # Phase 43: settle the question asked last turn BEFORE this one is read.
+        try:
+            self._resolve_pending_ask(user_input)
+        except Exception:
+            pass
         # ── Reference resolution BEFORE any router sees the text (Phase 39) ──
         # "how old is he?" must reach the routers as "how old is biscuit?", else
         # the pronoun is parsed as a content word. Fail-open: a resolver error
