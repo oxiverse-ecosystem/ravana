@@ -2707,3 +2707,29 @@ Falsifiers (`tests/unit/test_goal_stack.py`, 5 tests):
   and after a 3-turn digression an unprompted return to `rivers` fires within 6 turns.
 * 14 passed across `test_goal_stack.py`, `test_situation_model.py`, and
   `test_no_silent_dead_code.py`. Baseline faculties preserved (thread 5/6, repeat 0.564).
+
+
+## Phase 47 - RESULT: 60-turn long-session validation
+
+Extended `scripts/chat_probe.py` to support a 60-turn scripted session (`--turns 60`,
+`--json-out`) mixing fact learning, corrections, thread maintenance, topic changes
+and returns, distress, curiosity prompts, repeats, and idle chatter, with per-turn
+and per-third (T1-20, T21-40, T41-60) reporting.
+
+Measured (isolated store, `scratch/chat_probe_60.json`):
+* `template_hits`: **11/60** (T1-20: 3, T21-40: 4, T41-60: 4) -- **above <=5/60 target**,
+  non-increasing from mid to late third. Remaining literals: uncertainty/correction
+  frames (`i don't have a clear read on`, `thanks for the correction`, `reconsider`),
+  curiosity/disambiguation prompts, and a false-positive self-help disclaimer on turn 44
+  ("at risk" in a flood/dam web snippet).
+* `repeat_shape`: **6/60 = 0.100** (<=0.2 target; T1-20: 0.00, T21-40: 0.15, T41-60: 0.15).
+* `speech_rep_avg`: **0.000**.
+* `thread_continuity`: **0.967** (>=0.7 target; T1-20: 0.95, T21-40: 0.95, T41-60: 1.00).
+* `curiosity_asks`: **2/60** (within 2-6 target; total '?' turns: 26).
+* `empty`: **0**, `leak`: **0**, `echo`: **1** (turn 1 greeting).
+* `affect` trajectory: moved cleanly in [-0.06, +0.16] valence and [0.00, 0.37] arousal
+  across corrections, declines, and positive turns without runaway drift.
+
+Falsifier check: no metric degraded monotonically with session length across the three
+20-turn windows. Template count (11/60) remains above the 5/60 target and is logged
+for future de-templating.
