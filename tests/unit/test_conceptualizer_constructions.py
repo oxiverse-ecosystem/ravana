@@ -65,3 +65,23 @@ def test_construction_store_can_acquire_and_realize_new_construction():
     assert c.learned is True
     out = cs.realize(PreverbalIntent(act="uncertain", target="quasar"), turn=10)
     assert "haven't mapped quasar yet." == out
+
+
+def test_distributional_modifier_induction_excludes_unseen_degree_adverbs():
+    from ravana.chat.curiosity import InformationGapTracker
+
+    tr = InformationGapTracker()
+    # Novel modifier "blorpy" (not in _SKIP) used before 3 distinct predicate heads
+    tr.observe("i feel blorpy tired", turn=1, definitions={})
+    tr.observe("the sky looks blorpy bright", turn=2, definitions={})
+    tr.observe("the soup seems blorpy warm", turn=3, definitions={})
+    assert "blorpy" in tr.learned_modifiers()
+    assert "blorpy" not in tr.gaps
+
+    # Later even in a non-copular sentence, "blorpy" is excluded as a modifier,
+    # while a real noun ("origami") is kept.
+    cands = tr.candidate_terms(
+        "i tried blorpy origami", learned_modifiers=tr.learned_modifiers()
+    )
+    assert "blorpy" not in cands
+    assert "origami" in cands

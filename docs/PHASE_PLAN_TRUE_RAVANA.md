@@ -2862,3 +2862,23 @@ Measured:
   - `curiosity.py`: `2 -> 0`
 * `tests/unit/test_conceptualizer_constructions.py` + `test_no_silent_dead_code.py`:
   **5 passed**.
+
+
+## Phase 53 - RESULT: distributional modifier induction (replacing _SKIP patches)
+
+Added distributional pre-predicate modifier induction to `InformationGapTracker` in
+`ravana/src/ravana/chat/curiosity.py`:
+* `_observe_modifiers` tracks words appearing immediately in the `copula + <mod> + <head>`
+  slot (excluding determiners) and promotes any word seen across `>= 3` distinct predicate
+  heads via `learned_modifiers()`.
+* `candidate_terms` excludes both in-clause pre-predicate modifiers and previously induced
+  `learned_modifiers()`, so unseen degree adverbs never become curiosity gaps even in
+  later non-copular turns.
+
+Falsifier (`tests/unit/test_conceptualizer_constructions.py`):
+* Novel/unseen modifier `"blorpy"` (absent from `_SKIP`) seen before 3 distinct heads
+  is induced into `learned_modifiers()` and excluded in a later non-copular turn, while
+  real noun `"origami"` is kept.
+* **41 passed** across `test_conceptualizer_constructions.py`, `test_goal_stack.py`,
+  `test_gap_ledger.py`, `test_variety_budgets.py`, `test_empathy_channel.py`,
+  `test_situation_model.py`, and `test_no_silent_dead_code.py`.

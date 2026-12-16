@@ -93,13 +93,37 @@ class InformationGapTracker:
         self._origin_turn: Dict[str, int] = {}
         self._asked: Set[str] = set()
         self._last_ask_turn = -10_000
+        self._mod_heads: Dict[str, Set[str]] = {}
         self.path = path
         if path and os.path.exists(path):
             self._load()
 
+    def learned_modifiers(self, min_heads: int = 3) -> Set[str]:
+        """Words seen in the pre-predicate modifier slot across >= min_heads heads."""
+        return {w for w, heads in getattr(self, "_mod_heads", {}).items() if len(heads) >= min_heads}
+
+    def _observe_modifiers(self, text: str) -> None:
+        if not hasattr(self, "_mod_heads"):
+            self._mod_heads = {}
+        for _clause in re.split(r"[.!?;]+", (text or "").lower()):
+            if re.match(r"\s*(?:what|who|which|where|when|why|how)\b", _clause):
+                continue
+            for _m in re.finditer(
+                r"\b(?:is|are|was|were|be|been|being|seem|seems|seemed|feel|feels|"
+                r"felt|look|looks|looked|sound|sounds|sounded)\s+"
+                r"([a-z][a-z'\-]{2,})\s+([a-z][a-z'\-]{2,})\b",
+                _clause,
+            ):
+                mod, head = _m.group(1), _m.group(2)
+                if mod in ("a", "an", "the", "my", "your", "his", "her", "its",
+                           "our", "their", "this", "that", "some", "any", "not"):
+                    continue
+                self._mod_heads.setdefault(mod, set()).add(head)
+
     # ── observation ────────────────────────────────────────────────────
     @staticmethod
-    def candidate_terms(text: str, is_verb=None) -> List[str]:
+    def candidate_terms(text: str, is_verb=None,
+                        learned_modifiers: Optional[Set[str]] = None) -> List[str]:
         """Nameable content words, in order of appearance, deduped.
 
         `is_verb` is injected rather than hardcoded: the reader already owns a
@@ -116,6 +140,7 @@ class InformationGapTracker:
         # names a property of the subject, never a thing to go and learn about.
         # (Degree adverbs are skipped inside the frame: "i am really tired".)
         _predicates = set()
+        _slot_mods = set(learned_modifiers or ())
         for _clause in re.split(r"[.!?;]+", (text or "").lower()):
             # ...but only in a DECLARATIVE clause. In "what is basalt used for"
             # the wh-word is the subject and `basalt` is the theme -- excluding
@@ -128,6 +153,17 @@ class InformationGapTracker:
                 r"felt|look|looks|looked|sound|sounds|sounded)\s+"
                 r"(?:(?:really|very|so|too|quite|pretty|rather|kind\s+of|sort\s+of)\s+)?"
                 r"([a-z][a-z'\-]+)", _clause))
+            for _mm in re.finditer(
+                r"\b(?:is|are|was|were|be|been|being|seem|seems|seemed|feel|feels|"
+                r"felt|look|looks|looked|sound|sounds|sounded)\s+"
+                r"([a-z][a-z'\-]{2,})\s+([a-z][a-z'\-]{2,})\b",
+                _clause,
+            ):
+                _m1, _m2 = _mm.group(1), _mm.group(2)
+                if _m1 not in ("a", "an", "the", "my", "your", "his", "her", "its",
+                               "our", "their", "this", "that", "some", "any", "not"):
+                    _slot_mods.add(_m1)
+                    _predicates.add(_m2)
         seen, out = set(), []
         for raw in re.findall(r"[a-zA-Z][a-zA-Z'\-]+", (text or "").lower()):
             w = raw.strip("'-")
@@ -141,7 +177,7 @@ class InformationGapTracker:
                     continue
             if len(w) < 4 or w in _SKIP or w.endswith(_VERBISH):
                 continue
-            if w in _predicates:
+            if w in _predicates or w in _slot_mods:
                 continue
             if is_verb is not None:
                 try:
@@ -196,7 +232,10 @@ class InformationGapTracker:
         if not hasattr(self, "_origin_turn"):
             self._origin_turn = {}
         new: List[Gap] = []
-        for w in self.candidate_terms(text, is_verb=is_verb):
+        self._observe_modifiers(text)
+        for w in self.candidate_terms(
+            text, is_verb=is_verb, learned_modifiers=self.learned_modifiers()
+        ):
             if w in self.gaps or w in self._asked:
                 continue
             if not self.is_unknown(w, definitions, concept_keywords, props_rows,
