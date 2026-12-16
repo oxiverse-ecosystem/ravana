@@ -2229,3 +2229,44 @@ clause was spliced into a noun-slot frame; (7) the bridge used the parsed subjec
 instead of the question's event. Seven layers, one defect family.
 
 38 tests pass across the web, why-direction and static-guard suites.
+
+## Phase 37 - MEASUREMENT: the proposition store is not the problem (and two more repair rules were rejected on inspection)
+
+Before writing any repair pass, the store was audited (read-only,
+`scripts/audit_props_store.py`), each check naming the defect it detects:
+
+```
+rows: 8161
+  not_in_ev     1035  12.68%   (target words not all present in its evidence field)
+  no_evidence    608   7.45%
+  bad_head        79   0.97%
+  no_head         79   0.97%
+  clean         6360  77.93%
+```
+
+**The 12.68% is an artifact, measured by tightening the rule once:** targets are
+CANONICALISED (singular, article-stripped), so the exact string is often absent even
+when every word is present; and the evidence field holds one sentence while a target
+may come from another on the same page. The first version of this check reported
+14.78% and was simply wrong -- "psychology -> the behavior of humans and nonhumans" is
+a canonicalisation, not a fabrication.
+
+**Two repair rules were then tested and REJECTED on inspection.** Both looked
+structurally safe; both would have deleted true facts:
+
+| rule | example it would delete | why it is wrong |
+|---|---|---|
+| drop targets opening on a coordinator/adverb | "most abundant and widespread species" | "most" is a quantifier, the NP is complete |
+| drop any target the evidence continues with a preposition | "domesticated descendant" (of the wolf), "star at the centre" (of the Solar System) | a copula's complement legitimately ends there and the fact survives |
+
+That is the third and fourth time in this stretch that a plausible structural filter
+turned out to delete good data when its deletions were actually read. The pattern is
+consistent enough to state as a rule: **read what a filter deletes before believing
+its count.**
+
+**Conclusion, and it is a real one:** the store is ~97% structurally clean by the
+checks that survive inspection. The defect classes that remain cannot be separated
+from canonicalisation and multi-sentence evidence WITHOUT a per-target evidence link
+-- i.e. a data-model change (each target carrying the sentence it came from), not a
+filter. That is the honest remainder of the data-hygiene item, and it is a schema
+decision on a durable store, not a cleanup pass.

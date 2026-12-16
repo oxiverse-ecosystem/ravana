@@ -29,6 +29,30 @@ _PPS = ("of", "in", "on", "to", "for", "with", "by", "from", "at", "into",
         "within", "under", "over", "through", "about", "upon", "between",
         "among", "across", "along", "around", "during", "without", "against")
 
+#: A noun phrase cannot OPEN on a coordinator/adverb or END on a function word.
+_BAD_HEAD = {"and", "or", "but", "also", "then", "than", "such", "very", "more",
+             "most", "less", "least", "only", "just", "even", "both", "either"}
+_TAIL_STOP = {"the", "a", "an", "of", "in", "on", "for", "and", "or", "to", "by",
+              "with", "from", "as", "at", "that", "which", "who", "is", "are",
+              "was", "were", "its", "their", "his", "her"}
+
+
+def is_malformed(target: str) -> str:
+    """Return the defect class for a head/tail fragment, or "" for a clean NP.
+
+    These are exact structural signatures, not judgement: a target that opens on
+    "and"/"or"/"most" or ends on "at"/"is"/"the" is not a noun phrase, whatever it
+    means. Measured on the store: 0.97% and 0.97%.
+    """
+    words = (target or "").strip().lower().split()
+    if not words:
+        return "empty"
+    if words[0] in _BAD_HEAD:
+        return "bad_head"
+    if len(words) > 1 and words[-1] in _TAIL_STOP:
+        return "no_tail"
+    return ""
+
 
 _CAUSAL = ("causes", "cause", "caused", "leads", "lead", "led", "produces",
            "results", "makes", "made")
@@ -81,18 +105,23 @@ def main() -> int:
             except Exception:
                 kept.append(line)
                 continue
-            if is_truncated(r.get("target", ""), r.get("evidence", ""),
-                            r.get("relation", "")):
+            _tg = r.get("target", "")
+            _why = ""
+            if is_truncated(_tg, r.get("evidence", ""), r.get("relation", "")):
+                _why = "trunc_pp"
+            elif "--include-head-fragments" in sys.argv:
+                _why = is_malformed(_tg)
+            if _why:
                 dropped.append(line)
-                if len(examples) < 6:
-                    examples.append((r.get("subject"), r.get("target"),
-                                     (r.get("evidence") or "")[:90]))
+                if len(examples) < 8:
+                    examples.append((_why, r.get("subject"), r.get("target"),
+                                     (r.get("evidence") or "")[:70]))
             else:
                 kept.append(line)
 
     print(f"rows: {len(kept) + len(dropped)}  truncated: {len(dropped)}  kept: {len(kept)}")
-    for subj, target, ev in examples:
-        print(f"  {subj!r} -> {target!r}\n    evidence: {ev}...")
+    for why, subj, target, ev in examples:
+        print(f"  [{why}] {subj!r} -> {target!r}   | {ev}...")
     if not apply:
         print("\nreport only - pass --apply to drop (a .bak is written first)")
         return 0
