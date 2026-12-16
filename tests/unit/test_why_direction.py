@@ -55,3 +55,19 @@ def test_the_causal_frame_uses_object_case(eng):
 def test_chain_realization_agrees_with_a_plural_subject(eng):
     r = eng.process_turn("how does rain form?").lower()
     assert "clouds leads" not in r, r
+
+def test_a_cause_chain_must_end_at_the_event(eng):
+    """Measured: "why does ice melt?" was answered "cooling leads to freezing, and
+    freezing leads to ice" -- a true chain ending at the SUBJECT, i.e. how ice
+    forms. The chain-end test anchors a why on its EVENT."""
+    r = eng.process_turn("why does ice melt?").lower()
+    assert "cooling leads to freezing" not in r, r
+    assert ("know why" in r) or ("because" in r), r
+
+
+def test_a_how_chain_still_ends_at_its_subject(eng):
+    """The control: a HOW question asks for the process of its subject, so a chain
+    ending there is correct. Scoping the seed instead of the chain regressed this
+    answer to a bare definition -- measured."""
+    r = eng.process_turn("how does rain form?").lower()
+    assert "leads to" in r and "rain" in r, r

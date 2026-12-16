@@ -10166,6 +10166,7 @@ class ResponseGenMixin(ChainWalkerMixin):
                     # The event is unknown here; do not silently answer about the
                     # subject instead.
                     return None
+            _event_term = _pred  # what the question is ABOUT (why), for the end test
             _nids, _seen_nids = list(_verb_ids), set(_verb_ids)
 
             def _add_nid(_n):
@@ -10197,6 +10198,40 @@ class ResponseGenMixin(ChainWalkerMixin):
             _ok = [(c, grade_chain(c)) for c in _chains]
             _ok = [(c, g) for c, g in _ok
                    if g["verdict"] == "assert" and assertable_chain(c)]
+            # ── THE CHAIN MUST END AT THE ANCHOR (measured 2026-12-16) ───────
+            # A cause chain is an ANSWER only if it terminates at the thing the
+            # question asks about. "why does ice melt?" produced
+            # cooling -> freezing -> ice: a true chain that ends at the SUBJECT,
+            # i.e. it explains how ice forms. Rejecting it by scoping the SEED
+            # regressed "how does rain form?" (whose answer legitimately ends at
+            # its subject), so the test belongs HERE, on the chain, and the
+            # anchor depends on the question type:
+            #   why  -> the EVENT (what the wh-question predicates of the subject)
+            #   how  -> the SUBJECT (the process by which it comes about)
+            # No verb list: the distinction is the question word, and matching is
+            # on the chain's LAST label (stem-insensitive).
+            _raw_q = (ctx.raw_input or "").strip().lower()
+            _anchor = ""
+            if re.match(r"why\b", _raw_q):
+                _anchor = _event_term
+            elif re.match(r"how\b", _raw_q):
+                _sh = (ctx.subject or "").strip().lower().split()
+                _anchor = _sh[-1] if _sh else ""
+            if _anchor:
+                def _same_word(a: str, b: str) -> bool:
+                    a = (a or "").strip().lower()
+                    b = (b or "").strip().lower()
+                    if not a or not b:
+                        return False
+                    if a == b:
+                        return True
+                    _stem = lambda x: x[:-1] if x.endswith("s") and len(x) > 3 else x
+                    return _stem(a) == _stem(b) or a.startswith(b) or b.startswith(a)
+                _ok = [(c, g) for c, g in _ok
+                       if c.labels and _same_word(c.labels[-1], _anchor)]
+                if not _ok and getattr(self, "_trace_enabled", False):
+                    print(f"  [trace]   chain-end test: no chain ends at "
+                          f"anchor {_anchor!r} -> decline")
             if not _ok:
                 return None
             _best, _g = _ok[0]

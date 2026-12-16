@@ -1609,3 +1609,45 @@ after:                     -> "i don't know why that happens to ice - what i do
         what is speed of light? -> unchanged (Light is electromagnetic radiation...)
         what is a river?        -> unchanged
 ```
+
+## Phase 22 - RESULT: the cause chain must END at the event (and the clause-key guard reaches every reader)
+
+Phase 21 left the producer defect named but unfixed: `_why_how_causal_chain` seeded
+the subject alongside the event, so "why does ice melt?" answered with the history
+of ICE. Scoping the SEED to causes fixed that and regressed "how does rain form?"
+in the same stroke, because that answer legitimately walks back from its subject.
+
+**The rule that separates them is on the CHAIN, not the seed:** a cause chain is an
+answer only if it ENDS at what the question is about.
+  * `why ...` -> the anchor is the EVENT (what the question predicates of the subject);
+  * `how ...` -> the anchor is the SUBJECT (the process by which it comes about).
+No verb list: the distinction is the question word, and the test is on the last
+label (stem-insensitive).
+
+```
+before: why does ice melt? -> "cooling leads to freezing, and freezing leads to ice"
+                             (how ice FORMS)
+after:                     -> "i don't know why that happens to ice yet."
+        how does rain form? -> "evaporation leads to clouds, and clouds lead to rain"  (unchanged)
+        if the sun disappeared what would happen? -> unchanged counterfactual
+```
+
+**Second half: the clause-key refusal now covers every reader.** Phase 21 guarded
+`consult_internal` and the junk row still came back, because other readers do
+`self._definitions[key]` directly after a membership test. The refusal moved to
+`DefinitionView.__getitem__/get/__contains__` - the single choke point all readers
+share - and the helper was tightened so a gerund compound is not mistaken for a
+clause: `ice melt` and `rivers flood` are refused; `speed of light`, `black hole`
+and `global warming` are not.
+
+```
+before: why does ice melt? -> "... what i do know: Ice melt is ice shelves,
+                              feedbacks, and regional differences."
+after:                     -> "i don't know why that happens to ice yet."
+        what is speed of light? -> unchanged
+```
+
+Pinned in `tests/unit/test_why_direction.py` (cause chain rejected, how chain kept).
+Known neighbour defect found while measuring: `what is global warming?` answers with
+a wrong-sense row stored under `global` ("Global is a cross-functional team that
+helps Cornell thrive worldwide"). That is the store-quality item, not this rule.

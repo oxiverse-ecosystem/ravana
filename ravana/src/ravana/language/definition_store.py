@@ -257,6 +257,35 @@ class DefinitionView(dict):
         super().__init__(initial or {})
         self._store = store
 
+    # ── A CLAUSE IS NOT A CONCEPT (read side) ────────────────────────────────
+    # Measured: "ice melt" and "rivers flood" were captured from a sentence and
+    # stored as definition keys, then recited as facts ("what i do know: Ice melt
+    # is ice shelves..."). Every reader goes through this view, so refusing the
+    # key HERE covers all of them; guarding individual readers left the ones that
+    # do `self._definitions[k]` after a membership test unprotected.
+    @staticmethod
+    def _clause_key(key) -> bool:
+        try:
+            from ravana.chat.brain_regions import _looks_like_clause_key
+            return bool(_looks_like_clause_key(str(key)))
+        except Exception:
+            return False
+
+    def __getitem__(self, key):
+        if self._clause_key(key):
+            raise KeyError(key)
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        if self._clause_key(key):
+            return default
+        return super().get(key, default)
+
+    def __contains__(self, key):
+        if self._clause_key(key):
+            return False
+        return super().__contains__(key)
+
     def __setitem__(self, key, value):
         if isinstance(value, str) and value.strip():
             self._store.add(key, value, source=self._source)

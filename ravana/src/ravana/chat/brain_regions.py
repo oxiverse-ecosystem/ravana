@@ -591,8 +591,14 @@ def _looks_like_clause_key(key: str, pos_map=None) -> bool:
     head, prev = toks[-1], toks[-2]
     if prev in ("of", "in", "on", "for", "with", "and", "the", "a", "an", "to", "by"):
         return False
+    if head.endswith("ing"):
+        # "global warming", "machine learning" are NOUN COMPOUNDS whose head is a
+        # gerund, not clauses. Dropping them would delete real concepts.
+        return False
     is_verb = pos.get(head) == "verb" or head in _CLAUSE_VERB_HEADS
-    prev_is_noun = pos.get(prev, "noun") in ("noun", "adj") and prev not in _CLAUSE_VERB_HEADS
+    # ...and the token before the head must be a NOUN (an adjective+verb shape is
+    # a compound, e.g. "slow burn"), which is what makes it a subject+verb clause.
+    prev_is_noun = pos.get(prev) == "noun" or (prev not in pos and prev not in _CLAUSE_VERB_HEADS)
     return bool(is_verb and prev_is_noun)
 
 
