@@ -38,10 +38,19 @@ def test_a_why_question_is_not_answered_about_the_noun():
         "the chain explained what makes rivers, not what makes them flood: " + reply)
 
 
-def test_a_known_event_keeps_its_chain():
+def test_a_cause_question_is_not_answered_with_an_effect():
+    """POLICY CHANGE (Phase 20/22), deliberately pinned here.
+
+    This test used to require "leads to" for "why do we sleep?" -- i.e. it pinned
+    the defect: the chain walked OUTGOING edges, so a cause question was answered
+    with sleep's consequences ("sleep leads to memory consolidation"). The invariant
+    is now the opposite: a cause answer must be a CAUSE (or an honest decline), and
+    if a chain is emitted its last hop must land on the event being asked about.
+    """
     eng = _engine("_ma2")
     reply = eng.process_turn("why do we sleep?").lower()
-    assert "leads to" in reply, reply
+    assert "sleep leads to" not in reply, reply
+    assert ("know why" in reply) or ("because" in reply) or ("causes" in reply), reply
 
 
 def test_the_admission_puts_the_subject_inside_the_frame():

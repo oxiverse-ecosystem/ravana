@@ -72,10 +72,27 @@ def _clean(target: str) -> Optional[str]:
         # their heads: "viscosity due to its relatively low" (silica content
         # lost), "precipitation in the form of drizzle or very". Back off to the
         # last preposition/conjunction so the stored phrase is complete.
+        # The whole closed-class preposition set, not a sample: "within" was
+        # missing, so a 15-word target cut at "of" five words later and stored
+        # "upstream water within the confines" -- the dangling PP this rule
+        # exists to prevent. A closed class is structural vocabulary, so listing
+        # it fully costs nothing and closes the gap by construction.
         _CUT = {"of", "in", "on", "to", "for", "with", "by", "from", "as",
-                "at", "due", "and", "or", "such"}
+                "at", "due", "and", "or", "such", "within", "into", "onto",
+                "over", "under", "through", "about", "upon", "across", "along",
+                "around", "behind", "beyond", "during", "without", "between",
+                "among", "against", "toward", "towards", "per", "via"}
+        # CUT AT THE HEAD PHRASE, NOT "AT" THE PREPOSITION.
+        # Measured 2026-12-16: "Drainage divides keep rivers separated ... and
+        # causes upstream water within the confines of the divide to fall ..."
+        # stored the target "upstream water within the confines" -- the old rule
+        # backed off TO the last preposition, which keeps a PP whose own
+        # complement was severed ("within the confines" of WHAT?). That fragment
+        # was then served as the CAUSE in "why do rivers flood?". Stopping at the
+        # first preposition after the head keeps a complete noun phrase
+        # ("upstream water") and never leaves a dangling modifier.
         _end = None
-        for _i in range(len(words) - 1, 1, -1):
+        for _i in range(1, len(words)):
             if words[_i].lower() in _CUT:
                 _end = _i
                 break
@@ -740,6 +757,44 @@ def _extract_copula(t: str) -> List[Tuple[str, str, str]]:
     return [(subj, "is_a", pred)]
 
 
+_COMPARE_MARKERS = ("the same ", "similar to", "compared to", "just as ",
+                    "rather than", "as much as", "more than", "less than")
+_QUANTITY_ONLY = {"billions", "millions", "thousands", "hundreds", "dozens",
+                  "many", "several", "few", "most", "half", "none"}
+
+
+def _row_target_is_unquotable(relation: str, target: str) -> bool:
+    """True when a row's TARGET cannot name a part/property, whatever the sentence.
+
+    Measured on the frozen precision set (17/31 = 55%, floor 70%):
+      (basalt, has_part, "the same chemical composition")   <- a comparison
+      (soil, has_part, "billions")                          <- a bare quantity
+    A part is a THING: a comparative phrase and a number are not, so the row is
+    dropped. Row-local on purpose -- filtering whole sentences also deleted
+    acceptable rows that merely MENTIONED a comparison.
+    """
+    rel = (relation or "").lower()
+    if rel not in ("has_part", "has_property", "made_of"):
+        return False
+    tl = (target or "").strip().lower()
+    if not tl:
+        return True
+    if tl.startswith(tuple(_COMPARE_MARKERS)) or any(m in tl for m in _COMPARE_MARKERS):
+        return True
+    # A bare "different from"/"similar" is a comparison with its marker stripped
+    # ("properties different from those of their component organisms"). A comma is
+    # NOT itself a defect: the fixture judges "angular, with little polishing or
+    # rounding" acceptable, so comma handling belongs to canonicalisation.
+    if re.search(r"\b(?:different\s+from|similar|versus|vs)\b", tl):
+        return True
+    words = tl.split()
+    if len(words) == 1 and (words[0] in _QUANTITY_ONLY or words[0].isdigit()):
+        return True
+    if re.match(r"^\d[\d,.]*\s*(?:%|trees/ha|kg|g|m|km)?$", tl):
+        return True
+    return False
+
+
 def extract_sentence(
     text: str, pos_map: Optional[Dict[str, str]] = None
 ) -> List[Tuple[str, str, str]]:
@@ -755,6 +810,7 @@ def extract_sentence(
     t = " ".join(text.strip().split())
     if not t or t.endswith("?"):
         return []
+
     # Strip a discourse prefix ("i think ...", "honestly ...") — it is the
     # speaker's stance, not part of the fact, and it otherwise becomes the
     # subject ("i think quindles" was stored as the subject of a made_of edge).
@@ -802,7 +858,13 @@ def extract_sentence(
         out.extend(_extract_copula(t))
     if not out:
         out.extend(_extract_svo_construction(t, pos_map=pos_map))
-    return _canonicalize(out)
+    # Row-local filter, AFTER canonicalisation: the raw target can carry a trailing
+    # clause ("billions of organisms, belonging to thousands of species") that
+    # canonicalisation legitimately trims to a noun phrase, so filtering first
+    # discarded rows the fixture had already judged acceptable.
+    out = _canonicalize(out)
+    out = [r for r in out if not _row_target_is_unquotable(r[1], r[2])]
+    return out
 
 
 
@@ -993,7 +1055,15 @@ class LearnedProps:
                 continue
             self._keys.add(key)
             _row = {"subject": subj, "relation": rel, "target": target,
-                    "evidence": text[:300], "source": source}
+                    # KEEP THE WHOLE SENTENCE. Measured 2026-12-16: 2,411 rows
+                    # in the store carry evidence cut at EXACTLY 100 chars, mid
+                    # word ("...includes the behavio"), so the text that justifies
+                    # the target is gone -- the row can never be verified,
+                    # re-derived or cited. A 300-char cap has the same failure mode
+                    # for long sentences. The caller already splits into single
+                    # sentences, so the natural bound is the sentence itself; the
+                    # 2000 guard only stops a pathological paste.
+                    "evidence": text[:2000], "source": source}
             if rel == "is_a":
                 _conf = self._sense_conflict(subj, target)
                 if _conf:

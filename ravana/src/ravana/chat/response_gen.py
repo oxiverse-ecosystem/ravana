@@ -3280,7 +3280,10 @@ class ResponseGenMixin(ChainWalkerMixin):
                     return _retry2
             self._joke_try = 0
             self._joke_relaxed = False
-            return "haha, my joke circuits are still warming up. ask me again later?"
+            # No internal bookkeeping in a spoken reply (Phase 18 rule applied to
+            # the humour path): measured, the fallback said "no clean punchline yet
+            # across 0 concepts" -- a graph statistic offered as a joke apology.
+            return "no clean punchline right now."
 
         # 3) RESOLUTION GATE already satisfied (every candidate has a real edge).
         #    Pick the most recognizable pair, then the most incongruous (lowest
@@ -3563,14 +3566,28 @@ class ResponseGenMixin(ChainWalkerMixin):
         # "i can't physically make a sentence" refusal.
         if is_productive_use_request(t):
             return None
+        # Epistemic / conditional questions ("if you flip a fair coin..., is tails due next?")
+        # are never action requests.
+        if text.strip().endswith("?") and re.match(
+                r"^(?:if|when|what|why|how|where|is|are|do|does|did)\b", t):
+            return None
         # Informational request guard: "tell me about X", "explain X", "describe X", "search for X", etc.
         # are epistemic knowledge requests, NOT physical/system execution commands.
         if re.search(r"\b(tell\s+(?:me\s+)?about|tell\s+me|explain|describe|give\s+(?:an?\s+)?overview|search\s+(?:for)?|look\s*up|what\s+is|define)\b", t):
             return None
         words = t.split()
         first = words[0]
-        # "can you / could you / would you / please / can ravana ..." + verb
-        if first in ("can", "could", "would", "will", "please", "help"):
+        # "can you / could you / would you / will you / can ravana ..." + verb
+        # Modal questions about third-person subjects ("can penguins fly?",
+        # "will ice melt?") are epistemic queries, never system action requests.
+        if first in ("can", "could", "would", "will"):
+            if len(words) < 2 or words[1] not in ("you", "ravana"):
+                return None
+            for w in words[2:4]:
+                if w in self._ACTION_VERBS or w.rstrip("s") in self._ACTION_VERBS:
+                    return w
+            return None
+        if first in ("please", "help"):
             # next content word
             for w in words[1:3]:
                 if w in self._ACTION_VERBS or w.rstrip("s") in self._ACTION_VERBS:
@@ -3862,6 +3879,22 @@ class ResponseGenMixin(ChainWalkerMixin):
                 return (f"{effect.capitalize()} -- because {cause.lower()}.")
         return None
 
+    @staticmethod
+    def _leads_verb_for(subject: str) -> str:
+        """"X leads to Y" must agree with X.
+
+        Measured: "evaporation leads to clouds, and clouds leads to rain" -- the
+        chain realizer inflected the verb for a singular subject regardless of
+        the label. Closed-class + morphology test (plural pronouns, and a
+        trailing -s that is not -ss/-us/-is/-ics), no verb table.
+        """
+        t = (subject or "").strip().lower()
+        if t in ("they", "we", "you", "i"):
+            return "lead"
+        if t.endswith("s") and not t.endswith(("ss", "us", "is", "ics")):
+            return "lead"
+        return "leads"
+
     def _causal_chain_from_graph(self, target: str) -> Optional[str]:
         """W2: realize a causal sub-answer as a CAUSE -> SUBJECT -> EFFECT chain
         by reading the GRAPH'S OWN typed causal edges (never fabricating a
@@ -3901,7 +3934,7 @@ class ResponseGenMixin(ChainWalkerMixin):
         for c, w in sorted(causes_in, key=lambda x: -x[1])[:2]:
             clauses.append(f"{c.capitalize()} causes {target.lower()}")
         for e2, w in sorted(effects_out, key=lambda x: -x[1])[:2]:
-            clauses.append(f"{target.lower()} leads to {e2.lower()}")
+            clauses.append(f"{target.lower()} {self._leads_verb_for(target)} to {e2.lower()}")
         if len(clauses) >= 2:
             return "; ".join(clauses) + "."
         return None
@@ -3933,14 +3966,19 @@ class ResponseGenMixin(ChainWalkerMixin):
         # "imagine / picture a world / scene", "draw / sketch / doodle (a) ...".
         # These are DMN free-association requests and must reach _generate_creative
         # instead of being swallowed by the action-request refusal path below.
+        _is_epistemic_q = bool(
+            text.strip().endswith("?")
+            and re.match(r"^(?:if|what|why|how|when|where|is|are|do|does|did)\b",
+                         text.lower().strip())
+        )
         _creative = re.search(
             r"\b(poem|story|haiku|song|tale|limerick|rap|verse|lyric|lyrics|"
             r"word|world|scene|character|creature)\b",
-            text.lower())
+            text.lower()) if not _is_epistemic_q else None
         _creative_shape = re.search(
-            r"\b(make up|invent|coin|imagine|picture|envision|draw|sketch|"
+            r"\b(make up|invent|imagine|picture|envision|draw|sketch|"
             r"doodle|compose|create|come up with)\b",
-            text.lower())
+            text.lower()) if not _is_epistemic_q else None
         if _creative or _creative_shape:
             # topic after "about" (covers "poem about X", "world about X")
             _m = re.search(r"\babout\s+(.+)", text.lower())
@@ -6766,9 +6804,10 @@ class ResponseGenMixin(ChainWalkerMixin):
         _utt = (getattr(self, "_last_user_input", "") or "") or (
             getattr(ctx, "raw_input", "") or "")
         _feel_m = re.search(
-            r"\b(?:i\s*(?:feel|feeling|am|'m|felt|get|got)\s+(?:so|really|"
-            r"very|quite|a\s+little\s+|kind\s+of\s+)?)([a-z]+(?:\s+[a-z]+)?)"
-            r"\b", _utt.lower())
+            r"\b(?:i\s*(?:feel|feeling|am|'m|felt|get|got)\s+"
+            r"(?:(?:so|really|very|quite|pretty|honestly|actually|truly|just|"
+            r"a\s+little|a\s+bit|kind\s+of|sort\s+of)\s+){0,2})"
+            r"([a-z]+(?:\s+[a-z]+)?)\b", _utt.lower())
         if _feel_m:
             _ft = _feel_m.group(1).strip()
             # The copula regex can grab a trailing closed-class word
@@ -6805,6 +6844,19 @@ class ResponseGenMixin(ChainWalkerMixin):
             _is_affect_word = _is_affect(_ft)
             if _is_affect_word:
                 affect_term = _ft
+            elif re.match(r"^(?:not|never|no\s+longer)\s+", _ft):
+                # Left-IFG negation scope: "i'm not mad, just a little
+                # disappointed" must NOT surface the negated token ("mad")
+                # from the detector; scan the rest of the utterance for a
+                # non-negated affect word instead.
+                _neg_tok = _ft.split()[-1]
+                if affect_term == _neg_tok:
+                    affect_term = ""
+                _rest = _utt[_feel_m.end():].lower()
+                for _rw in re.findall(r"[a-z]+", _rest):
+                    if _rw != _neg_tok and _is_affect(_rw):
+                        affect_term = _rw
+                        break
         felt = f"feeling {affect_term}" if affect_term else f"feeling {val_word}"
 
         # ROUND 2026-08-29 D1b (fix): COARSE-BAND COLLAPSE. The dispatcher's
@@ -6867,6 +6919,24 @@ class ResponseGenMixin(ChainWalkerMixin):
         # `val_word` / `felt`). No authored prose, no per-topic table;
         # generalizes to any cause-based distress. No retraining.
         _is_distress_disclosure = (kind == "negative")
+        # STRUCTURAL STATE TEST. Measured: "i'm really low today, nothing is
+        # working" emitted no affect word the lexicon knows ("low" is not in it)
+        # and was not classified as negative, so empathy abstained and the turn
+        # was answered as a topic association. A graded first-person predicate
+        # ("i am really low", "i feel pretty awful") is a state report whatever
+        # the lexicon thinks: nobody says "i am really teacher".
+        _m_state = re.search(
+            r"\bi\s*(?:'m|\s+am|\s+feel|\s+felt)\s+"
+            r"(?:(really|very|so|pretty|quite|totally|completely|kind\s+of|"
+            r"sort\s+of|a\s+bit|a\s+little)\s+)?([a-z']+)", _utt)
+        if _m_state:
+            _deg, _st_word = _m_state.group(1), _m_state.group(2)
+            _st_pos = (getattr(self, "_concept_pos", {}) or {}).get(_st_word)
+            if _deg or _st_pos in ("adj", "adverb", "verb"):
+                _is_distress_disclosure = True
+                if not _has_affect_word:
+                    _has_affect_word = True
+                    affect_term = affect_term or _st_word
         if not _has_affect_word and not _is_distress_disclosure:
             # No felt-state word was named AND the disclosure is not a
             # validated distress report — it is a factual / achievement /
@@ -6899,6 +6969,10 @@ class ResponseGenMixin(ChainWalkerMixin):
             _txt = compose_social(
                 "affect", affect=_affect_of(self, 0.2, 0.6), referent=_felt_word,
                 appraisal=_appr, information_gap=_gap, has_history=has_stored_detail,
+                # the referent may be a CANONICAL affect term ("hurting" for
+                # "broke me"); naming a word the user never used puts words in
+                # their mouth, so the planner is told their actual text
+                user_text=_utt,
                 seed=f"{affect_term}|{probe}")
             if _txt:
                 return (_txt, "emotional_empathy")
@@ -6947,6 +7021,7 @@ class ResponseGenMixin(ChainWalkerMixin):
                 "affect",
                 affect=_affect_of(self, 0.8, 0.6),
                 referent=(_pos_word if _pos_word not in ("good", "") else ""),
+                user_text=_utt,
                 appraisal=Appraisal(implication=0.8, relevance=0.7,
                                     coping=0.6, certainty=0.6, agency="self"),
                 information_gap="cause",
@@ -7281,7 +7356,8 @@ class ResponseGenMixin(ChainWalkerMixin):
                     # counterfactual framing plus the repeated subject trips the
                     # structural scorer. Rather than weaken a safety gate, use
                     # the form that is already accepted and reads better.
-                    _pairs = [f"{_labels[i]} leads to {_labels[i + 1]}"
+                    _pairs = [f"{_labels[i]} {self._leads_verb_for(_labels[i])} "
+                              f"to {_labels[i + 1]}"
                               for i in range(len(_labels) - 1)]
                     _narr = ", and ".join(_pairs)
                     if getattr(self, "_trace_enabled", False):
@@ -10115,6 +10191,7 @@ class ResponseGenMixin(ChainWalkerMixin):
                     # The event is unknown here; do not silently answer about the
                     # subject instead.
                     return None
+            _event_term = _pred  # what the question is ABOUT (why), for the end test
             _nids, _seen_nids = list(_verb_ids), set(_verb_ids)
 
             def _add_nid(_n):
@@ -10146,11 +10223,45 @@ class ResponseGenMixin(ChainWalkerMixin):
             _ok = [(c, grade_chain(c)) for c in _chains]
             _ok = [(c, g) for c, g in _ok
                    if g["verdict"] == "assert" and assertable_chain(c)]
+            # ── THE CHAIN MUST END AT THE ANCHOR (measured 2026-12-16) ───────
+            # A cause chain is an ANSWER only if it terminates at the thing the
+            # question asks about. "why does ice melt?" produced
+            # cooling -> freezing -> ice: a true chain that ends at the SUBJECT,
+            # i.e. it explains how ice forms. Rejecting it by scoping the SEED
+            # regressed "how does rain form?" (whose answer legitimately ends at
+            # its subject), so the test belongs HERE, on the chain, and the
+            # anchor depends on the question type:
+            #   why  -> the EVENT (what the wh-question predicates of the subject)
+            #   how  -> the SUBJECT (the process by which it comes about)
+            # No verb list: the distinction is the question word, and matching is
+            # on the chain's LAST label (stem-insensitive).
+            _raw_q = (ctx.raw_input or "").strip().lower()
+            _anchor = ""
+            if re.match(r"why\b", _raw_q):
+                _anchor = _event_term
+            elif re.match(r"how\b", _raw_q):
+                _sh = (ctx.subject or "").strip().lower().split()
+                _anchor = _sh[-1] if _sh else ""
+            if _anchor:
+                def _same_word(a: str, b: str) -> bool:
+                    a = (a or "").strip().lower()
+                    b = (b or "").strip().lower()
+                    if not a or not b:
+                        return False
+                    if a == b:
+                        return True
+                    _stem = lambda x: x[:-1] if x.endswith("s") and len(x) > 3 else x
+                    return _stem(a) == _stem(b) or a.startswith(b) or b.startswith(a)
+                _ok = [(c, g) for c, g in _ok
+                       if c.labels and _same_word(c.labels[-1], _anchor)]
+                if not _ok and getattr(self, "_trace_enabled", False):
+                    print(f"  [trace]   chain-end test: no chain ends at "
+                          f"anchor {_anchor!r} -> decline")
             if not _ok:
                 return None
             _best, _g = _ok[0]
             _labels = _best.labels
-            _pairs = [f"{_labels[i]} leads to {_labels[i + 1]}"
+            _pairs = [f"{_labels[i]} {self._leads_verb_for(_labels[i])} to {_labels[i + 1]}"
                       for i in range(len(_labels) - 1)]
             _narr = ", and ".join(_pairs)
             if getattr(self, "_trace_enabled", False):
@@ -10972,11 +11083,38 @@ class ResponseGenMixin(ChainWalkerMixin):
             except Exception:
                 pass
 
+            # ── DIRECTION (measured 2026-12-16) ─────────────────────────────
+            # "why do we sleep?" was answered "Sleep leads to memory
+            # consolidation, and that in turn leads to recall" -- the EFFECTS of
+            # sleeping, for a question that asks for its CAUSES. A cause question
+            # must be satisfied by an incoming causal edge at the event, never by
+            # the outgoing direction the chain query returns by construction.
+            # _causal_chain_from_graph already reads both directions (incoming
+            # causes + outgoing effects) from the graph's own PROVENANCED typed
+            # edges, so it is the right reader for this question type; when it has
+            # nothing, the turn declines honestly instead of asserting an effect.
+            _cat = str(getattr(decomposition, "category", "") or "").upper()
+            _is_why = ("WHY" in _cat) or ((sq_rel or "").strip().lower()
+                                          in ("causes", "causal", "cause", "because"))
+            if _is_why and sq_target:
+                try:
+                    _cause_chain = self._causal_chain_from_graph(sq_target)
+                except Exception:
+                    _cause_chain = None
+                if _cause_chain:
+                    sq.is_answered = True
+                    sq.answer = _cause_chain
+                    sq.confidence = 0.8
+                    answered_sqs.append(sq)
+                    continue
+
             # Step 1b (Work A0): structured relation retrieval BEFORE web. Cheap,
             # grounded in the HRR store / graph, decoded through the discrete atom
             # set. If a confident chain is recovered, answer from structure and
             # skip the web round-trip (and skip emitting ungrounded text).
-            if sq_target and sq_rel:
+            # SKIPPED for a cause question: hrr_query_chain walks OUTGOING edges,
+            # which answers "what does X lead to", not "why X happens".
+            if sq_target and sq_rel and not _is_why:
                 try:
                     structured = self._structured_fact_answer(sq_target, sq_rel)
                     if structured:

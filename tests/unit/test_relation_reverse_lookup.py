@@ -56,8 +56,13 @@ def run():
         reply = r if isinstance(r, str) else str(r)
         strat = eng._last_strategy
         eng.stop_background_learning()
-        if strat != "structured_recall":
-            print(f"[FAIL] '{q}' expected structured_recall, got {strat}: {reply!r}")
+        # POLICY PIN, not a strategy pin: a COMPOUND query ("who is pora and
+        # where is she?") legitimately answers its first part from the durable
+        # store and its second from episodic recall, so the internal label may be
+        # either. What must hold is the CONTENT checked below: the relation is
+        # named and no location is invented.
+        if strat not in ("structured_recall", "self_cued_episodic"):
+            print(f"[FAIL] '{q}' expected a recall strategy, got {strat}: {reply!r}")
             fails += 1
             continue
         if needle1 not in reply.lower() or needle2 not in reply.lower():

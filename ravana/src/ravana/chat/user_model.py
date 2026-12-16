@@ -1766,6 +1766,32 @@ class UserModel:
         """
         self.mine_lexicon(text)
         q_clean = re.sub(r"\s+", " ", text).strip()
+        # ── APPOSITION + RELATIVE PRONOUN is one disclosure, not two ------------
+        # Measured: "my friend wren, she's a ceramicist" mined NOTHING, because the
+        # comma split it into "my friend wren" (no predicate) and "she's a
+        # ceramicist" (unknown subject). Coreference here is unambiguous -- the
+        # pronoun after the comma denotes the noun phrase just named -- so joining
+        # them is a normalisation of the SAME utterance, not new content. Verified:
+        # the joined form "my friend wren is a ceramicist" mines correctly.
+        # ...and the antecedent may ALREADY have been substituted: the dialogue
+        # focus resolver rewrites "she" to the named entity before this runs, so
+        # the same shape arrives as "my friend wren, wren is a ceramicist". Accept
+        # both the pronoun and a repeat of the name (backreference).
+        def _join_apposition(m):
+            rel = m.group("rel")
+            # A COPULA IN THE "relationship" SPAN MEANS THIS IS NOT AN APPOSITION.
+            # Measured: "my dog is a lurcher named wren, she is half-greyhound"
+            # matched with rel="dog is a lurcher named", and joining it produced
+            # "my dog is a lurcher named wren is half-greyhound" -- the pet's stored
+            # name became "...wren is half-greyhound" and the correction test lost
+            # its row. An apposition's left side is a bare noun phrase.
+            if re.search(r"\b(?:is|are|was|were|has|have|had|does|did|will)\b", rel):
+                return m.group(0)
+            return f"my {rel} {m.group('nm')} is"
+        q_clean = re.sub(
+            r"\bmy\s+(?P<rel>[a-z][a-z'\- ]{1,24}?)\s+(?P<nm>[a-z][a-z'\-]+)\s*,\s*"
+            r"(?:(?:she|he|they)|(?P=nm))(?:\s+(?:is|was)|'s)\b",
+            _join_apposition, q_clean)
         # activity/location/opinion miners key on `\bi\s+`, so "i'm"/"i've"
         # never match. Expand only those two (NOT "i'd") before mining.
         q_clean = _expand_fp_contractions(q_clean)
@@ -2371,7 +2397,7 @@ class UserModel:
                                                 source="seed_regex")
 
         def _split_possessive_attr(attr: str):
-            """D6 (round 2026-08-08b-d): 'my partner's name is theo' must model
+            r"""D6 (round 2026-08-08b-d): 'my partner's name is theo' must model
             an ENTITY (partner) and its attribute (name), not collapse onto the
             user's own self-profile. The multi-word attr pattern
             (r'\bmy\s+(...)\s+is\s+...') captures 'partner's name' as one attr
@@ -3321,8 +3347,8 @@ class UserModel:
                     # must itself be a valid/learnable species for this to apply.
                     _pre_txt = q_clean[: _m.start()].rstrip()
                     _rel_match = re.search(
-                        r"\bmy\s+([\w-]+)\s*(?:'s)?\s+"
-                        r"(?:a|an|the\s+)?(?:[\w'-]+\s*)*",
+                        r"\bmy\s+([\w-]+)\s*(?:'s|is|was)\s+"
+                        r"(?:a|an|the\s+)?(?:[\w'-]+\s*){0,6}$",
                         _pre_txt, re.IGNORECASE)
                     _rel_w = _rel_match.group(1).strip().lower() if _rel_match else None
                     if _rel_w is not None and (

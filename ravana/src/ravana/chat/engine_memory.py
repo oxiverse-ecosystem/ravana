@@ -2729,6 +2729,40 @@ class MemoryMixin:
         out = self._retrieve_episodic(user_input, prior)
         if out:
             return out
+        # Semantic paraphrase fallback (Collins & Loftus spreading activation):
+        # if literal cue matching missed (e.g. "making at home" vs stored
+        # "fermenting hot sauce at home"), score prior records by shared
+        # content tokens + GloVe similarity.
+        _q_toks = [w for w in re.findall(r"[a-z']+", _q)
+                   if len(w) >= 3 and w not in ("what", "did", "tell", "you",
+                                                "was", "were", "are", "the",
+                                                "that", "this", "have", "had",
+                                                "say", "said", "about", "remember",
+                                                "recall", "remind")]
+        if _q_toks and hasattr(self, "_glove_vector"):
+            _best_rec, _best_sc = None, 0.0
+            for _rec in prior:
+                _rt = (_rec.get("text") or "").lower()
+                _r_toks = [w for w in re.findall(r"[a-z']+", _rt) if len(w) >= 3]
+                if not _r_toks:
+                    continue
+                _lex = len(set(_q_toks) & set(_r_toks))
+                _sem = 0.0
+                for _qt in _q_toks:
+                    _qv = self._glove_vector(_qt)
+                    if _qv is None:
+                        continue
+                    _mcos = max((float(np.dot(_qv, _rv))
+                                 for _rtok in _r_toks
+                                 if (_rv := self._glove_vector(_rtok)) is not None),
+                                default=0.0)
+                    _sem += max(0.0, _mcos)
+                _sc = _lex * 1.0 + (_sem / max(1, len(_q_toks)))
+                if _lex >= 1 and _sc > _best_sc:
+                    _best_sc = _sc
+                    _best_rec = _rec
+            if _best_rec is not None and _best_sc >= 1.35:
+                return f'you mentioned: "{_best_rec.get("text", "").strip()}"'
         return None
 
     def _recall_past(self, subj: str, obj: str) -> List[str]:
@@ -2933,6 +2967,27 @@ class MemoryMixin:
         t = (user_input or "").lower().strip(" ?!.")
         if not t:
             return None
+        # ── Phase 43: "what were you going to ask me?" is a question about the
+        # AGENT'S OWN pending intention, not about the transcript. Measured
+        # baseline: it was answered "hello. we were on quokka." -- the topic
+        # recall path swallowed it because the word "ask" never appeared in the
+        # user's own utterances. The ledger knows what is actually pending.
+        if re.search(r"\b(?:what|which)\b.*\b(?:ask|wanted to know|wondering)"
+                     r"\b.*\b(?:me)?\b", t) and re.search(
+                         r"\b(?:were|was|are|did|do)\s+you\b", t):
+            _lg = getattr(self, "_gap_ledger", None)
+            if _lg is not None:
+                try:
+                    _lgr = _lg()
+                except Exception:
+                    _lgr = None
+                if _lgr is not None:
+                    _sum = _lgr.summary()
+                    if _sum:
+                        return _sum + "."
+                    # No authored prose: report the state, which is that there is
+                    # nothing pending. A longer sentence here would be a template.
+                    return "nothing is pending."
         # R3 (round v3): a first-person self-disclosure STATEMENT (e.g.
         # "i play the veena", "i run a marine research boat") is something to
         # STORE, not a memory/recall query. Routing it through the episodic
@@ -4271,6 +4326,14 @@ class MemoryMixin:
             out = (response or "").rstrip()
             if not out or out.endswith("?") or len(out) > 240:
                 return response
+            # AFFECT IS A READER HERE (Phase 42): curiosity follows appraisal, so a
+            # lowered mood suppresses the question and arousal raises it. Without
+            # this the affect state would be a scalar nothing consumes.
+            _af = getattr(self, "_affect", None)
+            if _af is not None:
+                _st = _af()
+                if _st is not None and _st.ask_propensity() < 0.5:
+                    return response
             # A closed turn (correction ack, refusal) is answered; do not append
             # a curiosity question to it.
             if getattr(self, "_turn_closed", False):
@@ -4334,6 +4397,36 @@ class MemoryMixin:
                 return response
             statement = not (user_input or "").strip().endswith("?")
             q = tracker.ask_text(gap, statement=statement)
+            # ── Phase 43: the LEDGER decides whether this gap may be asked now ──
+            # It refuses a dormant gap, a gap whose spaced retry has not come due,
+            # and a gap whose previous attempt used this same surface form. Then it
+            # records the ask so the gap SURVIVES the turn (the old tracker popped
+            # it here, which is why nothing was ever chased).
+            _lg = getattr(self, "_gap_ledger", None)
+            if _lg is not None:
+                try:
+                    _lgr = _lg()
+                except Exception:
+                    _lgr = None
+                if _lgr is not None:
+                    _lgr.register(gap.concept, turn)
+                    _prop = 1.0
+                    _af = getattr(self, "_affect", None)
+                    if _af is not None:
+                        try:
+                            _st = _af()
+                            if _st is not None:
+                                _prop = _st.ask_propensity()
+                        except Exception:
+                            _prop = 1.0
+                    if _lgr.next_ask(turn, propensity=_prop,
+                                     form_fn=lambda _g: q) is None:
+                        return response
+                    _lgr.mark_asked(gap.concept, turn, form=q)
+                    try:
+                        self._pending_ask_term = gap.concept
+                    except Exception:
+                        pass
             tracker.mark_asked(gap.concept, turn)
             if out and out[-1] not in ".!?":
                 out += "."

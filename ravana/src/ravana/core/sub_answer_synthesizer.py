@@ -26,6 +26,27 @@ from .question_decomposition import (
 )
 
 
+_DETS = {"a", "an", "the", "this", "these", "those", "most", "some", "many"}
+#: Finite verbs common enough to appear in a one-sentence answer. Closed class of
+#: auxiliaries plus the high-frequency event verbs an extractor actually emits.
+_FINITE = re.compile(
+    r"\b(?:is|are|was|were|has|have|had|does|do|did|can|could|will|would|may|"
+    r"might|happens?|occur|occurs|causes?|caused|leads?|led|makes?|made|means?|"
+    r"becomes?|covers?|flows?|forms?|contains?|consists?|includes?|produces?|"
+    r"results?|turns?|melts?|freezes?|grows?)\b", re.I)
+
+
+def _is_complete_clause(text: str) -> bool:
+    """Does `text` already read as a full clause (subject + finite verb)?"""
+    t = (text or "").strip()
+    words = t.split()
+    if len(words) < 4:
+        return False
+    if words[0].lower() not in _DETS:
+        return False
+    return bool(_FINITE.search(t))
+
+
 class SubAnswerSynthesizer:
     """Synthesizes sub-answers into a coherent narrative response.
     
@@ -379,7 +400,15 @@ class SubAnswerSynthesizer:
                     "when", "because", "is", "are", "involves", "through",
                     "by", "from", "to", "that", "as", "like", "with", "of",
                 }
-                if _last_word in _SUBORDINATING_ENDINGS:
+                # A COMPLETE SENTENCE IS NOT A SLOT FILL (measured 2026-12-16).
+                # "the mechanism involves" + "a flood happens when water
+                # overflows ..." produced "The mechanism involves a flood happens
+                # when ..." -- a clause spliced into a noun slot. A frame exists to
+                # connect a FRAGMENT to the rest of the answer; when the payload is
+                # already a clause, prefixing it can only break the grammar.
+                if _is_complete_clause(text):
+                    text = text[0].upper() + text[1:]
+                elif _last_word in _SUBORDINATING_ENDINGS:
                     text = f"{_tr_cap} {text[0].lower()}{text[1:]}"
                 else:
                     text = f"{_tr_cap}, {text[0].lower()}{text[1:]}"

@@ -107,6 +107,27 @@ class InformationGapTracker:
         verb list here would be one more vocabulary to drift out of sync. With
         no callable supplied, only morphology is used.
         """
+        # A COPULAR COMPLEMENT IS A PREDICATE, NOT A TOPIC. Measured: after the
+        # turn "i think you are wrong about that", the next "what should we learn
+        # next?" answered "two things are pulling at me: basalt and wrong" -- the
+        # system offered to research an adjective the user used to judge it.
+        # "X is <adj>" is one of the few frames a shallow parser reads reliably,
+        # so it is a structural exclusion: the word filling the predicate slot
+        # names a property of the subject, never a thing to go and learn about.
+        # (Degree adverbs are skipped inside the frame: "i am really tired".)
+        _predicates = set()
+        for _clause in re.split(r"[.!?;]+", (text or "").lower()):
+            # ...but only in a DECLARATIVE clause. In "what is basalt used for"
+            # the wh-word is the subject and `basalt` is the theme -- excluding
+            # it would hide a real learning target, which is the opposite error
+            # (measured: basalt disappeared from the curiosity queue).
+            if re.match(r"\s*(?:what|who|which|where|when|why|how)\b", _clause):
+                continue
+            _predicates.update(re.findall(
+                r"\b(?:is|are|was|were|be|been|being|seem|seems|seemed|feel|feels|"
+                r"felt|look|looks|looked|sound|sounds|sounded)\s+"
+                r"(?:(?:really|very|so|too|quite|pretty|rather|kind\s+of|sort\s+of)\s+)?"
+                r"([a-z][a-z'\-]+)", _clause))
         seen, out = set(), []
         for raw in re.findall(r"[a-zA-Z][a-zA-Z'\-]+", (text or "").lower()):
             w = raw.strip("'-")
@@ -119,6 +140,8 @@ class InformationGapTracker:
                 if len(w) < 4:
                     continue
             if len(w) < 4 or w in _SKIP or w.endswith(_VERBISH):
+                continue
+            if w in _predicates:
                 continue
             if is_verb is not None:
                 try:

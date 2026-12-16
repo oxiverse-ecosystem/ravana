@@ -2184,6 +2184,38 @@ class GenerationMixin:
                     query_phrase = m.group(group_idx).strip()
                     break
 
+        # A deictic follow-up ("and why does that matter?") has no content subject
+        # of its own. Use the dialogue focus instead of grounding on the literal
+        # word, which is how "why does that matter" became a question about the
+        # physical definition of matter.
+        _deictic_only = {"that", "this", "it", "any of that", "any of this",
+                         "that thing", "this thing", "all that", "any of it"}
+        # "why does <X> matter" is a rhetorical tail, not a question about the
+        # noun "matter": measured, "and why does any of this matter?" grounded on
+        # "matter" and answered with the physics definition.
+        # MEASURED DEFECT: without the "why" requirement this stripped the tail of
+        # any phrase ending in "matter", so "search for dark matter" grounded as
+        # "dark" (and "what is dark matter" would have too). The rhetorical tail
+        # only exists in a why-question.
+        if (query_phrase and qtype in ("why", "general", "hypothetical")
+                and re.search(r"\b(?:why|how\s+come)\b", text.lower())):
+            _stripped = re.sub(r"\s+matter$", "", query_phrase.strip(), flags=re.I)
+            if _stripped != query_phrase:
+                _stripped = re.sub(r"\s+(?:any of|all of|of)\s*$", "", _stripped).strip()
+                if _stripped.lower() in _deictic_only or not _stripped:
+                    query_phrase = ""
+                else:
+                    query_phrase = _stripped
+        if (not query_phrase) or (query_phrase.strip().lower() in _deictic_only):
+            _hint = ""
+            try:
+                _hint = self._focus_deictic_subject(text) or ""
+            except Exception:
+                _hint = ""
+            if _hint:
+                print(f"  [ground_query] deictic -> focus topic {_hint!r}")
+                query_phrase = _hint
+
         if not query_phrase:
             return ("", 0.0, "no_pattern")
 
@@ -2353,6 +2385,10 @@ class GenerationMixin:
             self._observe_topic_token(_w.lower())
         print(f"  [ground_query] query_phrase={query_phrase!r} words={words!r}")
         if words:
+            # Strip metalinguistic frame nouns ("what does the word petrichor
+            # mean?" -> ["petrichor"], not ["word", "petrichor"]).
+            while len(words) > 1 and words[0].lower() in ("word", "term", "phrase", "expression"):
+                words = words[1:]
             # Strip trailing temporal/adverbial modifiers that pollute topic
             # keys ("cooking earlier" -> "cooking", "raise kid care ocean"
             # keeps "ocean" not "raise kid care").  Trailing-position
@@ -2399,7 +2435,9 @@ class GenerationMixin:
                     # on the real subject ("ocean salty").
                     if qtype == "hypothetical" and len(words) >= 2:
                         last_word = words[-1]
-                        if last_word in self._concept_labels or last_word in self._concept_keywords:
+                        _cpos = getattr(self, "_concept_pos", {}) or {}
+                        if (_cpos.get(last_word) not in ("adj", "adverb", "verb")
+                                and (last_word in self._concept_labels or last_word in self._concept_keywords)):
                             if not self._is_generic_noun(last_word):
                                 _leading = " ".join(words[:-1])
                                 if re.search(r"\b(would|could|will|might|if|when|suddenly|disappear|gone|removed|vanished)\b", _leading):

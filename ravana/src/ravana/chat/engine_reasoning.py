@@ -2082,6 +2082,38 @@ class ReasoningMixin:
               .replace("i'll", "i will").replace("i'd", "i would"))
         if not q:
             return False
+        # AN AFFECTIVE SELF-REPORT IS A STATE, NOT A DISCLOSURE. Measured: "i'm
+        # really low today, nothing is working" was claimed by THIS gate as a
+        # personal fact and answered "Low sounds raw." -- a topic association on
+        # the word "low" -- while "i am sad" and "i feel awful" correctly reached
+        # the empathy channel. The only difference was who matched first. When the
+        # predicate after the copula is an affect term, the turn belongs to the
+        # empathy channel, so this gate abstains.
+        # Two structural signals, because the affect lexicon is too small to
+        # carry this ("low", "tired", "awful", "hungry" are all missing from it):
+        #  (a) a DEGREE adverb after the copula marks a graded state -- nobody
+        #      says "i am really teacher", but "i am really low" is idiomatic;
+        #  (b) a predicate tagged adj/adverb/verb is a state, not an attribute
+        #      (an attribute disclosure predicates a NOUN: "i am a teacher").
+        _m_pred = re.match(
+            r"\s*i\s+(?:am|feel|felt)\s+(?:(really|very|so|pretty|quite|totally|"
+            r"completely|kind\s+of|sort\s+of|a\s+bit|a\s+little)\s+)?"
+            r"([a-z']+)", q)
+        if _m_pred:
+            _degree, _word = _m_pred.group(1), _m_pred.group(2)
+            _pos = (getattr(self, "_concept_pos", {}) or {}).get(_word)
+            _is_affect = False
+            try:
+                from .user_model import is_affect_term as _iat
+                _is_affect = bool(_iat(_word))
+            except Exception:
+                _is_affect = False
+            # "i am called Likhith" / "i am named Sam" is a NAMING frame, not a
+            # state: "called"/"named" is tagged verb, so the POS test alone
+            # rejected a real disclosure.
+            _naming = _word in ("called", "named", "known")
+            if (not _naming) and (_degree or _is_affect or _pos in ("adj", "adverb", "verb")):
+                return False
         # Exclude request/creative frames (the TPJ gate, A2) — a self-disclosure
         # is never embedded in an imperative "tell/write/imagine me a ..." frame.
         if re.search(
@@ -2103,8 +2135,8 @@ class ReasoningMixin:
         # cat") carry no new disclosure proposition and still fall through to
         # the episodic-remember recall path below.
         _has_self_disclosure_prop = bool(re.search(
-            r"\b(i\s+(love|like|hate|enjoy|prefer|am|feel|have)|my\s+(favorite|"
-            r"name)\s+is|my\s+\w+\s+is)\b", q))
+            r"\b(i\s+(love|like|hate|enjoy|prefer|am|feel|have)|"
+            r"my\s+(?:\w+\s+){1,3}(?:is|are))\b", q))
         if re.search(r"\b(remember|remind me)\b", q) and _has_self_disclosure_prop:
             # Intentional encode directive: treat as a self-disclosure statement.
             return True
@@ -2410,11 +2442,29 @@ class ReasoningMixin:
                         # sentiment word is DERIVED from the valence band, so
                         # the reply content comes from state, not a sentence.
                         _poss_ack = re.search(
-                            r"\b(?:my|our)\s+([a-z][a-z'\-]{2,})",
+                            r"\b(?:my|our)\s+([a-z][a-z'\-]{2,}(?:\s+[a-z][a-z'\-]{2,})?)",
                             (user_input or "").lower(),
                         )
                         if _poss_ack:
-                            ack = f"got it — your {_poss_ack.group(1)}. how are you holding up with it?"
+                            _np_words = _poss_ack.group(1).split()
+                            if len(_np_words) == 2 and _np_words[1] in (
+                                "while", "when", "where", "and", "but", "or",
+                                "because", "since", "for", "with", "to", "in",
+                                "on", "at", "is", "are", "was", "were", "got",
+                                "has", "had", "does", "did", "can", "will",
+                            ):
+                                _noun = _np_words[0]
+                            else:
+                                _noun = " ".join(_np_words)
+                            _val = 0.5
+                            try:
+                                _val = float(getattr(self.emotion.state, "valence", 0.5))
+                            except Exception:
+                                pass
+                            if _val < 0.45:
+                                ack = f"got it — your {_noun}. what happened with it?"
+                            else:
+                                ack = f"noted — your {_noun}."
                         else:
                             ack = _reflective_ack_from_vad(self)
             elif parsed[0] == "favorite":

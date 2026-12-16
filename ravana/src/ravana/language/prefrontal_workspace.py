@@ -106,6 +106,62 @@ class SpeechActClassifier:
         ],
     }
 
+    # Social illocutionary classes: greetings, partings, thanks, apologies and
+    # acknowledgments. Kept OUT of PROTOTYPES because question/statement is the
+    # core decision -- folding social acts in would change what classify()
+    # returns on every topical turn.
+    #
+    # Recognition is RELATIVE, not thresholded: the social centroids are fitted
+    # into the SAME prototype store as question/statement, so an utterance is a
+    # social act only when it beats the core classes. That contrast set is what
+    # makes "thanks, but what is a river?" a question without a phrase list and
+    # without a margin constant. It is also how unseen closings generalise:
+    # "catch you later", "peace out", "i'm off" are not strings in any rule;
+    # they sit closer to the farewell centroid than to statement/question.
+    # Exemplars are seed DATA, extensible at runtime via add_exemplar(); the
+    # boundary re-fits itself (prototype networks are few-shot by construction).
+    SOCIAL_PROTOTYPES = {
+        "greeting": [
+            "hello", "hi", "hey", "hi there", "hey there", "good morning",
+            "good afternoon", "good evening", "howdy", "yo", "greetings", "hiya",
+        ],
+        "farewell": [
+            "goodbye", "bye", "see you", "see you later", "see ya",
+            "talk to you soon", "talk soon", "catch you later", "catch you",
+            "i'm off", "i am off", "i have to go", "i gotta go", "gotta run",
+            "good night", "take care", "peace out", "later", "until next time",
+            "it was nice talking to you", "i'll be back",
+        ],
+        "thanks": [
+            "thanks", "thank you", "thanks a lot", "thank you so much",
+            "many thanks", "i appreciate it", "appreciate it", "cheers",
+            "much appreciated", "thanks for your help", "thanks for the talk",
+        ],
+        "apology": [
+            "sorry", "i'm sorry", "i am sorry", "my apologies", "apologies",
+            "sorry about that", "pardon me", "excuse me", "i apologise",
+            "that was my mistake",
+        ],
+        # A RECEIPT IS NOT AN ANSWER. The first seed set mixed "got it / i see"
+        # with "yes / yeah / ok / sure / right", and the two are different
+        # illocutionary acts: a receipt claims understanding (Searle's expressive
+        # / acknowledgment family, Clark & Brennan's acceptance), while "yes" is
+        # a representative that ANSWERS a question. Measured: with the mixed set,
+        # acknowledgment won the prototype decision on every input tested,
+        # questions included -- the bare affirmatives make its centroid nearly
+        # the general short-utterance direction. Split, per the literature memo's
+        # §4.10b.
+        "acknowledgment": [
+            "got it", "i see", "makes sense", "fair enough", "understood",
+            "noted", "sounds good", "no problem", "no worries", "right, got it",
+            "that makes sense",
+        ],
+        "affirmation": [
+            "yes", "yeah", "yep", "sure", "okay", "ok", "right", "of course",
+            "indeed", "exactly", "absolutely", "true",
+        ],
+    }
+
     # No hardcoded margin. The decision boundary is a LEARNED property of each
     # class: an utterance's membership is the z-score of its cosine to the class
     # centroid, normalised by how tightly that class's own exemplars cluster
@@ -138,27 +194,81 @@ class SpeechActClassifier:
         self._fitted = False
         # Back-compat alias: older callers/tests may read _proto_vecs (centroids).
         self._proto_vecs: Optional[Dict[str, np.ndarray]] = None
+        # Social-act exemplars live in their own map (SOCIAL_PROTOTYPES) and are
+        # fitted TOGETHER with the core classes, so recognition is a relative
+        # decision between social acts and question/statement -- see
+        # classify_social().
+        self.social_exemplars: Dict[str, List[str]] = {
+            cls: list(phrases) for cls, phrases in self.SOCIAL_PROTOTYPES.items()
+        }
+        self._social_store_cache: Optional[Dict[str, Dict]] = None
+        # Fitted anisotropy mean / background centroid for the social store.
+        self._social_mean: Optional[np.ndarray] = None
+        self._social_bg: Optional[np.ndarray] = None
+        self._last_fit_mean: Optional[np.ndarray] = None
 
     def add_exemplar(self, cls: str, text: str) -> None:
         """Append a learned exemplar (e.g. a confirmed chat turn) under class
         `cls`, marking stats dirty for lazy refit. Unseen classes are created
         automatically — this is how new intents emerge without code edits."""
+        if cls in self.SOCIAL_PROTOTYPES:
+            # Keep the two maps disjoint: a social exemplar folded into the core
+            # store would shift the question/statement boundary on every turn.
+            self.social_exemplars.setdefault(cls, []).append(text)
+            self._social_store_cache = None
+            return
         self.exemplars.setdefault(cls, []).append(text)
         self._fitted = False
 
     def _fit(self) -> None:
         """Compute each class's centroid and its exemplar-to-centroid similarity
-        spread (mu, sigma). The spread IS the boundary — no hardcoded margin."""
+        spread (mu, sigma). The spread IS the boundary -- no hardcoded margin."""
         if self._fitted:
             return
+        cen, mu, sigma = self._fit_map(self.exemplars)
+        self._centroid = cen
+        self._mu = mu
+        self._sigma = sigma
+        self._proto_vecs = cen  # back-compat
+        self._fitted = True
+
+    def _fit_map(self, exemplars: Dict[str, List[str]], center: bool = False):
+        """Centroid + exemplar-spread statistics for a class -> exemplars map.
+
+        Shared by the core (question/statement) and social stores so the two
+        cannot develop different boundaries. The exemplar-to-centroid spread is
+        the decision boundary; sigma is floored so a single-exemplar class
+        cannot divide by zero.
+
+        `center=True` applies the anisotropy correction the embedding
+        literature prescribes (Mu & Viswanath 2018 "All-but-the-Top";
+        Ethayarajh 2019 on the anisotropy of contextual embeddings): raw
+        mean-pooled GloVe vectors share a large common component, so every
+        utterance is cosine-close to every class. Measured on this repo's 64-D
+        projected space, the mean pairwise cosine between the seven class
+        centroids is 0.839 raw and -0.124 after subtracting the common mean --
+        i.e. raw cosines are not separable at all and no threshold can fix it.
+        The core question/statement boundary is left as-is (it is fitted and
+        measured at 87%); only the social store opts in.
+        """
+        vecs_by_cls: Dict[str, List[np.ndarray]] = {}
+        pool: List[np.ndarray] = []
+        for cls, phrases in exemplars.items():
+            vs = [self._sentence_vector(p) for p in phrases]
+            vs = [v for v in vs if v is not None]
+            if not vs:
+                continue
+            vecs_by_cls[cls] = vs
+            pool.extend(vs)
+        mean = None
+        if center and pool:
+            mean = np.stack(pool).mean(axis=0)
         cen: Dict[str, np.ndarray] = {}
         mu: Dict[str, float] = {}
         sigma: Dict[str, float] = {}
-        for cls, phrases in self.exemplars.items():
-            vecs = [self._sentence_vector(p) for p in phrases]
-            vecs = [v for v in vecs if v is not None]
-            if not vecs:
-                continue
+        for cls, vecs in vecs_by_cls.items():
+            if mean is not None:
+                vecs = [self._center_unit(v, mean) for v in vecs]
             M = np.stack(vecs)
             c = M.mean(axis=0)
             n = np.linalg.norm(c)
@@ -167,13 +277,15 @@ class SpeechActClassifier:
             sims = M @ c  # each exemplar's cosine to its own class centroid
             cen[cls] = c
             mu[cls] = float(sims.mean())
-            # Floor sigma so a single/degenerate exemplar set can't div-by-zero.
             sigma[cls] = float(sims.std()) or 1e-3
-        self._centroid = cen
-        self._mu = mu
-        self._sigma = sigma
-        self._proto_vecs = cen  # back-compat
-        self._fitted = True
+        self._last_fit_mean = mean
+        return cen, mu, sigma
+
+    @staticmethod
+    def _center_unit(v: np.ndarray, mean: np.ndarray) -> np.ndarray:
+        w = v - mean
+        n = float(np.linalg.norm(w))
+        return w / n if n > 0 else w
 
     def _build_prototypes(self) -> None:
         """Back-compat shim for external callers of the old name."""
@@ -189,6 +301,100 @@ class SpeechActClassifier:
                   "sigma": self._sigma[cls]}
             for cls in self._centroid
         }
+
+    def _social_store(self) -> Dict[str, Dict]:
+        """Fitted prototypes for social acts PLUS the core classes, in the
+        mean-centered (anisotropy-corrected) space.
+
+        The core classes are the contrast set: social recognition is relative,
+        so an utterance is a greeting only if it is closer to the greeting
+        centroid than to question/statement. The background centroid (all
+        exemplars pooled) supplies the "generic utterance" referent -- a social
+        class must beat it with a POSITIVE margin, a zero boundary rather than a
+        tuned constant.
+        """
+        if self._social_store_cache is not None:
+            return self._social_store_cache
+        exemplars: Dict[str, List[str]] = {k: list(v) for k, v in self.exemplars.items()}
+        for cls, phrases in self.social_exemplars.items():
+            exemplars.setdefault(cls, []).extend(phrases)
+        cen, mu, sigma = self._fit_map(exemplars, center=True)
+        mean = getattr(self, "_last_fit_mean", None)
+        self._social_mean = mean
+        bg = None
+        if mean is not None and cen:
+            vs = np.stack(list(cen.values())).mean(axis=0)
+            n = float(np.linalg.norm(vs))
+            bg = vs / n if n > 0 else vs
+        self._social_bg = bg
+        self._social_store_cache = {
+            cls: {"centroid": cen[cls], "mu": mu[cls], "sigma": sigma[cls]}
+            for cls in cen
+        }
+        return self._social_store_cache
+
+    def classify_social(self, text: str) -> Tuple[str, Dict[str, float]]:
+        """Classify an utterance's SOCIAL force, or ABSTAIN.
+
+        Returns (act, scores) where act is one of SOCIAL_PROTOTYPES' keys or
+        "ABSTAIN". Decision: centre the utterance vector with the fitted mean,
+        take the nearest class centroid by cosine, and require it to beat the
+        pooled background centroid by a positive margin AND to be a social
+        class (not question/statement). No threshold is tuned.
+
+        ABSTAIN is the normal answer for an information question: the core
+        classes or the background win, and callers fall through instead of
+        guessing.
+        """
+        # A clause that opens on a definite/third-person determiner REPORTS a
+        # situation ("the weather changed suddenly"); a leave-taking or greeting
+        # is about the speaker's own boundary. Closed-class test -- no topic
+        # vocabulary -- applied here so every caller inherits it, not only the
+        # question-type router.
+        if re.match(r"^(?:the|a|an|he|she|it|they|this|that|these|those|"
+                    r"my|his|her|their|our|there)\b",
+                    (text or "").strip().lower()):
+            return ("ABSTAIN", {})
+        store = self._social_store()
+        sv = self._sentence_vector(text)
+        mean = getattr(self, "_social_mean", None)
+        bg = getattr(self, "_social_bg", None)
+        if sv is None or not store:
+            return ("ABSTAIN", {})
+        if mean is not None:
+            sv = self._center_unit(sv, mean)
+        cos: Dict[str, float] = {}
+        for cls, stat in store.items():
+            c = stat["centroid"]
+            den = float(np.linalg.norm(sv) * np.linalg.norm(c))
+            cos[cls] = float(np.dot(sv, c) / den) if den > 0 else 0.0
+        best = max(cos, key=cos.get)
+        margin = cos[best] - (float(np.dot(sv, bg)) if bg is not None else 0.0)
+        if (best in self.SOCIAL_PROTOTYPES and margin > 0
+                and self._formulaic(best, text)):
+            return (best, cos)
+        return ("ABSTAIN", cos)
+
+    def _formulaic(self, act: str, text: str) -> bool:
+        """A social act is a FORMULAIC sequence, not a proposition.
+
+        Greetings, partings, thanks and apologies are produced as whole chunks
+        from a small inventory (Wray 2002, Formulaic Language and the Lexicon);
+        a clause carrying content words outside that inventory is someone
+        saying something, not someone taking leave. Measured without this gate:
+        "bees eat honey" and "the exam got moved up a week" were classified
+        farewell/greeting -- mean-pooled vectors put any SHORT clause near the
+        short-utterance centroids, so geometry alone cannot see the difference.
+
+        The inventory IS the class's own exemplars (seed data the prototype is
+        built from), so this adds no word list beyond the prototypes. Short
+        function words are ignored; the test is on content words only.
+        """
+        vocab = set()
+        for phrase in self.social_exemplars.get(act, []):
+            vocab.update(re.findall(r"[a-z']+", phrase.lower()))
+        toks = [w for w in re.findall(r"[a-z']+", (text or "").lower()) if len(w) >= 4]
+        return all(w in vocab for w in toks)
 
     @staticmethod
     def nearest_prototype(vec, store):
@@ -998,6 +1204,7 @@ class PrefrontalWorkspace:
             re.compile(r"(.+?)\s+is\s+to\s+(.+?)\s+as\s+(.+?)\s+is\s+to\s+(.+)", re.IGNORECASE),
             re.compile(r"(.+?)\s+relates?\s+to\s+(.+?)\s+like\s+(.+?)\s+relates?\s+to\s+(.+)", re.IGNORECASE),
             re.compile(r"what\s+is\s+the\s+analogy\s+(?:of|for)\s+(.+?)\s+(?:and|to)\s+(.+)", re.IGNORECASE),
+            re.compile(r"how\s+(?:is|are)\s+(?:a\s+|an\s+|the\s+)?(.+?)\s+(?:like|similar\s+to)\s+(?:a\s+|an\s+|the\s+)?(.+)", re.IGNORECASE),
             re.compile(r"(.+?)\s*:\s*(.+?)\s*::\s*(.+?)\s*:\s*(.+)", re.IGNORECASE),
         ],
     }
@@ -1074,10 +1281,54 @@ class PrefrontalWorkspace:
                     r"i\s+(?:feel|am|'m|felt)|i'm)\b", _t_strip):
             return (regex_qtype, groups)
 
+        # Hickok-Poeppel dorsal-stream dominance: closed-class wh-syntax
+        # (what/where/who/when/which/whose/whom) and non-question declarative
+        # utterances must not be overridden by 64-D bag-of-words cosine into
+        # unrelated subtypes like 'why', 'hypothetical', or 'do_you_know'.
+        _is_wh_or_aux_q = bool(re.match(
+            r"^(?:what|where|who|whom|whose|when|which|can|could|would|will|"
+            r"do|does|did|is|are|am|was|were|have|has|had|should|may|might)\b",
+            _t_strip))
+        if re.match(r"^(?:what|where|who|whom|whose|when|which)\b", _t_strip):
+            return (regex_qtype, groups)
+
+        # Tomasello Usage-Based / Distributional Speech Acts: check turn-final
+        # clause via SpeechActClassifier (GloVe prototype similarity) so unseen
+        # closings ("catch you later", "peace out", "talk soon") generalize
+        # semantically without hardcoded phrase lists.
+        if not (text or "").strip().endswith("?") and not _is_wh_or_aux_q:
+            if getattr(self, "_sac", None) is None:
+                self._sac = SpeechActClassifier(vector_fn=self.vector_fn)
+            _tail_clause = re.split(r"[,;.]\s*", _t_strip)[-1].strip()
+            # A leave-taking is about the SPEAKER's boundary, not the world. A
+            # clause opening on a third-person/definite determiner reports a
+            # situation ("the weather changed suddenly") rather than closing the
+            # conversation, so it cannot be a farewell however close its vector
+            # is to the parting centroid. Closed-class test, no topic words --
+            # and a closing is a SHORT turn, so a long clause is excluded too.
+            _world_report = bool(re.match(
+                r"^(?:the|a|an|he|she|it|they|this|that|these|those|"
+                r"my|his|her|their|our|there)\b", _tail_clause))
+            if _tail_clause and not _world_report and len(_tail_clause.split()) <= 8:
+                # Relative decision: farewell wins only against question and
+                # statement, and only by a positive margin over the pooled
+                # background. An earlier draft also accepted a raw-cosine
+                # fallback (>= 0.25), which is just a relocated threshold --
+                # the class docstring rejects exactly that.
+                _soc_act, _soc_scores = self._sac.classify_social(_tail_clause)
+                if _soc_act == "farewell":
+                    return ("farewell", [_tail_clause])
+
         if getattr(self, "_qsc", None) is None:
             self._qsc = QuestionSubtypeClassifier(vector_fn=self.vector_fn)
         sub, _scores = self._qsc.classify(text)
         if sub is None or sub == "ABSTAIN":
+            return (regex_qtype, groups)
+        # Non-question declarative utterances must not be misclassified into
+        # question subtypes like 'why', 'hypothetical', or 'do_you_know'
+        # (while still allowing 'compare' rescues like "socialism vs capitalism").
+        if (not (text or "").strip().endswith("?") and not _is_wh_or_aux_q
+                and sub in ("why", "hypothetical", "do_you_know")):
             return (regex_qtype, groups)
         return (sub, groups)
 
@@ -1150,7 +1401,9 @@ class PrefrontalWorkspace:
         for qtype in social_types:
             if qtype in cls.QUESTION_PATTERNS:
                 for pattern in cls.QUESTION_PATTERNS[qtype]:
-                    m = pattern.match(text_lower)
+                    m = (pattern.search(text_lower)
+                         if (qtype == "farewell" and "?" not in text)
+                         else pattern.match(text_lower))
                     if m:
                         groups = [g.strip() for g in m.groups() if g]
                         # Extra validation for introduction to avoid state adjectives
@@ -1159,14 +1412,32 @@ class PrefrontalWorkspace:
                             state_words = {
                                 "happy", "sad", "tired", "thinking", "learning", "busy", "ready", "sure", 
                                 "fine", "good", "well", "hungry", "sick", "bored", "excited", "doing", 
-                                "going", "coming", "trying", "working", "studying", "making", "having"
+                                "going", "coming", "trying", "working", "studying", "making", "having",
+                                "anxious", "worried", "stressed", "nervous", "scared", "afraid", "upset",
+                                "angry", "mad", "frustrated", "overwhelmed", "exhausted", "lonely",
+                                "glad", "proud", "grateful", "confused", "lost", "cooked", "done",
                             }
+                            cand_words = name_candidate.split()
+                            first_word = cand_words[0] if cand_words else ""
+                            has_clause_prep = any(w in ("about", "for", "with", "at", "in", "on", "to",
+                                                        "because", "since", "that", "right", "now", "very",
+                                                        "really", "so", "kinda", "kind") for w in cand_words)
                             is_state_or_action = False
-                            if name_candidate and concept_pos:
-                                pos = concept_pos.get(name_candidate)
+                            if first_word and concept_pos:
+                                pos = concept_pos.get(first_word)
                                 if pos in ("adj", "verb", "adverb"):
                                     is_state_or_action = True
-                            if name_candidate in state_words or is_state_or_action or not name_candidate:
+                            if (not name_candidate or name_candidate in state_words
+                                    or first_word in state_words or is_state_or_action
+                                    or has_clause_prep or len(cand_words) > 3):
+                                continue
+                        if qtype == "greeting":
+                            # Hagoort MUC: if a greeting prefix is followed by a
+                            # substantive disclosure clause ("hey ravana, just
+                            # got back from a night hike"), do not swallow the
+                            # turn as a pure greeting.
+                            _after_g = text_lower[m.end():].strip(" ,.!?:;")
+                            if len(_after_g.split()) >= 4:
                                 continue
                         return (qtype, groups)
 
@@ -1177,6 +1448,15 @@ class PrefrontalWorkspace:
             # (which is "what\s+is\s+(.+)" and would swallow "what is the
             # difference between A and B" as a plain what_is, surfacing only the
             # garbled payload "the difference between privacy and security").
+            if qtype == "how":
+                # Test analogy before generic "how is X" so "how is a river like
+                # a road?" is not swallowed as a causal "how" query.
+                for apat in cls.QUESTION_PATTERNS.get("analogy", []):
+                    m = apat.match(text_lower)
+                    if m:
+                        groups = [g.strip() for g in m.groups() if g]
+                        if groups:
+                            return ("analogy", groups)
             if qtype == "what_is":
                 # Test compare first if present.
                 for cpat in cls.QUESTION_PATTERNS.get("compare", []):

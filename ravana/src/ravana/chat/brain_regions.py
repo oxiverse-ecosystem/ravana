@@ -563,6 +563,45 @@ def _attr_table(engine):
         return {}
 
 
+_CLAUSE_VERB_HEADS = frozenset({
+    "form", "work", "make", "happen", "occur", "cause", "do", "does", "did",
+    "get", "have", "has", "be", "is", "are", "go", "come", "melt", "flood",
+})
+
+
+def _looks_like_clause_key(key: str, pos_map=None) -> bool:
+    """A stored definition whose KEY is a clause is a mis-captured row.
+
+    Measured: `_definitions` holds "ice melt" -> "Ice melt is ice shelves,
+    feedbacks, and regional differences." and "rivers flood" -> "The flood waters
+    are from the same source as the river...". Both are sentences about a
+    situation, stored under a noun+verb key, and both were spoken back as facts
+    ("what i do know: Ice melt is ...").
+
+    Structural test, not a vocabulary ban: the key is a clause when its final
+    token is a VERB and the token before it is a NOUN. That keeps ordinary
+    multi-word concept keys alive ("speed of light" -- the token before the head
+    is a preposition, so it is a noun phrase, not a clause), which is the same
+    narrowed shape the clause guard uses elsewhere.
+    """
+    toks = [t for t in (key or "").strip().lower().split() if t]
+    if len(toks) < 2:
+        return False
+    pos = pos_map or {}
+    head, prev = toks[-1], toks[-2]
+    if prev in ("of", "in", "on", "for", "with", "and", "the", "a", "an", "to", "by"):
+        return False
+    if head.endswith("ing"):
+        # "global warming", "machine learning" are NOUN COMPOUNDS whose head is a
+        # gerund, not clauses. Dropping them would delete real concepts.
+        return False
+    is_verb = pos.get(head) == "verb" or head in _CLAUSE_VERB_HEADS
+    # ...and the token before the head must be a NOUN (an adjective+verb shape is
+    # a compound, e.g. "slow burn"), which is what makes it a subject+verb clause.
+    prev_is_noun = pos.get(prev) == "noun" or (prev not in pos and prev not in _CLAUSE_VERB_HEADS)
+    return bool(is_verb and prev_is_noun)
+
+
 def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
     """Before reaching for the web, consult RAVANA's consolidated internal
     memory (definitions + hippocampal facts + graph), assembling a coherent
@@ -575,6 +614,15 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
     s = (subject or "").lower().strip()
     print(f"  [consult_internal] subject={s!r}")
     if not s:
+        return None
+    # A DEFINITION KEYED ON A CLAUSE IS NOT A DEFINITION OF ANYTHING.
+    # Measured: "why does ice melt?" was answered "what i do know: Ice melt is
+    # ice shelves, feedbacks, and regional differences." -- a stored row keyed
+    # on the clause "ice melt". Refuse the key so the caller declines honestly
+    # (or resolves a real concept) instead of reciting a situation as a fact.
+    if hasattr(engine, "_definitions") and s in engine._definitions \
+            and _looks_like_clause_key(s, getattr(engine, "_concept_pos", {}) or {}):
+        print(f"  [consult_internal] clause-keyed row refused: {s!r}")
         return None
     # MEASURED DEFECT: "why do you think it rains" grounds to the subject
     # "rains", which is not a stored key -- `rain` is. The lookup MISSED and the
@@ -649,6 +697,28 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
         # tasteless, odourless liquid (H2O)..."), measured at 52% recitation with
         # a 0.00 stance rate. Fail-open to the verbatim text on any error.
         _txt = engine._definitions[s]
+        # ── Phase 44: two budgets. The TERM is fixed (conceptual pact); the
+        # ASSERTED FACT may not be re-delivered unchanged, because re-asserting
+        # given material violates Gricean quantity whether or not it is reworded.
+        try:
+            _sl = getattr(engine, "_speech_ledger", None)
+            _sl = _sl() if _sl is not None else None
+            if _sl is not None:
+                _t = int(getattr(engine, "turn_count", 0) or 0)
+                if _sl.was_said(s, _txt, _t):
+                    _alt = getattr(engine, "_variety_alternative", None)
+                    _new = _alt(s, _txt) if _alt is not None else ""
+                    if _new:
+                        print(f"  [variety] repeat of {s!r} -> alternate realization")
+                        _txt = _new
+                    else:
+                        # no second realization exists: MARK the redundancy rather
+                        # than silently repeating or swapping synonyms
+                        _txt = "as before, " + _txt
+                _sl.record(s, _txt, _t)
+                _sl.note_term(s, s, _t)
+        except Exception:
+            pass
         if not (_is_why_q and not any(m in _txt.lower() for m in _CAUSAL_MARKERS)):
             # Composition path (flag, default off): build the answer from stored
             # propositions instead of reciting the sentence. Falls through when the
@@ -665,6 +735,15 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
                 _conv = engine._converse_definition(s, _txt)
                 if _conv:
                     _txt = _conv
+                elif len(_txt) > 220:
+                    # Grice's Maxim of Quantity: humans give 1-2 concise
+                    # sentences, not a 4-sentence encyclopedia dump.
+                    _clean = re.sub(r"\([^)]{0,80}\)", "", _txt)
+                    _sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+", _clean) if x.strip()]
+                    if len(_sents) >= 2 and len(_sents[0]) + len(_sents[1]) <= 240:
+                        _txt = f"{_sents[0]} {_sents[1]}"
+                    elif _sents:
+                        _txt = _sents[0]
             except Exception:
                 pass
             _ans = InternalAnswer(_txt, "definition")

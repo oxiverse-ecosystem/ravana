@@ -225,12 +225,23 @@ def extract_query_seeds(text: str) -> List[str]:
     )
     if m:
         return _content_tokens(m.group(1))
-    # fallback: last interrogative sentence
+    # Modus ponens: if the prompt supplies a conditional ("if P, Q") AND an
+    # assertive minor premise ("P" / "it is raining right now"), plus a question
+    # ("what happens to the street?"), include content tokens from the minor
+    # premise(s) so the forward-chaining BFS fires from the asserted fact.
     sents = _split_sentences(text)
+    seeds: List[str] = []
+    for sent in sents:
+        sn = _norm(sent)
+        if "?" not in sent and not re.match(r"^(?:if|when|suppose|whenever)\b", sn):
+            seeds.extend(_content_tokens(sn))
     for sent in reversed(sents):
         sn = _norm(sent)
         if re.match(r"^(what|who|where|why|how)\b", sn) or "?" in sent:
-            return _content_tokens(sn)
+            seeds.extend(_content_tokens(sn))
+            break
+    if seeds:
+        return list(dict.fromkeys(seeds))
     return _content_tokens(s)
 
 
@@ -255,6 +266,13 @@ def multi_hop_effects(
         for k in _phrase_keys(s) | {s}:
             if k in graph:
                 queue.append((k, 0))
+        # Simple morphological stem match (e.g. raining <-> rains)
+        for suf in ("ing", "ed", "es", "s"):
+            if len(s) > len(suf) + 2 and s.endswith(suf):
+                stem = s[:-len(suf)]
+                for gk in graph:
+                    if gk.startswith(stem) and len(gk) <= len(stem) + 4:
+                        queue.append((gk, 0))
 
     # also seed with raw seed tokens present as keys
     for s in seeds:

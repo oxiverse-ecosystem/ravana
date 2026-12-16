@@ -344,6 +344,38 @@ class WebSearchMixin:
             pass
         return best[0], best[1], attempted
 
+    @staticmethod
+    def _drop_page_furniture(text: str) -> str:
+        """Keep the prose; drop the page's own structure.
+
+        Measured: "what is basalt used for?" read out a heading and a list marker
+        ("Listed Below Are 7 Different Ways in Which Basalt Can Be Used #1.") as
+        if they were the answer. The test is structural -- Title-Case dominance,
+        a bare list marker, page-navigation words, or a sentence with no final
+        punctuation -- and it stops at the FIRST heading, so prose before it
+        survives and nothing after it does. No topic vocabulary.
+        """
+        try:
+            _sents = re.split(r"(?<=[.!?])\s+", (text or "").strip())
+            _kept = []
+            for _i, _sent in enumerate(_sents):
+                _st = _sent.strip()
+                if not _st:
+                    continue
+                _words = re.findall(r"[A-Za-z][A-Za-z'-]*", _st)
+                _caps = sum(1 for _w in _words if _w[:1].isupper())
+                _cap_ratio = (_caps / len(_words)) if _words else 0.0
+                _heading = (_cap_ratio >= 0.6 and len(_words) >= 3) \
+                    or bool(re.search(r"#\s*\d+|\b(?:click here|read more|"
+                                      r"advertisement|contents)\b", _st, re.I)) \
+                    or (_i > 0 and _st[-1:] not in ".!?")
+                if _heading:
+                    break
+                _kept.append(_st)
+            return " ".join(_kept) if _kept else text
+        except Exception:
+            return text
+
     def _web_direct_answer(self, ctx: CognitiveResponseContext) -> Optional[Tuple[str, str]]:
         """Answer an unknown factual query directly from live web snippets.
 
@@ -674,9 +706,23 @@ class WebSearchMixin:
         from ravana.chat.hedges import hedge_frame, modality_from_support
         _web_mod = modality_from_support(
             min(1.0, 0.5 * self._last_web_trust + 0.5 * (self._last_web_plausibility or 0.0)))
+        # The page's own structure is not an answer -- see _drop_page_furniture.
+        best = self._drop_page_furniture(best)
         _src = getattr(self, "_last_web_source", "") or "the web"
-        if _src and _src != "the web":
-            # High-trust known source: prefix naturally.
+        # RECIPIENT DESIGN (Sacks & Schegloff 1979; Bell 1984 style as audience
+        # design): a speaker asserts the content bare and names the source only
+        # when the listener has asked where it came from, or when reliability is
+        # genuinely contested. Measured defect: every definition arrived as
+        # "according to Wikipedia, ..." -- the provenance tag (metadata the
+        # store already keeps) spoken aloud on every turn, which reads as a
+        # machine reading a page rather than someone who knows the thing.
+        _asked_src = bool(re.search(
+            r"\b(?:how\s+do\s+you\s+know|where\s+did\s+you\s+(?:read|hear|learn|see)|"
+            r"what(?:'s|\s+is)\s+your\s+source|which\s+source|who\s+says|"
+            r"according\s+to|is\s+that\s+(?:true|verified)|source|cite|reference)\b",
+            getattr(ctx, "raw_input", "") or "", re.I))
+        if _src and _src != "the web" and _asked_src:
+            # High-trust known source AND the user asked for provenance.
             answer_text = f"according to {_src}, {best}{closer}"
         elif self._last_web_trust < 0.5:
             # Lower trust / forum: hedge explicitly.

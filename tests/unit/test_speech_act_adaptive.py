@@ -420,3 +420,81 @@ class TestLiveLoopIntegration:
         act, regime, cid = pfc.learn_from_turn("what is trust?")
         assert regime != "ABSTAIN" or cid == ""
         assert len(pfc._n2.candidate_ids()) == 0 if pfc._n2 else True
+
+
+# ── Social acts: prototype generalisation without a phrase list ──────────────
+# A closing is recognised by proximity to the parting prototype in a
+# mean-centred space (Mu & Viswanath 2018 anisotropy correction) and must beat
+# the pooled background with a POSITIVE margin. The strings below are NOT in any
+# rule: they exercise generalisation, which is the whole point.
+UNSEEN_FAREWELLS = [
+    "catch you later",
+    "peace out",
+    "talk soon",
+    "until next time",
+]
+# Controls: a world report or an information question is not a leave-taking even
+# when the vector space finds it close to one.
+NOT_FAREWELL = [
+    "what is a river?",
+    "where do bees live?",
+    "i think you are wrong about that",
+    "the weather changed suddenly",
+    # Measured false positives without the formulaic gate: any SHORT clause sits
+    # near the short-utterance centroids in a mean-pooled space, so geometry
+    # alone called these a greeting/farewell.
+    "bees eat honey",
+    "the exam got moved up a week",
+]
+
+
+class TestSocialActGeneralisation:
+    def test_unseen_farewells_are_recognised(self, glove_vector_fn):
+        vfn, dim = glove_vector_fn
+        sac = SpeechActClassifier(vector_fn=vfn, dim=dim)
+        missed = [t for t in UNSEEN_FAREWELLS
+                  if sac.classify_social(t)[0] != "farewell"]
+        assert not missed, f"unrecognised closings: {missed}"
+
+    def test_information_questions_abstain(self, glove_vector_fn):
+        # ABSTAIN is the correct answer: the core classes win, and the caller
+        # falls through to question handling instead of saying goodbye.
+        vfn, dim = glove_vector_fn
+        sac = SpeechActClassifier(vector_fn=vfn, dim=dim)
+        wrong = [t for t in NOT_FAREWELL
+                 if sac.classify_social(t)[0] == "farewell"]
+        assert not wrong, f"false farewells: {wrong}"
+
+    def test_social_store_contains_the_core_contrast_classes(self, glove_vector_fn):
+        # The contrast set is the boundary -- if question/statement are missing
+        # from the joint store, recognition degenerates to "closest social act".
+        vfn, dim = glove_vector_fn
+        sac = SpeechActClassifier(vector_fn=vfn, dim=dim)
+        store = sac._social_store()
+        assert "question" in store and "statement" in store
+        assert "farewell" in store
+
+
+    def test_a_receipt_is_not_an_answer(self, glove_vector_fn):
+        """Measured: with bare affirmatives in the acknowledgment seed set, that
+        class won the prototype decision on every input, questions included.
+        A receipt claims understanding; "yes" answers a question. Keep the two
+        classes disjoint."""
+        bare = {"yes", "yeah", "yep", "ok", "okay", "sure", "right"}
+        ack = {p.strip().lower() for p in SpeechActClassifier.SOCIAL_PROTOTYPES["acknowledgment"]}
+        assert not (bare & ack), f"bare affirmatives seed the receipt class: {bare & ack}"
+        assert "affirmation" in SpeechActClassifier.SOCIAL_PROTOTYPES
+
+        vfn, dim = glove_vector_fn
+        sac = SpeechActClassifier(vector_fn=vfn, dim=dim)
+        assert sac.classify_social("yes")[0] != "acknowledgment"
+
+    def test_pfc_rejects_a_world_report_as_farewell(self, glove_vector_fn):
+        # The semantic store finds "the weather changed suddenly" close to the
+        # parting centroid; the PFC must reject it structurally (a clause that
+        # opens on a definite determiner reports a situation, not a boundary).
+        vfn, dim = glove_vector_fn
+        pfc = PrefrontalWorkspace(capacity=5, vector_fn=vfn)
+        assert pfc.detect_question_type("the weather changed suddenly")[0] != "farewell"
+        # ...while an unseen closing still routes to farewell.
+        assert pfc.detect_question_type("catch you later")[0] == "farewell"

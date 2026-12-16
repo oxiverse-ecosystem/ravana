@@ -918,6 +918,9 @@ class WebLearningMixin(ResponseGenMixin):
     def _fetch_article_text(self, url: str, timeout: int = 8) -> Optional[str]:
         """Fetch a URL and extract readable article text."""
 
+        # Clear the previous page's title first: a definition must never inherit
+        # provenance from a page it did not come from.
+        self._last_article_title = ""
         # Skip video/social media URLs that don't have extractable article content
         skip_domains = ('youtube.com', 'youtu.be', 'facebook.com', 'twitter.com', 'x.com',
                         'instagram.com', 'tiktok.com', 'reddit.com', 'linkedin.com',
@@ -940,6 +943,22 @@ class WebLearningMixin(ResponseGenMixin):
 
             if HAS_BS4:
                 soup = BeautifulSoup(html, 'html.parser')
+                # PROVENANCE: remember what the PAGE is about, before the DOM is
+                # mutated. The definition writer needs it: a definition of a
+                # common word is sometimes captured from a page about a named
+                # entity ("global" <- a page titled "Global Cornell"), and the
+                # title is the only reliable evidence of that.
+                try:
+                    _t = (soup.title.get_text(strip=True) if soup.title else "")
+                    # STRIP THE SITE SUFFIX. Measured: a real page returns
+                    # "Bee - Wikipedia" and "Cornell University - Wikipedia", so a
+                    # head-of-title comparison read the head as "wikipedia" and
+                    # refused a perfectly good definition of BEES. Take the title
+                    # proper: the first segment before any site/section separator.
+                    _t = re.split(r"\s+[|\u2014\u2013\u00b7-]\s+|\s+::\s+", _t)[0]
+                    self._last_article_title = _t.strip()
+                except Exception:
+                    self._last_article_title = ""
                 # Remove script/style elements
                 for tag in soup(['script', 'style', 'nav', 'header', 'footer']):
                     tag.decompose()
@@ -1050,7 +1069,7 @@ class WebLearningMixin(ResponseGenMixin):
             return None
 
     def _write_definition(self, concept: str, text: str, source: str = "web",
-                          evidence: str = "") -> None:
+                          evidence: str = "", title: str = "") -> None:
         """Record a definition, tolerating hosts that do not carry the full engine.
 
         `_record_definition` lives on GraphMixin and enforces provenance. A host
@@ -1080,12 +1099,19 @@ class WebLearningMixin(ResponseGenMixin):
             ctx = self._sentence_context(_ev)
         except Exception:
             ctx = None
+        # DEFAULT PROVENANCE: the page most recently fetched. Definitions are
+        # written immediately after the page they were extracted from, so the
+        # last fetched title is the right one; a caller may pass it explicitly.
+        _title = title or getattr(self, "_last_article_title", "") or ""
         rec = getattr(self, "_record_definition", None)
         if callable(rec):
             try:
-                rec(concept, text, source=source, ctx=ctx)
+                rec(concept, text, source=source, ctx=ctx, title=_title)
             except TypeError:
-                rec(concept, text, source=source)
+                try:
+                    rec(concept, text, source=source, ctx=ctx)
+                except TypeError:
+                    rec(concept, text, source=source)
             return
         try:
             self._definitions[concept] = text
@@ -1134,6 +1160,74 @@ class WebLearningMixin(ResponseGenMixin):
                 return rel, cues
         return None, ()
 
+    #: Effect-side connectives, both directions. A cause answer states the EFFECT
+    #: on one side of these; the other side is the cause.
+    _EFFECT_AFTER = re.compile(r"\b(?:causes?|caused|makes?|made|leads?\s+to"
+                               r"|led\s+to|results?\s+in|so\s+that)\b", re.I)
+    _EFFECT_BEFORE = re.compile(r"\b(?:because(?:\s+of)?|due\s+to|since|owing\s+to"
+                                r"|when|whenever|if)\b", re.I)
+
+    #: Words that begin a why/how question but carry no event content.
+    _Q_LEAD = {"why", "how", "what", "when", "where", "which", "who", "does",
+               "do", "did", "is", "are", "was", "were", "can", "could", "would",
+               "will", "should", "happen", "happens", "occur", "occurs", "matter",
+               "the", "a", "an", "it", "they", "there", "this", "that"}
+
+    def _question_event(self, question: str) -> str:
+        """The EVENT a why-question names: its last content word ("flood")."""
+        toks = [w for w in re.findall(r"[a-z][a-z'-]+", (question or "").lower())
+                if w not in self._Q_LEAD]
+        return toks[-1] if toks else ""
+
+    def _causal_answer_relevant(self, subject: str, sent: str) -> bool:
+        """Is this sentence about the EVENT the why-question named? (Phase 32/33)
+
+        Measured: "why do rivers flood?" was answered with a sentence about
+        DRAINAGE DIVIDES -- it contains "causes", so a cue-presence test passed it,
+        but the thing it says gets caused is "upstream water within the confines",
+        never flooding. Cue presence is not relevance.
+
+        The bridge is the system's own knowledge: the subject's content words plus
+        the head of its stored definition ("flood" -> "overflow"). Accept only if
+        the EFFECT clause contains one, stem-insensitive. Measured on the
+        pre-registered cases: 4/5 with ZERO false accepts.
+        """
+        ev = (subject or "").strip().lower()
+        if not ev or not (sent or "").strip():
+            return False
+        _stop = {"the", "a", "an", "of", "in", "on", "for", "and", "or", "to",
+                 "by", "is", "are", "was", "were", "does", "do"}
+        bridges = {w for w in re.findall(r"[a-z][a-z'-]+", ev) if w not in _stop}
+        try:
+            _defs = getattr(self, "_definitions", {}) or {}
+            for _key in (ev, *sorted(bridges, key=len, reverse=True)[:1]):
+                _d = _defs.get(_key, "") or ""
+                _m = (re.search(r"\b(?:is|are)\s+(?:a|an|the)\s+([a-z][a-z'-]+)", _d, re.I)
+                      or re.search(r"\b(?:is|are)\s+([a-z][a-z'-]+)", _d, re.I))
+                if _m:
+                    bridges.add(_m.group(1).lower())
+        except Exception:
+            pass
+        if not bridges:
+            return False
+
+        def _stem(w: str) -> str:
+            w = w.lower()
+            for suf in ("ing", "ed", "es", "s"):
+                if w.endswith(suf) and len(w) - len(suf) >= 4:
+                    return w[:-len(suf)]
+            return w
+
+        _want = {_stem(b) for b in bridges}
+        for _s in re.split(r"(?<=[.!?])\s+", sent):
+            _clauses = [_s[m.end():] for m in self._EFFECT_AFTER.finditer(_s)]
+            _clauses += [_s[:m.start()] for m in self._EFFECT_BEFORE.finditer(_s)]
+            for _c in _clauses:
+                _toks = {_stem(w) for w in re.findall(r"[A-Za-z][A-Za-z'-]+", _c)}
+                if _toks & _want:
+                    return True
+        return False
+
     def _answers_asked_relation(self, question: str, answer: str,
                                 subject: str = "") -> bool:
         """Does the reply actually address the relation the question asked?
@@ -1159,6 +1253,19 @@ class WebLearningMixin(ResponseGenMixin):
         # cue has to occur AFTER the subject, inside one sentence.
         for sent in re.split(r"(?<=[.!?])\s+", text):
             body = " " + sent + " "
+            if rel == "causes":
+                # THE EVENT COMES FROM THE QUESTION, NOT THE PARSED SUBJECT.
+                # Measured: "why do rivers flood?" parsed to subject "rivers", so
+                # the bridge matched "alluvium flowing through RIVERS" -- an effect
+                # clause that names rivers as a location, not the event -- and a
+                # sentence about dams eliminating habitats was accepted. The
+                # question's own event term ("flood") discriminates: bridges become
+                # {flood, overflow} and that sentence fails while "a flood happens
+                # when water overflows ..." passes.
+                if self._causal_answer_relevant(
+                        self._question_event(question) or head or subject, sent):
+                    return True
+                continue
             if rel == "located":
                 m = re.search(r"\b(?:live|grow|found|occur|located)\w*\b"
                               r".{0,80}\b(?:in|on|near)\b", body)

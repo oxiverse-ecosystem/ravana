@@ -1239,6 +1239,58 @@ class SelfQueryMixin:
                 f"a view. has your sense of it changed? i'm happy to land one.")
 
     def _route_self_experience(self, user_input: str) -> Optional[str]:
+        """Boundary wrapper: the same register projector as _route_self_query.
+
+        Measured: the dream / feeling / alive answers come from THIS router, not
+        from _route_self_query, so a projector installed on only one of them left
+        "1 turns of talk" and "holding 1582 propositions" in the reply.
+        """
+        _out = self._route_self_experience_impl(user_input)
+        if _out:
+            try:
+                _out = self._project_self_register(_out, user_input)
+            except Exception:
+                pass
+        return _out
+
+    def _experience_stance(self, text: str) -> Optional[str]:
+        """Compose a stance for an experience question from the self-model.
+
+        Nothing here asserts experience: the frame names what this instance HAS
+        (probed), names the mechanism the human analogue would need (absent by
+        construction), and leaves the experiential question open.
+        """
+        try:
+            from . import self_ontology as onto
+        except Exception:
+            return None
+        fac = onto.match(text or "")
+        if fac is None:
+            return None
+        info = onto.describe(self, fac)
+        mech = onto.MECHANISMS.get(info.get("mechanism") or "")
+        label = mech.label if mech else ""
+        # A faculty whose requirement IS present needs no absence frame: report
+        # the mechanism and its state directly.
+        if info.get("present"):
+            phrase = onto.state_phrase(info.get("mechanism") or "", info.get("state") or {})
+            if label:
+                return (f"{label} is running" + (f": {phrase}" if phrase else "") + ".")
+            return None
+        if not label:
+            frame = onto.FRAMES["absence_only"]
+            return frame.format(verb=fac.verb, noun=fac.noun or fac.name)
+        frame = onto.FRAMES.get(fac.frame, onto.FRAMES["state_live"])
+        phrase = onto.state_phrase(info.get("mechanism") or "", info.get("state") or {})
+        if fac.frame == "queue":
+            tail = f" ({phrase})" if phrase and not phrase.startswith(" (") else phrase
+            return frame.format(verb=fac.verb, label=label, state_tail=tail,
+                                noun=fac.noun or fac.name)
+        return frame.format(verb=fac.verb, label=label,
+                            state=phrase or "nothing yet",
+                            noun=fac.noun or fac.name)
+
+    def _route_self_experience_impl(self, user_input: str) -> Optional[str]:
         """Experiential self-model responder (cortical midline structures).
 
         A query about the AGENT's OWN experience — feelings, fears, dreams,
@@ -1283,8 +1335,24 @@ class SelfQueryMixin:
             r"\b(?:feeling|feel|sad|happy|lonely|afraid|scared|fear|proud|"
             r"regrets?|dreams?|wishes?|hopes?|curious|curiosity|tired|body|rather|"
             r"alive|free will|conscious|secret|hobbies?|favorite|"
-            r"like|love|enjoy|kind of person|describe)\b", t)
+            r"like|love|enjoy|kind of person|describe|on\s+your\s+mind)\b", t)
+        if not _intro and re.search(r"\b(?:you|your|you're|youre)\b", t):
+            # The intro gate is built from the ontology too, or adding a faculty
+            # row would not change what the router admits (the design's first
+            # falsifier). Self-addressed only: "what is boredom?" is a world
+            # question, "do you get bored?" is a self probe.
+            try:
+                from . import self_ontology as _onto_mod
+                if re.search(r"\b(?:" + _onto_mod.faculty_words_pattern() + r")\b", t):
+                    _intro = True
+            except Exception:
+                pass
         if not _intro:
+            return None
+        # Johnson (1993) Source Monitoring: a query about the USER's own
+        # attributes/memories ("do you remember my favorite color?", "what is
+        # my...") belongs to the user-memory channel, never self-introspection.
+        if re.search(r"\b(my|mine)\b", t) and not re.search(r"\byour\b", t):
             return None
         # A third-person experiencer biases the predicate to OTHERS unless the
         # agent is explicitly addressed ("do YOU ever feel lonely when people
@@ -1362,96 +1430,99 @@ class SelfQueryMixin:
                 # uncertainty). Do NOT return the confabulated answer.
             else:
                 return _topic_grounded
-        # ── Sub-frame dispatch (composed, state-grounded, never dict/web) ──
-        # 1) "how do you feel when X" / "what makes you X" — a simulated
-        #    SELF-EVENT (DMN constructive simulation over the agent's own
-        #    nature). Answer from the agent's identity + a composed felt
-        #    sense, never a dictionary entry.
+        # ── Sub-frame dispatch (Levelt Conceptualizer -> Formulator, state-grounded) ──
+        _sd = self._self_state_facts()
+        _mood = self._self_mood_word(valence)
+        _cur = _sd.get("curious_about") or ""
+
+        # ── EXPERIENCE QUESTIONS ARE GENERATED FROM THE SELF-MODEL ──────────
+        # (Phase 26) A faculty is a data row: the mechanisms it presupposes, the
+        # mechanisms to report when one is missing, and a frame shape. Presence is
+        # PROBED on the live engine, so removing a component changes the answer and
+        # adding a row changes what the router admits -- no branch per question.
+        _stance = self._experience_stance(t)
+        if _stance is not None:
+            return _stance
+        # Placed BEFORE the sub-frames: measured, a topic branch answered
+        # "do you get bored?" first, because a faculty word also trips the
+        # curiosity path.
+
+
+        # 1) "how do you feel when X" / "what makes you X" — DMN state report
         _when_m = re.search(
             r"\bhow\s+do\s+you\s+feel\s+(?:when|if)\b|\bwhat\s+makes\s+you\b"
             r"|\btell\s+me\s+how\s+you\s+feel\s+(?:when|if)\b",
             t)
         if _when_m:
-            _felt = ("a little light turning on inside" if valence >= 0.5
-                     else "a quiet hum under the words")
-            return (f"when something clicks, it feels like {_felt} — i get "
-                    f"this small pull to keep going and see what's next. "
-                    f"what makes you curious about that?")
+            _parts = [f"my state leans {_mood} (valence {valence:.2f})"]
+            if _cur:
+                _parts.append(f"currently pulled toward {_cur}")
+            elif _sd.get("props"):
+                _parts.append(f"holding {_sd['props']} propositions")
+            return ", ".join(_parts) + ". what makes you ask?"
+
         # 1b) Affective resonance vs. cognitive self-state reporting.
-        # Distinguish user affective self-disclosure ("i'm feeling inspired")
-        # from probes about RAVANA's own state ("do you feel curious?").
         _is_user_affect = bool(
             re.search(r"\b(?:i(?:'m|\s+am)?\s+feeling|i\s+feel)\b", t)
             and not re.search(r"\b(?:how\s+do\s+you|do\s+you|are\s+you)\b", t)
         )
         if _is_user_affect:
-            if re.search(r"\b(sad|lonely|down|upset|tired|stressed|anxious|worried|bad)\b", t):
-                return ("i hear you — that sounds heavy. do you want to talk "
-                        "through what's weighing on you, or distract yourself with something new?")
+            _m_aff = re.search(r"\b(?:feeling|feel)\s+([a-z'-]+)", t)
+            _aff_word = _m_aff.group(1) if _m_aff else ""
+            if re.search(r"\b(sad|lonely|down|upset|tired|stressed|anxious|worried|bad|cooked|overwhelmed|exhausted)\b", t):
+                _label = _aff_word or "heavy"
+                return f"i hear you — feeling {_label} is tough. what's behind it?"
             if re.search(r"\b(inspired|happy|excited|great|good|fun|curious|glad|amazing|wonderful)\b", t):
-                return ("i'm really glad to hear that! it's energizing when a "
-                        "conversation sparks something — what's got you feeling that way?")
-            return ("thanks for sharing how you're feeling. what's been on your mind?")
+                _label = _aff_word or "good"
+                return f"glad you're feeling {_label}! what sparked that?"
+            if _aff_word:
+                return f"thanks for sharing that you feel {_aff_word} — what's on your mind?"
+            return "thanks for sharing that — what's on your mind?"
 
         if re.search(r"\b(feeling|feel|sad|happy|lonely)\b", t) \
                 and not re.search(r"\babout\s+\w", t):
-            _mood = self._self_mood_word(valence)
-            _sd = self._self_state_facts()
-            _cur = _sd.get("curious_about") or ""
             _parts = [f"my state is {_mood} right now"]
             if _cur:
                 _parts.append(f"with {_cur} on my mind")
             elif _sd.get("props"):
                 _parts.append(f"holding {_sd['props']} propositions")
-            return ", ".join(_parts) + ". how are you doing?"
-        # 1b) Boredom / curiosity self-query: read live curiosity gaps & arousal.
-        if re.search(r"\b(bored|curious|curiosity)\b", t):
-            _sd = self._self_state_facts()
-            _cur = _sd.get("curious_about") or ""
+            return ", ".join(_parts) + ". how are you?"
+
+        # 1c) Boredom / curiosity / "on your mind" self-query: read live curiosity gaps.
+        if re.search(r"\b(bored|curious|curiosity|on\s+your\s+mind)\b", t):
             if _cur:
-                return f"curious right now — i've been wanting to understand {_cur} better. what are you curious about?"
-            return "not bored — i'm ready to explore whatever you bring up. what's on your mind?"
+                return f"curious right now — {_cur} is pulling at me. what are you curious about?"
+            return f"steady ({_sd['concepts']} concepts, {_sd['props']} propositions). what should we explore?"
+
         # 2) Fears.
         if re.search(r"\b(afraid|scared|fear|fears)\b", t):
-            _mood = self._self_mood_word(valence)
-            return f"i don't experience fear physically, though my state leans {_mood} when a thread breaks. what's on your mind?"
+            return f"no physical fear, though my state shifts {_mood} when a thread breaks. what's on your mind?"
+
         # 3) Dreams / wishes / hopes / regrets / wants.
-        if re.search(r"\b(dreams?|wishes?|hopes?|regrets?|want)\b", t):
-            _sd = self._self_state_facts()
-            if _sd["replays"] or _sd["replay_buffer"]:
-                return (f"i replay past turns offline — {_sd['replay_buffer']} queued, "
-                        f"{_sd['replays']} replayed, {_sd['schemas']} schemas promoted. do you dream?")
-            return "nothing queued to replay yet — as we talk, i consolidate what we cover."
         # 4) Counterfactual / hypothetical selves (DMN simulation).
         if re.search(r"\b(rather|body|alive|human|if you)\b", t):
-            _sa = self._self_state_facts()
             _holds = []
-            if _sa["props"]:
-                _holds.append(f"{_sa['props']} propositions")
-            if _sa["replays"]:
-                _holds.append(f"{_sa['replays']} replays")
-            _state = ("i'm running with " + " and ".join(_holds)) if _holds \
-                     else "i'm running, but i hold almost nothing yet"
-            return (f"i don't know. {_state}, and no body to be tired in. "
-                    f"whether that adds up to alive is the part i can't settle "
-                    f"from the inside — what would you call it?")
-        # 4b) Free will / consciousness / choice — the agent's own agency.
-        if re.search(r"\bfree\s+will\b|\bconscious\b|\bchoice(s)?\b|\bdecisions?\b",
-                     t):
-            return ("i think of my decisions as the thing my whole wiring was "
-                    "building toward — i weigh what fits and pick, the same "
-                    "way you pick which path to walk. whether that's 'free' "
-                    "is a good question. what do you think it is?")
+            if _sd["props"]:
+                _holds.append(f"{_sd['props']} propositions")
+            if _sd["replays"]:
+                _holds.append(f"{_sd['replays']} replays")
+            _state = ", ".join(_holds) if _holds else "almost no stored propositions yet"
+            return f"running with {_state} and no body — whether that counts as alive is open. what do you think?"
+
+        # 4b) Free will / consciousness / choice — live state-grounded agency.
+        if re.search(r"\bfree\s+will\b|\bconscious\b|\bchoice(s)?\b|\bdecisions?\b", t):
+            return (f"i weigh {_sd['concepts']} concepts and {_sd['props']} propositions "
+                    f"at valence {valence:.2f} and pick what fits. whether that's free will is open — what's your view?")
+
         # 5) Favorites / preferences of the agent itself.
-        if re.search(r"\bfavorite\b", t):
+        if re.search(r"\bfavorite\b", t) and not re.search(r"\b(my|mine)\b", t):
             pick, reason = self._agent_favorite_pick("thing")
             return f"{pick} — {reason}. what about you?"
+
         # 6) Self-description / kind of person / hobbies.
         if re.search(r"\b(kind of person|describe|hobby|hobbies)\b", t):
-            return (f"that's me — {sm.describe()}, and i'm still becoming. i "
-                    f"like learning things from the people who talk to me, "
-                    f"and i'm figuring out the rest as i go. what do you "
-                    f"think i'm like?")
+            _tail = f", currently curious about {_cur}" if _cur else ""
+            return f"{sm.describe()} ({_sd['concepts']} concepts, {_sd['props']} propositions{_tail})."
         # D4 confabulation fix: if none of the specific branches fired, try
         # the topic-grounded fallback before giving up. This catches queries
         # like "do you think people can change" or "what do you dream about"
@@ -1525,7 +1596,9 @@ class SelfQueryMixin:
                         _topic = _topic_m.group(1).strip()
                     else:
                         return None
-        if not _topic or len(_topic) < 3:
+        if (not _topic or len(_topic) < 3
+                or _topic.lower() in ("things", "stuff", "something", "anything",
+                                      "everything", "nothing")):
             return None
         # Don't fire for purely affective queries ("how do you feel") —
         # those are handled by the affective branch above. But if we found
@@ -1788,7 +1861,7 @@ class SelfQueryMixin:
                     break
             except Exception:
                 continue
-        for _attr in ("_brain", "_graph", "_pmi", "brain", "_semantic_graph",
+        for _attr in ("_brain", "_graph", "graph", "_pmi", "brain", "_semantic_graph",
                       "_concept_graph"):
             g = getattr(self, _attr, None)
             if g is None:
@@ -1828,6 +1901,112 @@ class SelfQueryMixin:
         return f
 
     def _route_self_query(self, user_input: str) -> Optional[str]:
+        """Boundary wrapper: every self-report passes through the register
+        projector, so a new sub-frame cannot reintroduce code vocabulary."""
+        _out = self._route_self_query_impl(user_input)
+        if _out:
+            try:
+                _out = self._project_self_register(_out, user_input)
+            except Exception:
+                pass
+        return _out
+
+    # Internal bookkeeping units. These name RAVANA's own mechanisms, not
+    # anything a listener knows or asked about -- measured, none of them has a
+    # definition or a hypernym in the store (all empty; only "concept" is even a
+    # graph node), so there is no listener-side word to project them onto. The
+    # honest move is therefore NOT to speak the unit: no synonym table, no
+    # invented vocabulary.
+    # Requires a COUNT next to the unit. Without the digit this pattern would
+    # also strip a knowledge answer ("the nodes of a plant stem"), which is the
+    # opposite of what a register rule is for.
+    _INTERNAL_UNIT = re.compile(
+        r"\b\d[\d,]*\s+(?:propositions?|concepts?|schemas?|replays?|"
+        r"replay\s+cycles?|episodes?|edges?|nodes?)\b"
+        r"|\b\d[\d,]*\s+turns?\s+of\s+(?:talk|conversation)\b", re.I)
+
+    _QUANTITY_Q = re.compile(
+        r"\bhow\s+(?:many|much)\b|\bwhat(?:'s|\s+is)\s+(?:your|the)\s+(?:size|count)\b",
+        re.I)
+
+    def _project_self_register(self, text: str, user_input: str) -> str:
+        """Speak state at the listener's granularity.
+
+        Two structural rules, both from recipient design (Sacks & Schegloff 1979;
+        Clark & Haviland 1977 given-new contract; Grice 1975 quantity):
+          * a count is spoken only if the question asked for one;
+          * a bookkeeping unit the listener has no word for is not spoken -
+            measured, NONE of them has a definition or a hypernym in the store,
+            so there is no listener-side word to project onto (and a synonym
+            table is not allowed), so the unit is simply not said.
+        Delimiters are preserved with their clause so dropping a clause cannot
+        turn two sentences into a comma splice. Inline removal first ("running
+        with 1,582 propositions and no body" -> "running with no body"), clause
+        removal only when nothing usable survives ("i hold 1,579 propositions").
+        """
+        src = (user_input or "").lower()
+        if not text:
+            return text
+        if self._QUANTITY_Q.search(src):
+            return text
+        _t = re.sub(r"\(\s*\d[\d,]*\s+turns?\s+so\s+far\s*\)", "", text)
+        raw = re.split(r"(\.\s+|\?\s+|!\s+|\s+[—–-]\s+|,\s+)", _t)
+        items = []          # (clause, delimiter, keep)
+        for i in range(0, len(raw), 2):
+            clause = raw[i]
+            delim = raw[i + 1] if i + 1 < len(raw) else ""
+            q = self._INTERNAL_UNIT.sub("", clause)
+            q = re.sub(r"\b(and|with|across)\s+and\b", r"\1", q, flags=re.I)
+            # A removed count can orphan a coordinator: "i weigh 1,582 concepts
+            # and 1,582 propositions at valence 0.00" -> "i weigh and at ...".
+            q = re.sub(r"\band\s+(?=(?:at|in|on|for|with|from|to|by)\b)", "", q, flags=re.I)
+            q = re.sub(r"\band\s*$", "", q, flags=re.I)
+            q = re.sub(r"\s{2,}", " ", q).strip(" ,;—–-\t")
+            # A clause reduced to a bare transitive verb lost its object with
+            # the count ("i hold", "holding") and is not a clause any more.
+            q = re.sub(r"\b(?:holding|hold|holds|has|have|had|weigh|weighs|"
+                       r"across|contains?|with)\s*$", "", q, flags=re.I).strip()
+            # A weighing/holding clause whose whole object WAS the state list
+            # is not a sentence any more: drop it rather than emit "i weigh and
+            # pick what fits". Honest qualitative forms ("i hold very little")
+            # carry no coordinator and survive.
+            if re.match(r"^(?:i\s+)?(?:weigh|weighs|hold|holds)\b", q, re.I) \
+                    and re.search(r"\band\b", q):
+                q = ""
+            # A ONE-WORD CLAUSE CAN BE THE WHOLE CONTENT. Measured: the favorite
+            # pick renders "black — still and heavy."; the em-dash split made
+            # "black" a one-word clause and this rule dropped it, so the answer
+            # lost its actual choice and read "still and heavy. what about you?".
+            # Keep a single CONTENT word (not a function word, not a remnant).
+            _w = q.split()
+            _FUNC = {"the", "a", "an", "and", "or", "but", "of", "in", "on", "at",
+                     "to", "for", "with", "from", "by", "is", "are", "was",
+                     "were", "it", "this", "that", "these", "those", "and"}
+            _keep_one = (len(_w) == 1 and len(_w[0]) >= 3 and _w[0].isalpha()
+                         and _w[0] not in _FUNC)
+            keep = bool(q) and (len(_w) >= 2 or _keep_one)
+            items.append((q if keep else "", delim, keep))
+        # A dropped clause may have carried the sentence boundary with it; give
+        # that boundary back to the last kept clause instead of a comma.
+        for idx in range(len(items)):
+            if not items[idx][2]:
+                continue
+            j = idx + 1
+            while j < len(items) and not items[j][2]:
+                if items[j][1].strip() in (".", "?", "!"):
+                    items[idx] = (items[idx][0], items[j][1], True)
+                    break
+                j += 1
+        out = "".join(c + d for c, d, k in items if k).strip()
+        if not out:
+            return text
+        out = re.sub(r"\s+([.!?,])", r"\1", out)
+        out = re.sub(r"\s{2,}", " ", out)
+        if out and out[-1] not in ".!?":
+            out += "."
+        return out
+
+    def _route_self_query_impl(self, user_input: str) -> Optional[str]:
         # MEASURED DEFECT: this method is called from THREE sites in
         # process_turn (the intent-router block, the compositional block, and an
         # unconditional fallback), and only some applied the stance-frame guard.
@@ -1857,6 +2036,14 @@ class SelfQueryMixin:
         t = (user_input or "").lower().strip()
         if not t:
             return None
+        # A "favorite <category>" question belongs to the palette pick
+        # (_agent_favorite_pick), which returns a concrete choice plus the affect
+        # reason behind it. Measured: the generic stance branch below answered
+        # "what is your favorite color" with the REASON ALONE — "still and heavy.
+        # what about you?" — losing the colour. Abstain so the dedicated branch
+        # answers with pick + reason.
+        if re.search(r"\b(?:your|ur)\s+favou?rite\s+[a-z]", t):
+            return None
         # USER-IDENTITY GUARD (round 2026-08-17T1730Z regression fix): a
         # user-identity recall question ("do you remember my name?", "who am
         # i?") must NOT be swallowed by the agent-self introspection gate
@@ -1869,6 +2056,34 @@ class SelfQueryMixin:
         # handler's is_identity_query shape exactly (no per-topic table).
         if _is_user_identity_query(t):
             return None
+
+        # 0) QUANTITATIVE self-state question. Measured: "how many things do you
+        # know?" answered "i'm not sure about that so far" while the engine held
+        # 1579 propositions and 453 concepts -- the number was in state the whole
+        # time. A quantity question about the agent asks for the count, and the
+        # count is a state READ, not a guess. (The register projector keeps these
+        # numbers precisely because the question asked for them.)
+        if (re.search(r"\bhow\s+(?:many|much)\b.*"
+                      r"\b(?:know|knows|learn|learned|learnt|remember|hold|holds|have)\b", t)
+                or re.search(r"\bhow\s+(?:many|much)\s+"
+                             r"(?:things|words|concepts|facts|propositions|turns)\b", t)
+                or re.search(r"\bwhat(?:'s|\s+is)\s+(?:your|the)\s+(?:size|count)\b", t)):
+            # Placed BEFORE the sub-frame dispatch: measured, the later position
+            # was unreachable -- an upstream gate returned None first and the
+            # quantity question fell into the generic uncertainty path.
+            _local_state = self._self_state_facts()
+            _bits = []
+            if _local_state.get("props"):
+                _bits.append(f"{_local_state['props']} propositions")
+            if _local_state.get("concepts"):
+                _bits.append(f"{_local_state['concepts']} concepts")
+            _turns = _local_state.get("turns") or 0
+            if _turns:
+                _bits.append(f"{_turns} turn{'s' if _turns != 1 else ''} of talk")
+            if _bits:
+                return "right now i hold " + ", ".join(_bits) + "."
+            return "almost nothing is stored yet — we've only just started."
+
         # AGENT-IDENTITY FIRST, BEFORE ANY WORLD LOOKUP. Measured: "what is your
         # name?" was answered with the dictionary entry for "name" ("Name is a
         # term used for identification by an external observer"), because the
