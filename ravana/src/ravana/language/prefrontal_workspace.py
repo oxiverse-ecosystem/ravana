@@ -1083,8 +1083,6 @@ class PrefrontalWorkspace:
             r"^(?:what|where|who|whom|whose|when|which|can|could|would|will|"
             r"do|does|did|is|are|am|was|were|have|has|had|should|may|might)\b",
             _t_strip))
-        if not (text or "").strip().endswith("?") and not _is_wh_or_aux_q:
-            return (regex_qtype, groups)
         if re.match(r"^(?:what|where|who|whom|whose|when|which)\b", _t_strip):
             return (regex_qtype, groups)
 
@@ -1092,6 +1090,12 @@ class PrefrontalWorkspace:
             self._qsc = QuestionSubtypeClassifier(vector_fn=self.vector_fn)
         sub, _scores = self._qsc.classify(text)
         if sub is None or sub == "ABSTAIN":
+            return (regex_qtype, groups)
+        # Non-question declarative utterances must not be misclassified into
+        # question subtypes like 'why', 'hypothetical', or 'do_you_know'
+        # (while still allowing 'compare' rescues like "socialism vs capitalism").
+        if (not (text or "").strip().endswith("?") and not _is_wh_or_aux_q
+                and sub in ("why", "hypothetical", "do_you_know")):
             return (regex_qtype, groups)
         return (sub, groups)
 

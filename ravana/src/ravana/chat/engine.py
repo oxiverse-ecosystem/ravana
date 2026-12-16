@@ -11395,7 +11395,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # ("do you know everything about X"). These are handled by pure
         # functions that never confabulate.
         try:
-            _causal_ip = answer_in_prompt_causal(user_input)
+            # Only fire in-prompt modus ponens when the prompt supplies BOTH a
+            # conditional premise (if/when) AND an assertive minor-premise
+            # sentence (e.g. "if it rains, X. it is raining. what happens?"),
+            # so single-conditional queries route through the causal graph.
+            _ip_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", user_input or "") if s.strip()]
+            _has_minor = any(
+                "?" not in s and not re.match(r"^(?:if|when|suppose|whenever)\b", s.lower())
+                for s in _ip_sents
+            )
+            _causal_ip = answer_in_prompt_causal(user_input) if _has_minor else None
             if _causal_ip is not None:
                 self._last_strategy = "in_prompt_causal"
                 self._last_responses.append(_causal_ip)
@@ -14948,8 +14957,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # only append the grounded evidence; no re-decision, no double execution.
         _ev = getattr(self, "_pending_web_evidence", None)
         if _ev:
-            # Only cite web search if the reply isn't an honest-uncertainty
-            # abstention or a user-memory recall (those didn't use web results).
+            self._pending_web_evidence = None
             _low_r = (response or "").lower()
             _strat = getattr(self, "_last_strategy", "") or ""
             _non_web = (
@@ -14963,9 +14971,6 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             )
             if not _non_web:
                 response = self._footnote_evidence(response, _ev)
-            # Cleared immediately after the append -- a stale payload must not
-            # survive into the next turn (asserted by the adjacency test).
-            self._pending_web_evidence = None
         # NOTE: previously this returned ``response.lower()``. That destroyed
         # proper-noun casing in the final output (e.g. "France" -> "france",
         # "NASA" -> "nasa"), making RAVANA look broken. All generators already
