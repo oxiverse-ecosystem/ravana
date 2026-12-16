@@ -12670,9 +12670,15 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 _st_feeling = bool(re.search(
                     r"\bi\s*(?:'m|'ve\s+been|\s+am|\s+was|\s+have\s+been|\s+had\s+been)\s+feeling\b",
                     (user_input or "").lower()))
-                _st_hit = (bool(_m_st.group(1)) or _st_feeling
+                _st_is_affect = False
+                try:
+                    from .user_model import is_affect_term as _iat_st
+                    _st_is_affect = bool(_iat_st(_st_head))
+                except Exception:
+                    _st_is_affect = False
+                _st_hit = (bool(_m_st.group(1)) or _st_feeling or _st_is_affect
                            or (" " in _st_phrase)
-                           or _st_pos in ("adj", "adverb", "verb"))
+                           or _st_pos in ("adj", "adverb"))
             if _st_hit:
                 try:
                     _emot = self._emotional_response(None, ("negative", _st_phrase))

@@ -425,7 +425,17 @@ class ReasoningMixin:
                   if w not in STOP_WORDS and len(w) > 2]
         if len(tokens) >= 2:
             combined_phrase = " ".join(tokens)
-            if combined_phrase in getattr(self, "_concept_keywords", {}):
+            _ck = getattr(self, "_concept_keywords", {})
+            if combined_phrase in _ck:
+                return False
+            # If any token is unfamiliar (not in _concept_keywords), low cosine
+            # is an unknown/technical compound (e.g. "flying buttresses"), not
+            # semantic absurdity. Also do not flag plain declarative statements.
+            if not all(tok in _ck for tok in tokens[:2]):
+                return False
+            if "?" not in t_low and not re.match(
+                    r"^\s*(?:what\s+if|imagine|suppose|if\s+a|could\s+a|can\s+a)\b",
+                    t_low):
                 return False
 
             glove_fn = getattr(self, "_glove_vector", None)
@@ -2117,7 +2127,7 @@ class ReasoningMixin:
             # rejected a real disclosure.
             _naming = _word in ("called", "named", "known")
             _is_feeling_prog = bool(re.match(r"\s*i\s+(?:am|was|(?:have|had)\s+been)\s+feeling\b", q))
-            if (not _naming) and (_degree or _is_affect or _is_feeling_prog or _has_particle or _pos in ("adj", "adverb", "verb")):
+            if (not _naming) and (_degree or _is_affect or _is_feeling_prog or _has_particle or _pos in ("adj", "adverb")):
                 return False
         # Exclude request/creative frames (the TPJ gate, A2) — a self-disclosure
         # is never embedded in an imperative "tell/write/imagine me a ..." frame.

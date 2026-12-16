@@ -2063,8 +2063,9 @@ class SelfQueryMixin:
         # time. A quantity question about the agent asks for the count, and the
         # count is a state READ, not a guess. (The register projector keeps these
         # numbers precisely because the question asked for them.)
-        if (re.search(r"\bhow\s+(?:many|much)\b.*"
-                      r"\b(?:know|knows|learn|learned|learnt|remember|hold|holds|have)\b", t)
+        if ((re.search(r"\b(?:you|your|yourself|ravana)\b", t)
+             and re.search(r"\bhow\s+(?:many|much)\b.*"
+                           r"\b(?:know|knows|learn|learned|learnt|remember|hold|holds|have)\b", t))
                 or re.search(r"\bhow\s+(?:many|much)\s+"
                              r"(?:things|words|concepts|facts|propositions|turns)\b", t)
                 or re.search(r"\bwhat(?:'s|\s+is)\s+(?:your|the)\s+(?:size|count)\b", t)):
