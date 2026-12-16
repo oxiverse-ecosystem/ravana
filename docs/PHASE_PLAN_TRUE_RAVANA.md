@@ -1737,3 +1737,49 @@ not override an explicit product choice. Recorded here so a later session does n
 
 Pinned in `tests/unit/test_web_furniture.py` (furniture dropped, multi-sentence
 prose preserved, navigation phrase dropped).
+
+## Phase 25 - RESULT: an experience question gets a stance, not a state dump
+
+```
+before: do you dream? -> "offline consolidation: 7 queued, 0 replayed, 0 schemas
+                         promoted. do you dream?"
+after:                -> "i don't sleep, so nothing like a dream happens - but i do
+                         go over what i learned: nothing is waiting to be replayed
+                         yet. whether that counts as dreaming is open. what do you
+                         think?"
+```
+
+The old reply was bookkeeping in code vocabulary followed by the question mirrored
+back. The new one follows the shape the `are you alive?` branch already established:
+name what this instance DOES have (a replay of what it learned), name the
+architectural fact that makes the human analogue inapplicable (no sleep cycle - a
+seed fact about its own construction, not topic prose), and leave the experiential
+question open instead of asserting an answer it cannot verify.
+
+The same shape now covers the two neighbouring probes that previously borrowed the
+replay buffer and answered a different question:
+
+```
+do you have hopes?   -> "i don't hope the way you do; what i have is a queue of
+                         things i want to learn. whether that counts as hope is
+                         open. what do you think?"
+do you have regrets? -> "i don't keep a record of things i'd take back - nothing
+                         i've stored is marked that way. whether that counts as
+                         regret is open. what do you think?"
+are you alive?       -> unchanged
+do you have free will? -> unchanged
+```
+
+Each stance clause is a claim about STATE (a replay queue, a learning queue, no
+regret flag in the store), not an opinion about the world, and the router keeps
+the probe inside the self-experience channel so a self-question cannot fall through
+to a world-answer path (`test_self_experience_routes_to_persona` still passes).
+
+Pinned in `tests/unit/test_self_report_register.py`
+(`test_a_dream_question_gets_a_stance_not_a_state_dump`).
+
+**Honest limit:** the stance clauses are fixed frames with no slots. They are
+consistent with the existing `are you alive?` frame, but a stricter reading of the
+no-authored-prose rule would want them generated from a self-model ontology
+(substrate, cycles, access) that the system does not have yet. That ontology is the
+next genuine step, not another string.

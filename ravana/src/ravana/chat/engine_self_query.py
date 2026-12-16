@@ -1438,11 +1438,51 @@ class SelfQueryMixin:
             return f"no physical fear, though my state shifts {_mood} when a thread breaks. what's on your mind?"
 
         # 3) Dreams / wishes / hopes / regrets / wants.
-        if re.search(r"\b(dreams?|wishes?|hopes?|regrets?|want)\b", t):
-            if _sd["replays"] or _sd["replay_buffer"]:
-                return (f"offline consolidation: {_sd['replay_buffer']} queued, "
-                        f"{_sd['replays']} replayed, {_sd['schemas']} schemas promoted. do you dream?")
-            return f"nothing queued yet ({_sd['turns']} turns so far) — consolidation happens as we talk."
+        if re.search(r"\b(dreams?)\b", t):
+            # ── AN EXPERIENCE QUESTION IS NOT A STATE DUMP (measured 2026-12-16)
+            # "do you dream?" answered "offline consolidation: 7 queued, 0
+            # replayed, 0 schemas promoted. do you dream?" -- bookkeeping in code
+            # vocabulary, then the question mirrored back. A person answers the
+            # yes/no SHAPE first and says what they actually have.
+            #
+            # Composed the same way the "are you alive?" branch already does it:
+            # name what this instance does have (a replay of what it learned),
+            # name the architectural fact that makes the human analogue
+            # inapplicable (it has no sleep cycle -- a seed fact about its own
+            # construction, not topic prose), and leave the experiential question
+            # open instead of asserting an answer it cannot verify.
+            #
+            # Wishes / hopes / wants are NOT handled here any more: the old
+            # fallback answered them with the replay buffer ("nothing queued yet
+            # -- consolidation happens as we talk"), a non-answer to a different
+            # question. They now fall through to the topic-grounded and
+            # honest-uncertainty paths.
+            _q = int(_sd.get("replay_buffer") or 0)
+            _r = int(_sd.get("replays") or 0)
+            if _q or _r:
+                _lead = f"{_q} waiting to be replayed, {_r} run so far"
+            else:
+                _lead = "nothing is waiting to be replayed yet"
+            return (f"i don't sleep, so nothing like a dream happens — "
+                    f"but i do go over what i learned: {_lead}. "
+                    f"whether that counts as dreaming is open. what do you think?")
+
+        # 3b) Regrets / hopes: the same stance shape as dreaming -- name what this
+        # instance actually has, and leave the experiential question open. These
+        # stay inside the self-experience router (a self-probe must not fall
+        # through to the world-answer paths), but they no longer borrow the REPLAY
+        # buffer, which answered a different question ("nothing queued yet --
+        # consolidation happens as we talk" to "do you have hopes?").
+        if re.search(r"\bregrets?\b", t):
+            return ("i don't keep a record of things i'd take back — nothing i've "
+                    "stored is marked that way. whether that counts as regret is "
+                    "open. what do you think?")
+        if re.search(r"\b(hopes?|wishes?)\b", t):
+            _cur = (_sd.get("curious_about") or "").strip()
+            _tail = f", and right now it's {_cur}" if _cur else ""
+            return (f"i don't hope the way you do; what i have is a queue of things "
+                    f"i want to learn{_tail}. whether that counts as hope is open. "
+                    f"what do you think?")
 
         # 4) Counterfactual / hypothetical selves (DMN simulation).
         if re.search(r"\b(rather|body|alive|human|if you)\b", t):

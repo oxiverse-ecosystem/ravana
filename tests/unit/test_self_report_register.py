@@ -74,3 +74,13 @@ def test_dropping_a_clause_keeps_the_sentence_boundary(eng):
     not turn two sentences into a comma splice."""
     r = eng.process_turn("how do you feel?")
     assert ", how are you" not in r.lower(), r
+
+def test_a_dream_question_gets_a_stance_not_a_state_dump(eng):
+    """Measured: "do you dream?" answered "offline consolidation: 7 queued, 0
+    replayed, 0 schemas promoted. do you dream?" — bookkeeping, then the question
+    mirrored back. A person answers the yes/no shape and says what they have."""
+    r = eng.process_turn("do you dream?").lower()
+    assert "consolidation" not in r and "schemas promoted" not in r, r
+    assert "sleep" in r, r
+    # ...and leaves the experiential question open rather than asserting one.
+    assert "whether" in r, r
