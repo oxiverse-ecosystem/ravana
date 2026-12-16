@@ -127,3 +127,21 @@ def test_affect_propensity_gates_the_ask():
     lg.gaps["basalt"].due_at = 0
     assert lg.next_ask(turn=10, propensity=0.0) is None
     assert lg.next_ask(turn=10, propensity=1.0) is not None
+
+
+def test_counters_and_stats_track_lifecycle_and_mid_pknow_peak():
+    lg = _ledger()
+    lg.register("total_unknown", turn=0, p_know=0.02)
+    lg.register("mid_gap", turn=0, p_know=0.50)
+    lg.register("near_known", turn=0, p_know=0.95)
+    pick = lg.next_ask(turn=0)
+    assert pick is not None and pick.term == "mid_gap"
+    lg.mark_asked("mid_gap", turn=0, form="what is mid_gap?")
+    lg.close("near_known", by="answered")
+    for t in range(1, 3):
+        lg.on_non_answer("total_unknown", turn=t)
+    st = lg.stats(turn=3)
+    assert st["counters"] == {"opened": 3, "asked": 1, "closed": 1, "dormant": 1}
+    assert st["asked_buckets"]["mid"] == 1
+    assert st["asked_buckets"]["low"] == 0
+    assert st["asked_buckets"]["high"] == 0

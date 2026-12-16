@@ -2733,3 +2733,27 @@ Measured (isolated store, `scratch/chat_probe_60.json`):
 Falsifier check: no metric degraded monotonically with session length across the three
 20-turn windows. Template count (11/60) remains above the 5/60 target and is logged
 for future de-templating.
+
+
+## Phase 48 - RESULT: curiosity in the wild
+
+Instrumented `GapLedger` (`ravana/src/ravana/chat/gap_ledger.py`) with lifecycle
+counters (`opened`, `asked`, `closed`, `dormant`), `ask_p_know_history`, and
+`stats()` (status counts + low/mid/high `p_know` bucket distribution), and reported
+them in `scripts/chat_probe.py` over the 60-turn Phase 47 session.
+
+Measured (isolated store, `scratch/chat_probe_60_p48.json`):
+* `counters`: `opened=2, asked=2, closed=0, dormant=0`
+* `by_status`: `open=1, asked=1, dormant=0, closed=0`
+* `asked_buckets`: `low=0, mid=2, high=0` (`behind` at `p_know=0.35`, `colour` at `p_know=0.53`)
+* Ask rate in the real 60-turn session: **2/60** (inside the 2-6/60 target).
+* After 1 unanswered attempt, `behind` decayed to `priority=0.0341 < ASK_THRESHOLD=0.08`,
+  preventing verbatim re-asks.
+
+Decision from data: `ASK_THRESHOLD=0.08` and `BASE_DUE=4` already yield 2/60 asks
+peaking 100% in the mid-knowledge bucket (`0.25 <= p_know <= 0.75`), so no threshold
+retuning was warranted.
+
+Falsifier (`tests/unit/test_gap_ledger.py`): lifecycle counters and `asked_buckets`
+peak in `mid` `p_know` verified both in unit tests and in the 60-turn wild session.
+13 passed across `test_gap_ledger.py` and `test_no_silent_dead_code.py`.

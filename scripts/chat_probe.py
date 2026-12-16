@@ -290,6 +290,16 @@ def main() -> int:
                 "empty_echo_leak": sum(1 for t in seg if t["empty"] or t["echo"] or t["leak"]),
             })
 
+    gap_stats = None
+    lg_acc = getattr(eng, "_gap_ledger", None)
+    if lg_acc is not None:
+        try:
+            lg = lg_acc()
+            if lg is not None and hasattr(lg, "stats"):
+                gap_stats = lg.stats(n)
+        except Exception:
+            gap_stats = None
+
     report = "\n".join(lines)
     summary = (
         f"\n--- {n} turns | template {tpl_total}"
@@ -301,6 +311,12 @@ def main() -> int:
         f" | echo {flags.count('ECHO')} | empty {flags.count('EMPTY')}"
         f" | leak {flags.count('LEAK')}\n"
     )
+    if gap_stats is not None:
+        summary += (
+            f"gap_ledger: counters={gap_stats['counters']} "
+            f"by_status={gap_stats['by_status']} "
+            f"asked_buckets={gap_stats['asked_buckets']}\n"
+        )
     if thirds:
         summary += "thirds: " + " | ".join(
             f"{t['segment']}: tpl={t['template_hits']} rep={t['repeat_rate']} "
@@ -326,6 +342,7 @@ def main() -> int:
                 "empty": flags.count("EMPTY"),
                 "echo": flags.count("ECHO"),
                 "leak": flags.count("LEAK"),
+                "gap_ledger": gap_stats,
                 "thirds": thirds,
                 "per_turn": per_turn,
             }, jfh, indent=2)
