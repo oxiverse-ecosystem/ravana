@@ -1783,3 +1783,33 @@ consistent with the existing `are you alive?` frame, but a stricter reading of t
 no-authored-prose rule would want them generated from a self-model ontology
 (substrate, cycles, access) that the system does not have yet. That ontology is the
 next genuine step, not another string.
+
+## Phase 26 - RESULT: blast-radius regression run, and two tests that encoded the old policy
+
+Ran the 44-file blast radius (speech acts, curiosity, self-query, definition store,
+chain walking, plus the four new test modules) with `-n 2`:
+
+**492 passed, 4 failed, 3 skipped, 431 s.**
+
+Two of the four failures were tests that pinned behaviour the phases deliberately
+changed. Per the rule that a policy change invalidates tests encoding the old
+policy, they were rewritten to pin the INVARIANT plus a positive control - not
+deleted, not weakened:
+
+| test | encoded | now pins |
+|---|---|---|
+| `test_mechanism_anchoring::test_a_known_event_keeps_its_chain` | `"leads to" in reply` for "why do we sleep?" - i.e. the effect-chain defect | "sleep leads to" absent, and a cause or an honest decline present |
+| `test_web_comparative_gate::test_web_direct_answer_surfaces_source` | `"according to Wikipedia" in text` on every web answer | the fact is returned, provenance is recorded, the source is NOT spoken unprompted, AND it IS spoken when the user asks where it came from |
+
+The second one also had a latent isolation defect: the engine is internal-first, so
+once the shared store held `speed of light` the web path declined and the test
+failed at `out is not None` before reaching its own assertion. It now states its
+assumption (`RAVANA_WEB_REFRESH_DEFS=1`), the same pattern Phase 13 established.
+
+The other two failures are the documented pre-existing ones (shared-store
+contamination in `test_curiosity_gaps`, and `test_web_snippet_source_quality`),
+both verified previous to this session's work.
+
+After the rewrite: **12 passed** across the three files. No production code changed
+in this phase - the run's only job was to say honestly where the suite stands, and
+to stop two green tests from asserting the defects the phases fixed.
