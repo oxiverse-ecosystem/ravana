@@ -1926,3 +1926,36 @@ writer signature, and every call site. That is a session of its own, and it is t
 kind of change whose failure mode - a field silently dropped, exactly the
 `__getstate__` lesson from the reconstruction work - is only visible after a boot
 cycle. Handing it a validated design is better than half-landing it.
+
+## Phase 30 - NEGATIVE RESULT: the title gate was implemented, measured, and reverted
+
+Built the whole thing: `DefinitionStore.add(..., title=...)` persisting the field,
+a head comparison in `score()` (`-1e9` for a page about a different entity), and
+filtering in `best()`/`alternatives()`. Five tests, green, including the reload
+round-trip and the fail-open case for pre-existing rows.
+
+Then the rule from this repo's own history applied: **measure what the mechanism
+actually writes before keeping it.** Count of production writers that supply a
+title: **zero.**
+
+* `_write_definition(concept, text, source, evidence)` has no `title` parameter and
+  its five call sites have no title in scope -- the enclosing functions receive only
+  the page TEXT;
+* the fetch layer records no URL either (`_last_web_url` and friends do not exist),
+  so a title cannot be derived at the write point;
+* the one harvest loop that DOES see `r0.get("title")` writes a corpus file, not the
+  store.
+
+So the gate was correct, validated and **dormant** - exactly the "plausible no-op"
+this codebase has learned to delete rather than ship. Reverted; the definition-store
+suite is unchanged (6 passed).
+
+**What the next session needs, precisely:** thread provenance from the fetch to the
+store - `_fetch_article_text`/search result -> `_write_definition(title=...)` ->
+`_record_definition(title=...)` -> `DefinitionStore.add(title=...)` - then re-apply
+the head gate. That is three files and one boot cycle, and the pre-flight
+(`Global` / `Global Cornell` / `Bee`) already says the discrimination works.
+
+The negative is the deliverable: the mechanism is right, the substrate that would
+feed it is missing, and a filter that never fires is worse than no filter because it
+reads as installed.
