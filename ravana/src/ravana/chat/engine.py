@@ -4236,6 +4236,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     if _attr == _cue_head or _attr.startswith(_cue_head + " ") \
                             or _attr.startswith(_cue_head + "'"):
                         _v = _f.value
+                        if re.match(r"^\s*where\b", q) and not re.search(
+                                r"\b(?:in|at|on|near|from)\s+[a-z]", (_v or "").lower()):
+                            continue
                         # D7 (round 2026-08-16T1745Z): a relationship-activity
                         # fact stores a VERB PHRASE value ("weaves baskets"),
                         # not a noun phrase. Render it WITHOUT a copula so the
@@ -4250,6 +4253,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         except Exception:
                             _is_act = lambda w: False
                         _vv = (_v or "").strip()
+                        if re.match(r"^\s*where\b", q) and not re.search(
+                                r"\b(?:in|at|on|near|from)\s+[a-z]", _vv.lower()):
+                            continue
                         if drops_copula(_vv):
                             return f"your {_attr} {_v}."
                         return f"your {_attr} is {_v}."
@@ -4564,6 +4570,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         # ("had surgery last month") must not take a present
                         # copula.
                         _vv = (_v or "").strip()
+                        if re.match(r"^\s*where\b", q) and not re.search(
+                                r"\b(?:in|at|on|near|from)\s+[a-z]", _vv.lower()):
+                            continue
                         if drops_copula(_vv):
                             return f"your {_attr} {_v}."
                         return f"your {_attr} is {_v}."
@@ -10461,8 +10470,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                             # "why plants happens" is ungrammatical (plural subject,
                             # singular verb). The frame keeps the event generic and
                             # names the subject as the thing affected.
-                            _lead = (f"unsure why that happens to {_s_obj}"
-                                     if _subj else "unsure why that happens")
+                            _lead = (f"don't know why that happens to {_s_obj}"
+                                     if _subj else "don't know why that happens")
                         else:
                             _lead = "i don't know that"
                         # A PARTIAL CLAUSE IS NOT SOMETHING IT KNOWS. Measured:
@@ -11605,6 +11614,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # fail-open and never masks a real self-answer.
         try:
             _sr_top = self._structured_recall(user_input)
+            if (_sr_top is not None
+                    and re.match(r"^\s*where\b", (user_input or "").lower())
+                    and not re.search(r"\b(?:in|at|on|near|from|under|inside|outside)\s+[a-z]",
+                                      _sr_top.lower())):
+                _sr_top = None
             if _sr_top is not None:
                 self._last_strategy = "structured_recall"
                 self._last_responses.append(_sr_top)
