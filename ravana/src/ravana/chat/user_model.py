@@ -1777,10 +1777,21 @@ class UserModel:
         # focus resolver rewrites "she" to the named entity before this runs, so
         # the same shape arrives as "my friend wren, wren is a ceramicist". Accept
         # both the pronoun and a repeat of the name (backreference).
+        def _join_apposition(m):
+            rel = m.group("rel")
+            # A COPULA IN THE "relationship" SPAN MEANS THIS IS NOT AN APPOSITION.
+            # Measured: "my dog is a lurcher named wren, she is half-greyhound"
+            # matched with rel="dog is a lurcher named", and joining it produced
+            # "my dog is a lurcher named wren is half-greyhound" -- the pet's stored
+            # name became "...wren is half-greyhound" and the correction test lost
+            # its row. An apposition's left side is a bare noun phrase.
+            if re.search(r"\b(?:is|are|was|were|has|have|had|does|did|will)\b", rel):
+                return m.group(0)
+            return f"my {rel} {m.group('nm')} is"
         q_clean = re.sub(
             r"\bmy\s+(?P<rel>[a-z][a-z'\- ]{1,24}?)\s+(?P<nm>[a-z][a-z'\-]+)\s*,\s*"
             r"(?:(?:she|he|they)|(?P=nm))(?:\s+(?:is|was)|'s)\b",
-            lambda m: f"my {m.group('rel')} {m.group('nm')} is", q_clean)
+            _join_apposition, q_clean)
         # activity/location/opinion miners key on `\bi\s+`, so "i'm"/"i've"
         # never match. Expand only those two (NOT "i'd") before mining.
         q_clean = _expand_fp_contractions(q_clean)
