@@ -2545,3 +2545,51 @@ survive a reload; propensity must gate. **74 passed, 1 failed** across the curio
 memory, dialogue, affect and static-guard suites -- the failure
 (`test_curiosity_gaps::test_engine_asks_about_a_novel_term_but_not_a_known_one`) is the
 long-standing shared-store one, pre-existing.
+
+## Phase 44a - RESULT: two repetition budgets, and the honest floor they hit
+
+Baseline: the same question twice returned identical text, similarity **1.000**
+("Gravity is a fundamental force." twice).
+
+`ravana/chat/variety.py` implements the finding that decides this design (review:
+docs/research/reports/response_variety.md): **humans conserve lexis and vary structure.**
+Structural priming is robust (OR 1.67, Mahowald et al. 2016) while an established term is
+sticky by conceptual pact (Brennan & Clark 1996), and repeating a word even reduces the
+N400 (Rugg 1990). So there are TWO budgets and they must never be merged:
+
+* `TermLedger` -- the established name of a referent, reuse weight fixed at 1.0, never
+  penalised. Swapping a term would be a change of construal and would cost re-grounding.
+* `SpeechLedger` -- what has been ASSERTED. Re-asserting it violates Gricean quantity
+  whether or not the words differ, so the reply must add something new about the subject
+  or mark the redundancy.
+
+Wired at the definition answer site: on a repeat, take another realization from a store
+the system already has (a second stored definition, then a composed answer from
+propositions); if none exists, MARK the redundancy instead of silently reciting or
+swapping synonyms.
+
+Measured:
+
+```
+what is gravity? -> "Gravity is a fundamental force."
+what is gravity? -> "as before, Gravity is a fundamental force."     sim 1.000 -> 0.849
+what is flood?   -> "... an overflow of water that submerges land ..."
+what is flood?   -> "as before, ..."                                  sim 1.000 -> 0.967
+```
+
+**The floor is real and it is worth stating plainly:** the store holds ONE definition per
+subject, so there is no second legitimate realization to choose, and inventing one would
+be exactly the authored paraphrase this project refuses. The mechanism is correct and
+unit-tested (given a store with two definitions it picks the unseen one, and never a
+synonym); what limits the output is the NUMBER OF STORED REALIZATIONS, which grows by
+learning, not by code.
+
+A defect found while wiring: `_definitions` is a `DefinitionView` (read-only projection)
+and the alternatives live on `_definition_store`, so the first version found no attribute
+and silently degraded to the marker. Same dormant-mechanism class as Phase 42.
+
+**Falsifiers** (`tests/unit/test_variety_budgets.py`, 6 tests): a term pact must never
+move; a paraphrase must be recognised as the SAME fact; the redundancy window must close;
+different facts must not be flagged; and given two stored realizations the unseen one is
+chosen. **46 passed** across definition store, definitional gate, web comparative gate,
+variety, gap ledger and the static guard.

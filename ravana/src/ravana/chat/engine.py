@@ -9536,6 +9536,65 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             return text
 
+    # ── variety (Phase 44) ──────────────────────────────────────────────────
+    # Measured baseline: the same question twice returned identical text
+    # (similarity 1.000). Two budgets: established TERMS are fixed by conceptual
+    # pact (Brennan & Clark 1996) and are never penalised; ASSERTED FACTS are what
+    # may not be repeated unchanged.
+    def _speech_ledger(self):
+        sl = getattr(self, "_speech", None)
+        if sl is None:
+            try:
+                from .variety import SpeechLedger
+            except Exception:
+                return None
+            sl = SpeechLedger()
+            self._speech = sl
+        return sl
+
+    def _variety_alternative(self, subject: str, current: str) -> str:
+        """Another legitimate way to say this, from a store the system already has.
+
+        Never a synonym swap and never authored prose: a second stored definition,
+        or a composed answer built from propositions about the same subject.
+        """
+        sl = self._speech_ledger()
+        turn = int(getattr(self, "turn_count", 0) or 0)
+        # 1) another definition the store holds for this subject
+        try:
+            # `_definitions` is a DefinitionView (read-only projection); the
+            # alternatives live on the STORE. Measured: querying the view found no
+            # attribute and the mechanism silently degraded to the marker.
+            st = getattr(self, "_definition_store", None)
+            if st is None or not hasattr(st, "alternatives"):
+                st = getattr(self, "_definitions", None)
+            alts = st.alternatives(subject) if (st is not None and
+                                                hasattr(st, "alternatives")) else []
+            for d in alts or []:
+                t = ""
+                if isinstance(d, dict):
+                    t = (d.get("text") or d.get("definition") or
+                         d.get("body") or "")
+                elif isinstance(d, str):
+                    t = d
+                t = (t or "").strip()
+                if not t or t == current:
+                    continue
+                if sl is not None and sl.was_said(subject, t, turn):
+                    continue
+                return t
+        except Exception:
+            pass
+        # 2) a composed answer from propositions about the subject
+        try:
+            comp = self._composed_answer(subject, getattr(self, "_last_user_input", "") or "")
+            if comp and comp.strip() != current:
+                if sl is None or not sl.was_said(subject, comp, turn):
+                    return comp.strip()
+        except Exception:
+            pass
+        return ""
+
     # ── gap ledger (Phase 43) ───────────────────────────────────────────────
     # The old tracker POPPED a gap when it asked, so a gap lived one turn. The
     # ledger keeps it, spaces the retry, demotes a gap that yields no learning

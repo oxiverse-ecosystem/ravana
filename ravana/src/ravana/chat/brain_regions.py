@@ -697,6 +697,28 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
         # tasteless, odourless liquid (H2O)..."), measured at 52% recitation with
         # a 0.00 stance rate. Fail-open to the verbatim text on any error.
         _txt = engine._definitions[s]
+        # ── Phase 44: two budgets. The TERM is fixed (conceptual pact); the
+        # ASSERTED FACT may not be re-delivered unchanged, because re-asserting
+        # given material violates Gricean quantity whether or not it is reworded.
+        try:
+            _sl = getattr(engine, "_speech_ledger", None)
+            _sl = _sl() if _sl is not None else None
+            if _sl is not None:
+                _t = int(getattr(engine, "turn_count", 0) or 0)
+                if _sl.was_said(s, _txt, _t):
+                    _alt = getattr(engine, "_variety_alternative", None)
+                    _new = _alt(s, _txt) if _alt is not None else ""
+                    if _new:
+                        print(f"  [variety] repeat of {s!r} -> alternate realization")
+                        _txt = _new
+                    else:
+                        # no second realization exists: MARK the redundancy rather
+                        # than silently repeating or swapping synonyms
+                        _txt = "as before, " + _txt
+                _sl.record(s, _txt, _t)
+                _sl.note_term(s, s, _t)
+        except Exception:
+            pass
         if not (_is_why_q and not any(m in _txt.lower() for m in _CAUSAL_MARKERS)):
             # Composition path (flag, default off): build the answer from stored
             # propositions instead of reciting the sentence. Falls through when the
