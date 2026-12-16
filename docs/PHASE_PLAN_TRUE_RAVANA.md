@@ -2270,3 +2270,39 @@ from canonicalisation and multi-sentence evidence WITHOUT a per-target evidence 
 -- i.e. a data-model change (each target carrying the sentence it came from), not a
 filter. That is the honest remainder of the data-hygiene item, and it is a schema
 decision on a durable store, not a cleanup pass.
+
+## Phase 38 - RESULT: the data-model defect measured - evidence was capped, so provenance could not verify anything
+
+Phase 37 concluded the remaining hygiene item needed a per-target evidence link.
+Testing that premise found something simpler and worse:
+
+```
+2,411 rows carry evidence cut at EXACTLY 100 characters, mid word:
+  "Psychology is the scientific study of the mind and behavior. Its subject matter
+   includes the behavio"
+  target: "the behavior of humans and nonhumans"
+```
+
+The target's own words are PAST the cut. Every such row can never be verified,
+re-derived, cited, or repaired from its own record - the provenance exists but is
+unusable. The 12.68% "not in evidence" figure from Phase 37 is this truncation, not
+canonicalisation as first supposed.
+
+(The 100-char cap was in a writer that no longer takes that path - the current
+`add_sentence` used `text[:300]` - so the rows are legacy. But a 300 cap has the same
+failure mode on a long sentence, so the cap is removed rather than adjusted: the
+caller already splits into single sentences, making the sentence itself the natural
+bound, with a 2000-character guard against a pathological paste.)
+
+Pinned in `tests/unit/test_props_evidence_integrity.py`: a 183-character sentence
+whose target appears only after character 100 must store evidence longer than 100
+characters that contains every word of its target. That test fails against the
+observed cap and passes now.
+
+**Legacy rows are not rewritten** - 2,411 of them keep their truncated evidence, and
+there is no way to recover the original sentence from a 100-character stub. They can
+only be superseded by meeting the same fact again with full provenance, which is the
+same rule Phase 31 adopted for untitled definitions.
+
+18 tests pass across the extraction, correction and integrity suites plus the static
+guard.

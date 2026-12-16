@@ -1010,7 +1010,15 @@ class LearnedProps:
                 continue
             self._keys.add(key)
             _row = {"subject": subj, "relation": rel, "target": target,
-                    "evidence": text[:300], "source": source}
+                    # KEEP THE WHOLE SENTENCE. Measured 2026-12-16: 2,411 rows
+                    # in the store carry evidence cut at EXACTLY 100 chars, mid
+                    # word ("...includes the behavio"), so the text that justifies
+                    # the target is gone -- the row can never be verified,
+                    # re-derived or cited. A 300-char cap has the same failure mode
+                    # for long sentences. The caller already splits into single
+                    # sentences, so the natural bound is the sentence itself; the
+                    # 2000 guard only stops a pathological paste.
+                    "evidence": text[:2000], "source": source}
             if rel == "is_a":
                 _conf = self._sense_conflict(subj, target)
                 if _conf:
