@@ -289,9 +289,20 @@ class SpeechPlanner:
              open_conversation: bool = True,
              appraisal: Optional[Appraisal] = None,
              has_history: bool = False,
-             gap_strength: float = 1.0) -> Plan:
+             gap_strength: float = 1.0,
+             user_text: str = "") -> Plan:
         affect = affect or Affect()
         referent = (referent or "").strip()
+        # THE USER'S OWN WORD, NOT A CANONICAL ONE. Measured: "losing the hive to
+        # foulbrood last year broke me for months" produced "feeling hurting is a
+        # lot" -- the referent had been canonicalised to a feeling word the user
+        # never used. Naming their word is the acknowledgement (Heritage 1984);
+        # naming a different one is putting words in their mouth. When the referent
+        # is not verbatim in their turn, the move falls back to the intensity word
+        # ("that sounds hard"), which is still a receipt.
+        _own = referent.lower()
+        if user_text and _own and _own not in user_text.lower():
+            referent = ""
         plan = Plan(act=act, affect=affect, relationship=relationship)
 
         if act == "greeting":
@@ -585,11 +596,12 @@ class SurfaceComposer:
 def compose_social(act: str, affect: Optional[Affect] = None, referent: str = "",
                    relationship: float = 0.0, information_gap: str = "",
                    seed: str = "", appraisal: Optional[Appraisal] = None,
-                   has_history: bool = False, gap_strength: float = 1.0) -> str:
+                   has_history: bool = False, gap_strength: float = 1.0,
+                   user_text: str = "") -> str:
     """Convenience entry point used by the engine's social composers."""
     planner = SpeechPlanner()
     plan = planner.plan(act, referent=referent, affect=affect,
                         relationship=relationship, information_gap=information_gap,
                         appraisal=appraisal, has_history=has_history,
-                        gap_strength=gap_strength)
+                        gap_strength=gap_strength, user_text=user_text)
     return SurfaceComposer().realize(plan, seed=seed)

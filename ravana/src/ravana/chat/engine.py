@@ -9862,9 +9862,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             pass
         # ── Reference resolution BEFORE any router sees the text (Phase 39) ──
         # "how old is he?" must reach the routers as "how old is biscuit?", else
-        # the pronoun is parsed as a content word. Fail-open: a resolver error
-        # must never take a turn down.
-        user_input = self._resolve_references(user_input)
+        # the pronoun is parsed as a content word. Fail-open in BOTH directions:
+        # a resolver error must never take a turn down, and partial engines built
+        # by tests (which bind only some mixins) do not have the method at all --
+        # that AttributeError took four CI shards down when this was a bare call.
+        _resolver = getattr(self, "_resolve_references", None)
+        if _resolver is not None:
+            try:
+                user_input = _resolver(user_input)
+            except Exception:
+                pass
         # ── Turn boundary instrumentation BEFORE any early return ───────────
         # The spike log and turn counter belong to the WRAPPER. Social replies,
         # relation questions, compound/curiosity/sense answers and the other
@@ -10140,9 +10147,30 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                                 _alt = _fetch(_subj0, _rel2, (), user_input)
                             except Exception:
                                 _alt = None
+                    if not _alt:
+                        # FIRST-PERSON SUBJECT -> THE USER'S OWN FACTS.
+                        # Measured: "where do i live?" reached this decline as
+                        # subject "i" and answered "i don't know where i is yet."
+                        # while the durable store held location=hexham. A
+                        # biographical query must be answered from the user
+                        # stores; the relation reader searches the WORLD graph and
+                        # is the wrong instrument. Reusing _structured_recall keeps
+                        # one implementation of that lookup.
+                        _sr = getattr(self, "_structured_recall", None)
+                        if _sr is not None:
+                            try:
+                                _alt = _sr(user_input)
+                            except Exception:
+                                _alt = None
+                            if _alt:
+                                response = _alt
+                                self._last_response_strategy = "structured_recall"
                     if _alt:
                         response = _alt
-                        self._last_response_strategy = "attributed_relation"
+                        # keep the more specific label when _structured_recall
+                        # supplied the answer just above
+                        if getattr(self, "_last_response_strategy", "") != "structured_recall":
+                            self._last_response_strategy = "attributed_relation"
                     else:
                         _known = ""
                         try:
@@ -11316,8 +11344,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 self._record_own_reply(user_input, _sr_top, subject)
                 self.notify_user_idle()
                 return _sr_top
-        except Exception:
-            pass
+        except Exception as _sr_err:
+            # A GUARD WHOSE BODY THROWS CAN NEVER RETURN. Measured: "where do i
+            # live?" got the correct "you live in hexham." from _structured_recall
+            # and then answered "i don't know where i is yet.", because an
+            # exception inside this block was swallowed by `pass` and the turn
+            # fell through to the relation path. Surface it instead of hiding it.
+            print(f"  [structured_recall] guard failed: {_sr_err!r}")
 
         # Agent-own-speech recall gate (round 2026-08-16, D1 source-monitoring
         # fix). Runs AFTER structured (user-fact) recall so user-profile queries

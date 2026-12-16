@@ -6951,6 +6951,10 @@ class ResponseGenMixin(ChainWalkerMixin):
             _txt = compose_social(
                 "affect", affect=_affect_of(self, 0.2, 0.6), referent=_felt_word,
                 appraisal=_appr, information_gap=_gap, has_history=has_stored_detail,
+                # the referent may be a CANONICAL affect term ("hurting" for
+                # "broke me"); naming a word the user never used puts words in
+                # their mouth, so the planner is told their actual text
+                user_text=_utt,
                 seed=f"{affect_term}|{probe}")
             if _txt:
                 return (_txt, "emotional_empathy")
@@ -6999,6 +7003,7 @@ class ResponseGenMixin(ChainWalkerMixin):
                 "affect",
                 affect=_affect_of(self, 0.8, 0.6),
                 referent=(_pos_word if _pos_word not in ("good", "") else ""),
+                user_text=_utt,
                 appraisal=Appraisal(implication=0.8, relevance=0.7,
                                     coping=0.6, certainty=0.6, agency="self"),
                 information_gap="cause",

@@ -2593,3 +2593,41 @@ move; a paraphrase must be recognised as the SAME fact; the redundancy window mu
 different facts must not be flagged; and given two stored realizations the unseen one is
 chosen. **46 passed** across definition store, definitional gate, web comparative gate,
 variety, gap ledger and the static guard.
+
+## Phase 45a - CI: three failures, three root causes (one of them older than this session)
+
+CI had four failing unit shards on the PR head. Bisected each class with a throwaway
+worktree (`git worktree add`, deleted after) rather than guessing.
+
+### 1. `AttributeError: '_Engine' object has no attribute '_resolve_references'` (8 suites)
+Phase 39's reference resolution was a BARE call at the top of `process_turn`. Tests build
+partial engines that bind only some mixins, so the call raised and took four shards down.
+Now `getattr`-guarded and fail-open -- the same discipline the neighbouring hook already
+documented after CI caught it once before.
+
+### 2. `where do i live?` -> "i don't know where i is yet." (pre-existing, 2 tests)
+Bisected to `f1854f97` (**Phase 17**, an earlier session), which is why main was green and
+the branch was not. Measured chain:
+* the durable store DOES hold `('i','location','hexham')`;
+* `_structured_recall("where do i live?")` DOES return "you live in hexham.";
+* but the turn never reaches that guard, because the relation-attribution path earlier in
+  `_process_turn_impl` decides the reply did not answer the asked relation (subject "i",
+  relation "located") and emits the decline first.
+
+Two fixes: the attribution decline now consults `_structured_recall` before admitting
+ignorance (a first-person biographical question belongs to the user stores, not the world
+graph), and the structured-recall guard's `except Exception: pass` now PRINTS its failure
+-- a guard whose body throws can never return, and silence is what hid this.
+
+### 3. `test_nondeath_distress_routes_to_empathy` (pre-existing, Phase 23)
+Not a routing failure: the reply WAS empathic. But it read
+"i hear you. feeling hurting is a lot. what's behind it?" while the user's turn
+("losing the hive to foulbrood last year broke me for months") contained no feeling word
+at all -- the planner had been handed a CANONICAL affect term and named it as if the user
+had said it. Naming their word is the acknowledgement (Heritage 1984); naming a different
+one puts words in their mouth. `plan()` now takes `user_text` and drops a referent that is
+not verbatim in the user's turn, so the move falls back to the intensity word ("that
+sounds hard") -- still a receipt, no invention.
+
+**Verified:** 113 passed across the 13 affected suites; the three previously failing
+files pass individually.
