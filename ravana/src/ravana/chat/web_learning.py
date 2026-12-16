@@ -1167,6 +1167,18 @@ class WebLearningMixin(ResponseGenMixin):
     _EFFECT_BEFORE = re.compile(r"\b(?:because(?:\s+of)?|due\s+to|since|owing\s+to"
                                 r"|when|whenever|if)\b", re.I)
 
+    #: Words that begin a why/how question but carry no event content.
+    _Q_LEAD = {"why", "how", "what", "when", "where", "which", "who", "does",
+               "do", "did", "is", "are", "was", "were", "can", "could", "would",
+               "will", "should", "happen", "happens", "occur", "occurs", "matter",
+               "the", "a", "an", "it", "they", "there", "this", "that"}
+
+    def _question_event(self, question: str) -> str:
+        """The EVENT a why-question names: its last content word ("flood")."""
+        toks = [w for w in re.findall(r"[a-z][a-z'-]+", (question or "").lower())
+                if w not in self._Q_LEAD]
+        return toks[-1] if toks else ""
+
     def _causal_answer_relevant(self, subject: str, sent: str) -> bool:
         """Is this sentence about the EVENT the why-question named? (Phase 32/33)
 
@@ -1242,9 +1254,16 @@ class WebLearningMixin(ResponseGenMixin):
         for sent in re.split(r"(?<=[.!?])\s+", text):
             body = " " + sent + " "
             if rel == "causes":
-                # A cause answer must be about the event, not merely contain a
-                # causal cue (see _causal_answer_relevant).
-                if self._causal_answer_relevant(head or subject, sent):
+                # THE EVENT COMES FROM THE QUESTION, NOT THE PARSED SUBJECT.
+                # Measured: "why do rivers flood?" parsed to subject "rivers", so
+                # the bridge matched "alluvium flowing through RIVERS" -- an effect
+                # clause that names rivers as a location, not the event -- and a
+                # sentence about dams eliminating habitats was accepted. The
+                # question's own event term ("flood") discriminates: bridges become
+                # {flood, overflow} and that sentence fails while "a flood happens
+                # when water overflows ..." passes.
+                if self._causal_answer_relevant(
+                        self._question_event(question) or head or subject, sent):
                     return True
                 continue
             if rel == "located":

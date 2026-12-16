@@ -2188,3 +2188,44 @@ mystery.
 
 35 passed / 1 pre-existing failure (`test_hub_noun_confabulation_is_ungrounded`,
 proven previous by stashing the diff before this session's changes).
+
+## Phase 36 - RESULT: the why-relevance item is CLOSED
+
+The last residual was that a dam/levee sentence won the rivers question. Instrumenting
+the gate over one turn showed only ONE candidate reached the reply, and the gate had
+passed it for a precise reason: `_answers_asked_relation` was handed the parsed
+subject "rivers", so the bridge matched "... alluvium flowing through **rivers**" --
+an effect clause naming rivers as a LOCATION, not as the event. The question's own
+event term discriminates and was being thrown away.
+
+```
+event from question: "why do rivers flood?" -> flood   (not "rivers")
+bridges: {flood, overflow}
+   "The construction of dams ... has caused the extinction of some species, and
+    lowered the amount of alluvium flowing through rivers."   -> refused
+   "A flood happens when water overflows its normal boundaries ..." -> accepted
+```
+
+Final state, fresh store, same engine:
+
+```
+why do rivers flood?  -> "A flood happens when water overflows its normal boundaries
+                          and covers land that is usually dry. It occurs under ..."
+why is the sky blue?  -> "The daytime sky appears blue because air molecules scatter
+                          shorter wavelengths of sunlight more than longer ones ..."
+why does ice melt?    -> "i don't know why that happens to ice yet."
+why do we sleep?      -> "i don't know why that happens to us yet."
+how does rain form?   -> "evaporation leads to clouds, and clouds lead to rain"
+```
+
+Correct where a cause is known, honest where it is not, and no longer answering a
+flooding question with drainage divides, sunlight effects, or dam habitats.
+
+Chain of root causes this item took, in order, each measurement killing the previous
+explanation: (1) the answer direction was effect-first; (2) the chain did not have to
+end at the event; (3) a truncated proposition had no complement; (4) the sentence was
+a live web snippet, not stored data; (5) cue presence was treated as relevance; (6) a
+clause was spliced into a noun-slot frame; (7) the bridge used the parsed subject
+instead of the question's event. Seven layers, one defect family.
+
+38 tests pass across the web, why-direction and static-guard suites.
