@@ -3564,6 +3564,11 @@ class ResponseGenMixin(ChainWalkerMixin):
         # "i can't physically make a sentence" refusal.
         if is_productive_use_request(t):
             return None
+        # Epistemic / conditional questions ("if you flip a fair coin..., is tails due next?")
+        # are never action requests.
+        if text.strip().endswith("?") and re.match(
+                r"^(?:if|when|what|why|how|where|is|are|do|does|did)\b", t):
+            return None
         # Informational request guard: "tell me about X", "explain X", "describe X", "search for X", etc.
         # are epistemic knowledge requests, NOT physical/system execution commands.
         if re.search(r"\b(tell\s+(?:me\s+)?about|tell\s+me|explain|describe|give\s+(?:an?\s+)?overview|search\s+(?:for)?|look\s*up|what\s+is|define)\b", t):
@@ -3943,14 +3948,20 @@ class ResponseGenMixin(ChainWalkerMixin):
         # "imagine / picture a world / scene", "draw / sketch / doodle (a) ...".
         # These are DMN free-association requests and must reach _generate_creative
         # instead of being swallowed by the action-request refusal path below.
+        _is_epistemic_q = bool(
+            text.strip().endswith("?")
+            and re.match(r"^(?:if|what|why|how|when|where|is|are|do|does|did)\b",
+                         text.lower().strip())
+        )
         _creative = re.search(
             r"\b(poem|story|haiku|song|tale|limerick|rap|verse|lyric|lyrics|"
             r"word|world|scene|character|creature)\b",
-            text.lower())
+            text.lower()) if not _is_epistemic_q else None
         _creative_shape = re.search(
-            r"\b(make up|invent|coin|imagine|picture|envision|draw|sketch|"
+            r"\b(make up|invent|coin\s+(?:a|an)\s+(?:new\s+)?(?:word|term|phrase)|"
+            r"imagine|picture|envision|draw|sketch|"
             r"doodle|compose|create|come up with)\b",
-            text.lower())
+            text.lower()) if not _is_epistemic_q else None
         if _creative or _creative_shape:
             # topic after "about" (covers "poem about X", "world about X")
             _m = re.search(r"\babout\s+(.+)", text.lower())

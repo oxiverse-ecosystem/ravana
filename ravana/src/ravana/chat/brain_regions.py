@@ -665,6 +665,15 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
                 _conv = engine._converse_definition(s, _txt)
                 if _conv:
                     _txt = _conv
+                elif len(_txt) > 220:
+                    # Grice's Maxim of Quantity: humans give 1-2 concise
+                    # sentences, not a 4-sentence encyclopedia dump.
+                    _clean = re.sub(r"\([^)]{0,80}\)", "", _txt)
+                    _sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+", _clean) if x.strip()]
+                    if len(_sents) >= 2 and len(_sents[0]) + len(_sents[1]) <= 240:
+                        _txt = f"{_sents[0]} {_sents[1]}"
+                    elif _sents:
+                        _txt = _sents[0]
             except Exception:
                 pass
             _ans = InternalAnswer(_txt, "definition")

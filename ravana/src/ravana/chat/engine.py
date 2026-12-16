@@ -10401,6 +10401,168 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             return None
 
+    def _resolve_analogy_candidate(
+        self, pfc_qtype: str, pfc_parts: list
+    ) -> Optional[str]:
+        """Gentner Structure-Mapping (rlPFC BA10) candidate for analogy queries."""
+        if pfc_qtype != "analogy" or len(pfc_parts) != 2:
+            return None
+        _a = pfc_parts[0].strip().lower()
+        _b = pfc_parts[1].strip().lower()
+        if not (_a and _b and hasattr(self, "graph") and hasattr(self, "_concept_keywords")):
+            return None
+
+        def _nbrs(lbl: str):
+            out = {}
+            for _c in [lbl] + [w for w in lbl.split() if len(w) >= 3]:
+                for nid in self._concept_keywords.get(_c, [])[:2]:
+                    for tgt, edge in self.graph.get_outgoing(nid):
+                        tn = self.graph.get_node(tgt)
+                        if tn and tn.label:
+                            out[tn.label.lower()] = getattr(edge, "relation_type", "semantic")
+            return out
+
+        _na, _nb = _nbrs(_a), _nbrs(_b)
+        _shared = [k for k in _na if k in _nb and k not in (_a, _b)]
+        if _shared:
+            return f"both {_a} and {_b} connect to {', '.join(_shared[:3])}."
+        _va, _vb = self._glove_vector(_a), self._glove_vector(_b)
+        if _va is None and " " in _a:
+            _va = self._glove_vector(_a.split()[-1])
+        if _vb is None and " " in _b:
+            _vb = self._glove_vector(_b.split()[-1])
+        if _va is None or _vb is None:
+            return None
+        _sim = float(np.dot(_va, _vb))
+        _best_bridge, _best_bscore = None, 0.25
+        _excl = set(_a.split() + _b.split())
+        for _lbl in list(self._concept_keywords.keys())[:800]:
+            if _lbl in _excl or len(_lbl) < 3:
+                continue
+            _vc = self._glove_vector(_lbl)
+            if _vc is None:
+                continue
+            _s = min(float(np.dot(_va, _vc)), float(np.dot(_vb, _vc)))
+            if _s > _best_bscore:
+                _best_bscore = _s
+                _best_bridge = _lbl
+        _a_top = list(_na.keys())[:2]
+        _b_top = list(_nb.keys())[:2]
+        _bits = []
+        if _a_top:
+            _bits.append(f"{_a} links to {', '.join(_a_top)}")
+        if _b_top:
+            _bits.append(f"{_b} links to {', '.join(_b_top)}")
+        if _best_bridge:
+            _bits.append(f"both relate to {_best_bridge}")
+        _tail = f" ({'; '.join(_bits)})" if _bits else ""
+        return (
+            f"{_a} and {_b} are "
+            f"{'closely' if _sim >= 0.35 else 'distantly'} "
+            f"aligned ({_sim:.2f}){_tail}."
+        )
+
+    def _compete_epistemic_routes(self, user_input: str) -> Optional[Tuple[str, str]]:
+        """Arbitrate competing epistemic/reasoning routes via BasalGanglia + GlobalWorkspace."""
+        gw = getattr(self, "gw", None)
+        bg = getattr(self, "basal_ganglia", None)
+        try:
+            _qtype, _parts = self.pfc_workspace.detect_question_type(
+                user_input, concept_pos=getattr(self, "_concept_pos", None))
+        except Exception:
+            _qtype, _parts = ("general", [])
+
+        candidates: List[Tuple[str, str, float]] = []
+
+        # 1. In-prompt modus ponens (conditional + minor premise)
+        try:
+            _ip_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", user_input or "") if s.strip()]
+            _has_minor = any(
+                "?" not in s and not re.match(r"^(?:if|when|suppose|whenever)\b", s.lower())
+                for s in _ip_sents
+            )
+            _causal_ip = answer_in_prompt_causal(user_input) if _has_minor else None
+            if _causal_ip is not None:
+                candidates.append(("in_prompt_causal", _causal_ip, 0.95))
+        except Exception:
+            pass
+
+        # 2. Analogy structure-mapping
+        try:
+            _analogy = self._resolve_analogy_candidate(_qtype, _parts)
+            if _analogy is not None:
+                candidates.append(("analogy_mapping", _analogy, 0.92))
+        except Exception:
+            pass
+
+        # 3. Evaluative framing & self-evaluation
+        try:
+            _eval = answer_evaluative_framing(user_input)
+            if _eval is not None:
+                candidates.append(("evaluative_framing", _eval, 0.90))
+        except Exception:
+            pass
+        try:
+            _se = answer_self_evaluation(user_input)
+            if _se is not None:
+                candidates.append(("self_evaluation", _se, 0.90))
+        except Exception:
+            pass
+
+        # 4. Internal consolidated knowledge (suppressed for analogies)
+        try:
+            _cue_subj = find_taught_term(
+                user_input, getattr(self, "_term_exposures", None) or {})
+            _cue_bypass = bool(
+                _cue_subj
+                and extract_construction_cue(user_input) != "NONE"
+                and (_cue_subj.lower() in (getattr(self, "_term_exposures", None) or {}))
+            )
+            _intern = None if _cue_bypass else self._consult_internal_knowledge(user_input)
+            if _intern is not None:
+                _u = 0.25 if _qtype == "analogy" else 0.78
+                candidates.append(("internal_knowledge", _intern, _u))
+        except Exception:
+            pass
+
+        if not candidates:
+            return None
+
+        # Basal Ganglia Go-score modulation
+        _val = 0.0
+        try:
+            _val = float(getattr(getattr(self, "emotion", None), "state", None).valence) * 2.0 - 1.0
+        except Exception:
+            _val = 0.0
+
+        if bg is not None and len(candidates) > 1:
+            try:
+                _bg_in = [(r, _qtype, u) for r, _txt, u in candidates]
+                _win_r, _, _go = bg.select_concept(_bg_in, getattr(self, "rng", None))
+                candidates = [
+                    (r, txt, min(1.0, u + (0.15 if r == _win_r else 0.0)))
+                    for r, txt, u in candidates
+                ]
+            except Exception:
+                pass
+
+        if gw is not None:
+            gw.clear_bids()
+            for r, txt, u in candidates:
+                gw.submit_bid(
+                    source=r,
+                    payload={"reply": txt, "strategy": r, "qtype": _qtype},
+                    urgency=u,
+                    valence=_val,
+                    episode=int(getattr(self, "turn_count", 0) or 0),
+                )
+            winner = gw.compete()
+            if winner is not None and isinstance(winner.payload, dict):
+                return (winner.payload["strategy"], winner.payload["reply"])
+
+        best = max(candidates, key=lambda x: x[2])
+        return (best[0], best[1])
+
     def _process_turn_impl(self, user_input: str) -> str:
         """Process input and generate a response, auto-learning when needed."""
         # ── Attribute questions, bound before any other branch ───────────────
@@ -11388,63 +11550,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             pass
 
-        # ── R2: Evaluative framing / self-evaluation precheck ────────────
-        # Before the main pipeline (emotional, internal-knowledge, web),
-        # check if the question is about an evaluative dimension of a subject
-        # (beneficial/harmful/good/bad) or a meta-cognitive self-evaluation
-        # ("do you know everything about X"). These are handled by pure
-        # functions that never confabulate.
-        try:
-            # Only fire in-prompt modus ponens when the prompt supplies BOTH a
-            # conditional premise (if/when) AND an assertive minor-premise
-            # sentence (e.g. "if it rains, X. it is raining. what happens?"),
-            # so single-conditional queries route through the causal graph.
-            _ip_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", user_input or "") if s.strip()]
-            _has_minor = any(
-                "?" not in s and not re.match(r"^(?:if|when|suppose|whenever)\b", s.lower())
-                for s in _ip_sents
-            )
-            _causal_ip = answer_in_prompt_causal(user_input) if _has_minor else None
-            if _causal_ip is not None:
-                self._last_strategy = "in_prompt_causal"
-                self._last_responses.append(_causal_ip)
-                if len(self._last_responses) > 10:
-                    self._last_responses = self._last_responses[-10:]
-                self.notify_user_idle()
-                return _causal_ip
-        except Exception:
-            pass
-        try:
-            _eval = answer_evaluative_framing(user_input)
-            if _eval is not None:
-                self._last_strategy = "evaluative_framing"
-                self._last_responses.append(_eval)
-                if len(self._last_responses) > 10:
-                    self._last_responses = self._last_responses[-10:]
-                self.notify_user_idle()
-                return _eval
-        except Exception:
-            pass
-        try:
-            _se = answer_self_evaluation(user_input)
-            if _se is not None:
-                self._last_strategy = "self_evaluation"
-                self._last_responses.append(_se)
-                if len(self._last_responses) > 10:
-                    self._last_responses = self._last_responses[-10:]
-                self.notify_user_idle()
-                return _se
-        except Exception:
-            pass
-
         # ── Issue 1: emotional-channel open/decay (lPFC inhibitory control) ──
-        # A genuine first-person emotion disclosure ("i'm sad", "i feel anxious",
-        # "my mom is sick") opens the affective channel so the agent's OWN
-        # first-person echo is permitted for congruent topics. The channel
-        # DECAYS: if no fresh disclosure arrives within a few turns it auto-
-        # closes, mirroring natural affective dissipation — this prevents the
-        # stale-leak failure mode (the channel persisting would re-introduce the
-        # VAD-echo defect in long sessions).
         _low_in = (user_input or "").lower().strip()
         _emotion_disclosure = bool(re.match(
             r"^(so |well |and |i guess |i think )?"
@@ -11462,35 +11568,21 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 self._emotional_channel_active = False
                 self._emotional_channel_turns = 0
 
-        # ── §5 Internal-knowledge consult (BEFORE web) ─────────────────────
-        # Many facts are INTERNALLY known (consolidated definitions, hippocampal
-        # facts, ConceptNet typed edges). The brain doesn't need the web to know
-        # what it has already stored — it reasons from consolidated memory. So
-        # before the grounding+web pipeline, consult internal memory for a plain
-        # "what is X" definitional query. If internal memory yields a coherent
-        # fact, emit it; otherwise (None) fall through to the normal pipeline
-        # and only then to web / honest-uncertainty. This is the rare-case
-        # fallback, not the default, preserving the RAVANA bar.
-        # Cue-sensitive construction selection: wh-questions about a term
-        # taught in conversation must reach the productive-use path so the
-        # cue (what-does / part-of / where) selects the frame. Internal-memory
-        # recitation would otherwise short-circuit it.
-        _cue_subj = find_taught_term(
-            user_input, getattr(self, "_term_exposures", None) or {})
-        _cue_bypass = bool(
-            _cue_subj
-            and extract_construction_cue(user_input) != "NONE"
-            and (_cue_subj.lower() in (getattr(self, "_term_exposures", None) or {}))
-        )
-        _intern = None if _cue_bypass else self._consult_internal_knowledge(user_input)
-        if _intern is not None:
-            self._last_strategy = "internal_knowledge"
-            self._last_responses.append(_intern)
+        # ── Global Workspace + Basal Ganglia Route Competition ────────────
+        # Instead of sequential early-return gates racing each other, gather
+        # candidate replies from parallel epistemic/reasoning routes, score
+        # them via BasalGangliaGate + syntactic fit, and arbitrate via gw.compete().
+        _gw_winner = self._compete_epistemic_routes(user_input)
+        if _gw_winner is not None:
+            _w_strat, _w_reply = _gw_winner
+            self._last_strategy = _w_strat
+            self._last_responses.append(_w_reply)
             if len(self._last_responses) > 10:
                 self._last_responses = self._last_responses[-10:]
             self.notify_user_idle()
-            self._identity_end_of_turn(user_input, quality_score=None)
-            return _intern
+            if _w_strat == "internal_knowledge":
+                self._identity_end_of_turn(user_input, quality_score=None)
+            return _w_reply
         # ── Fix 4 (Q12): episodic memory meta-query pre-pass ──────────────────
         # "what did I just ask you", "what were we talking about" are queries
         # ABOUT the conversation, whose subject is the dialogue itself — the

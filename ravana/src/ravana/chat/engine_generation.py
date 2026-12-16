@@ -2353,6 +2353,10 @@ class GenerationMixin:
             self._observe_topic_token(_w.lower())
         print(f"  [ground_query] query_phrase={query_phrase!r} words={words!r}")
         if words:
+            # Strip metalinguistic frame nouns ("what does the word petrichor
+            # mean?" -> ["petrichor"], not ["word", "petrichor"]).
+            while len(words) > 1 and words[0].lower() in ("word", "term", "phrase", "expression"):
+                words = words[1:]
             # Strip trailing temporal/adverbial modifiers that pollute topic
             # keys ("cooking earlier" -> "cooking", "raise kid care ocean"
             # keeps "ocean" not "raise kid care").  Trailing-position

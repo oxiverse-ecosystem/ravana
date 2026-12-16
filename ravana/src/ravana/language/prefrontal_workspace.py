@@ -1198,6 +1198,14 @@ class PrefrontalWorkspace:
                                     or first_word in state_words or is_state_or_action
                                     or has_clause_prep or len(cand_words) > 3):
                                 continue
+                        if qtype == "greeting":
+                            # Hagoort MUC: if a greeting prefix is followed by a
+                            # substantive disclosure clause ("hey ravana, just
+                            # got back from a night hike"), do not swallow the
+                            # turn as a pure greeting.
+                            _after_g = text_lower[m.end():].strip(" ,.!?:;")
+                            if len(_after_g.split()) >= 4:
+                                continue
                         return (qtype, groups)
 
         for qtype, patterns in cls.QUESTION_PATTERNS.items():
