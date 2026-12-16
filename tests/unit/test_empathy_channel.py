@@ -56,7 +56,9 @@ def test_the_users_own_word_is_named_not_an_invented_one(eng):
 
 def test_empathy_is_not_a_function_of_the_agents_own_mood(eng):
     """A low agent must still recognise a low user."""
-    st = eng._affect_state
+    # create the state through the engine's own accessor: under xdist the module
+    # fixture may be built fresh for this test, so _affect_state can be None.
+    st = eng._affect()
     st.mood_v, st.emotion_v = -0.8, -0.8
     eng._last_strategy = None
     out = eng.process_turn("i feel awful").lower()

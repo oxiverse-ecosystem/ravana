@@ -2108,7 +2108,11 @@ class ReasoningMixin:
                 _is_affect = bool(_iat(_word))
             except Exception:
                 _is_affect = False
-            if _degree or _is_affect or _pos in ("adj", "adverb", "verb"):
+            # "i am called Likhith" / "i am named Sam" is a NAMING frame, not a
+            # state: "called"/"named" is tagged verb, so the POS test alone
+            # rejected a real disclosure.
+            _naming = _word in ("called", "named", "known")
+            if (not _naming) and (_degree or _is_affect or _pos in ("adj", "adverb", "verb")):
                 return False
         # Exclude request/creative frames (the TPJ gate, A2) — a self-disclosure
         # is never embedded in an imperative "tell/write/imagine me a ..." frame.
