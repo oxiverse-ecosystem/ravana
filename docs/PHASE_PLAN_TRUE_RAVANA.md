@@ -2109,3 +2109,38 @@ rather than acted on. The live "rivers flood" answer therefore still uses the ol
 fragment until that row is superseded; the class can no longer be created.
 
 21 tests pass across the extraction/learned-props suites.
+
+## Phase 34 - RESULT: cue presence is not relevance; the drainage answer is gone
+
+Two findings, both measured.
+
+**The sentence was never in the store.** After dropping the one truncated
+proposition (Phase 33's signature, narrowed to causal rows with a nested PP - it
+matched exactly 1 row of 8,160 and left 8,159 untouched), "why do rivers flood?"
+still answered with the drainage sentence, and `grep` over `data/` found it only in
+the backup. It is a LIVE WEB SNIPPET, which is why earlier runs varied.
+
+**The real gate was cue presence.** `_answers_asked_relation` accepted any sentence
+containing a causal cue ("causes", "because", ...) after the subject. The drainage
+sentence contains "causes", so it passed - while the thing it says gets caused is
+"upstream water within the confines", never flooding. Cue presence is not relevance.
+
+Wired the Phase 32 bridge rule there, where web sentences are adjudicated: a cause
+answer must have the event (the subject's head, e.g. "flood") or a definiens of it
+("flood" -> "overflow") inside its EFFECT clause.
+
+```
+before: why do rivers flood? -> "Drainage divides keep rivers separated ... causes
+                                upstream water within the confines ..."
+after:                         the drainage sentence is gone, 2/2 runs
+```
+
+**Still open, measured honestly:** the question now surfaces a different
+topically-adjacent sentence ("The construction of dams, canals, levees ... has
+eliminated habitats"), which reaches the reply through another acceptance path. So
+the specific defect - an answer whose causal claim never mentions the event - is
+fixed where web sentences are adjudicated, and the residual is a path that still
+admits a nearby sentence. Not claimed as clean.
+
+32 tests pass across the web suites plus the static guard; 21 across the extraction
+suites; the 6 why-direction tests unchanged.

@@ -1160,6 +1160,62 @@ class WebLearningMixin(ResponseGenMixin):
                 return rel, cues
         return None, ()
 
+    #: Effect-side connectives, both directions. A cause answer states the EFFECT
+    #: on one side of these; the other side is the cause.
+    _EFFECT_AFTER = re.compile(r"\b(?:causes?|caused|makes?|made|leads?\s+to"
+                               r"|led\s+to|results?\s+in|so\s+that)\b", re.I)
+    _EFFECT_BEFORE = re.compile(r"\b(?:because(?:\s+of)?|due\s+to|since|owing\s+to"
+                                r"|when|whenever|if)\b", re.I)
+
+    def _causal_answer_relevant(self, subject: str, sent: str) -> bool:
+        """Is this sentence about the EVENT the why-question named? (Phase 32/33)
+
+        Measured: "why do rivers flood?" was answered with a sentence about
+        DRAINAGE DIVIDES -- it contains "causes", so a cue-presence test passed it,
+        but the thing it says gets caused is "upstream water within the confines",
+        never flooding. Cue presence is not relevance.
+
+        The bridge is the system's own knowledge: the subject's content words plus
+        the head of its stored definition ("flood" -> "overflow"). Accept only if
+        the EFFECT clause contains one, stem-insensitive. Measured on the
+        pre-registered cases: 4/5 with ZERO false accepts.
+        """
+        ev = (subject or "").strip().lower()
+        if not ev or not (sent or "").strip():
+            return False
+        _stop = {"the", "a", "an", "of", "in", "on", "for", "and", "or", "to",
+                 "by", "is", "are", "was", "were", "does", "do"}
+        bridges = {w for w in re.findall(r"[a-z][a-z'-]+", ev) if w not in _stop}
+        try:
+            _defs = getattr(self, "_definitions", {}) or {}
+            for _key in (ev, *sorted(bridges, key=len, reverse=True)[:1]):
+                _d = _defs.get(_key, "") or ""
+                _m = (re.search(r"\b(?:is|are)\s+(?:a|an|the)\s+([a-z][a-z'-]+)", _d, re.I)
+                      or re.search(r"\b(?:is|are)\s+([a-z][a-z'-]+)", _d, re.I))
+                if _m:
+                    bridges.add(_m.group(1).lower())
+        except Exception:
+            pass
+        if not bridges:
+            return False
+
+        def _stem(w: str) -> str:
+            w = w.lower()
+            for suf in ("ing", "ed", "es", "s"):
+                if w.endswith(suf) and len(w) - len(suf) >= 4:
+                    return w[:-len(suf)]
+            return w
+
+        _want = {_stem(b) for b in bridges}
+        for _s in re.split(r"(?<=[.!?])\s+", sent):
+            _clauses = [_s[m.end():] for m in self._EFFECT_AFTER.finditer(_s)]
+            _clauses += [_s[:m.start()] for m in self._EFFECT_BEFORE.finditer(_s)]
+            for _c in _clauses:
+                _toks = {_stem(w) for w in re.findall(r"[A-Za-z][A-Za-z'-]+", _c)}
+                if _toks & _want:
+                    return True
+        return False
+
     def _answers_asked_relation(self, question: str, answer: str,
                                 subject: str = "") -> bool:
         """Does the reply actually address the relation the question asked?
@@ -1185,6 +1241,12 @@ class WebLearningMixin(ResponseGenMixin):
         # cue has to occur AFTER the subject, inside one sentence.
         for sent in re.split(r"(?<=[.!?])\s+", text):
             body = " " + sent + " "
+            if rel == "causes":
+                # A cause answer must be about the event, not merely contain a
+                # causal cue (see _causal_answer_relevant).
+                if self._causal_answer_relevant(head or subject, sent):
+                    return True
+                continue
             if rel == "located":
                 m = re.search(r"\b(?:live|grow|found|occur|located)\w*\b"
                               r".{0,80}\b(?:in|on|near)\b", body)
