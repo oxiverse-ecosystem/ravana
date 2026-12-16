@@ -3311,24 +3311,15 @@ class ResponseGenMixin(ChainWalkerMixin):
         # fixed frame ("they both run on Z -- is that's the only thing that
         # bridges them"), which was both ungrammatical and unfalsifiable: "runs
         # on" is not a relation the graph holds.
-        _PUNCH = {
-            "is_a": "they're both kinds of {Z}",
-            "causal": "they both lead to {Z}",
-            "part_of": "they're both part of {Z}",
-            "contrastive": "they both push against {Z}",
-            "analogical": "they both work like {Z}",
-            "temporal": "they both come before {Z}",
-            "semantic": "they both connect to {Z}",
-        }
-
+        from ravana.chat.speech_plan import PreverbalIntent, realize_intent
         _setups = [
-            lambda X, Y: f"what do {X} and {Y} have in common?",
-            lambda X, Y: f"why do {X} and {Y} keep showing up together?",
+            lambda X, Y: f"{X} and {Y} — common link?",
+            lambda X, Y: f"{X} and {Y} — why together?",
         ]
         _punchlines = [
-            lambda Y, Z, rel: _PUNCH.get(rel, _PUNCH["semantic"]).format(Z=Z) + ".",
-            lambda Y, Z, rel: (_PUNCH.get(rel, _PUNCH["semantic"]).format(Z=Z)
-                               + " — that's the whole trick."),
+            lambda Y, Z, rel: realize_intent(
+                PreverbalIntent(act="compare_shared", target=Z, relation=rel)
+            ),
         ]
         def _edge_exists_id(a_id, b_id, relation) -> bool:
             """Does the graph assert a --relation--> b, in that direction?

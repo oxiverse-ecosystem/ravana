@@ -2817,3 +2817,17 @@ Measured (60-turn isolated `chat_probe.py`, `scratch/chat_probe_60_detpl.json`):
 * `curiosity_asks`: **2/60** (2-6 target); `empty=0`, `leak=0`, `echo=1`.
 * `structured_recall` guard failure on turn 57 eliminated.
 * `template_audit.py`: authored prose `645 -> 636` literals (1.2%).
+
+
+## Phase 50 - RESULT: PreverbalIntent schema (Levelt Conceptualizer)
+
+Added `PreverbalIntent` and `realize_intent()` to `ravana/src/ravana/chat/speech_plan.py`
+to separate non-linguistic communicative intent (`act`, `target`, `secondary`, `relation`,
+`evidence`, `question`) from surface realization, and migrated the 7 comparison `slot_tpl`s
+in `response_gen.py` (`they're both kinds of {Z}`, etc.) onto `PreverbalIntent`.
+
+Measured:
+* `scripts/template_audit.py`: `slot_tpl` `25 -> 18`, `response_gen.py` `78 -> 69`,
+  total authored prose `636 -> 628` (1.2%).
+* `tests/unit/test_conceptualizer_constructions.py` + `test_no_silent_dead_code.py`:
+  **3 passed**.
