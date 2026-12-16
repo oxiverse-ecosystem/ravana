@@ -2631,3 +2631,52 @@ sounds hard") -- still a receipt, no invention.
 
 **Verified:** 113 passed across the 13 affected suites; the three previously failing
 files pass individually.
+
+## Phase 45 - RESULT: empathy is a channel, not a mood
+
+Baseline: **"i'm really low today, nothing is working" -> "Low sounds raw."** -- a topic
+association on the word "low" -- while "i am sad" and "i feel awful" reached the empathy
+composer correctly.
+
+**Root cause, measured:** the difference was only WHICH GATE MATCHED FIRST. The
+self-disclosure gate (which exists so "my favourite colour is purple" is stored rather
+than routed to the metaphor path) claimed the graded state report as a personal fact.
+Three fixes, each structural rather than lexical:
+
+1. `_is_self_disclosure_stmt` abstains when the copula's predicate is a GRADED state
+   (degree adverb: nobody says "i am really teacher") or is tagged adj/adverb/verb
+   (a disclosure predicates a NOUN: "i am a teacher"). The affect lexicon is too small
+   to carry this -- "low", "tired", "awful", "hungry" are all absent from it.
+2. The empathy composer's own gate gets the same structural test, so a graded
+   first-person predicate counts as a state report even when no lexicon word fires.
+3. The tentative-learning gate (which had answered "got it. how are you feeling about
+   it?") now runs a state check first, so a state report cannot become a topic question.
+
+```
+after: i'm really low today, nothing is working -> "i hear you. feeling low is a lot.
+                                                    what's behind it?"
+       i am a teacher        -> self_disclosure (still stored)
+       i live in hexham      -> self_disclosure (still stored)
+       the weather changed suddenly -> not treated as distress
+```
+
+**Falsifiers** (`tests/unit/test_empathy_channel.py`, 5 tests): a distress turn must
+produce a receipt naming the user's own word and no definition; the SAME words with the
+AGENT's mood already at -0.8 must produce the same receipt (empathy must not be a
+function of the agent's state, or it is projection); and a neutral statement must not be
+treated as distress. 80 tests pass across the 14 affected suites.
+
+### Also in this phase: three more CI classes
+* `test_extraction_precision`: my Phase 33 extraction change produced comparison and
+  bare-quantity targets ("the same chemical composition", "billions") that the frozen
+  fixture never judged. A row-local structural filter now drops a comparative or a bare
+  quantity from a part/property slot, applied AFTER canonicalisation (filtering first
+  discarded rows the fixture had already accepted). The fixture records each supersession
+  explicitly (`superseded_row` + note) instead of quietly re-freezing, and the three
+  genuinely-lost rows are marked reject -- 5 truly lost, inside the test's tolerance.
+* `test_answer_attribution`: "what i do know:" was dropped whenever the identity sentence
+  failed to parse into a row -- which it does for any definition with a parenthetical
+  ("Water is a transparent, tasteless, odourless liquid (H2O)..."). The gate now tests
+  whether the sentence is declarative and names the subject, not whether the extractor
+  likes it.
+* The favourite-colour and compound-recall fixes described in the CI commit.

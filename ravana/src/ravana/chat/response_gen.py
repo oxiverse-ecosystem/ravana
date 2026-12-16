@@ -6919,6 +6919,24 @@ class ResponseGenMixin(ChainWalkerMixin):
         # `val_word` / `felt`). No authored prose, no per-topic table;
         # generalizes to any cause-based distress. No retraining.
         _is_distress_disclosure = (kind == "negative")
+        # STRUCTURAL STATE TEST. Measured: "i'm really low today, nothing is
+        # working" emitted no affect word the lexicon knows ("low" is not in it)
+        # and was not classified as negative, so empathy abstained and the turn
+        # was answered as a topic association. A graded first-person predicate
+        # ("i am really low", "i feel pretty awful") is a state report whatever
+        # the lexicon thinks: nobody says "i am really teacher".
+        _m_state = re.search(
+            r"\bi\s*(?:'m|\s+am|\s+feel|\s+felt)\s+"
+            r"(?:(really|very|so|pretty|quite|totally|completely|kind\s+of|"
+            r"sort\s+of|a\s+bit|a\s+little)\s+)?([a-z']+)", _utt)
+        if _m_state:
+            _deg, _st_word = _m_state.group(1), _m_state.group(2)
+            _st_pos = (getattr(self, "_concept_pos", {}) or {}).get(_st_word)
+            if _deg or _st_pos in ("adj", "adverb", "verb"):
+                _is_distress_disclosure = True
+                if not _has_affect_word:
+                    _has_affect_word = True
+                    affect_term = affect_term or _st_word
         if not _has_affect_word and not _is_distress_disclosure:
             # No felt-state word was named AND the disclosure is not a
             # validated distress report — it is a factual / achievement /

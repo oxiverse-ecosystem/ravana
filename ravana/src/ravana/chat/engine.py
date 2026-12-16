@@ -10232,7 +10232,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                             except Exception:
                                 _kr = []
                             if not _kr:
-                                _known = ""
+                                # MEASURED: "Water is a transparent, tasteless,
+                                # odourless liquid (H2O) essential for all known
+                                # life." extracts NO row (the copula extractor
+                                # rejects the parenthetical), so requiring a row
+                                # deleted a perfectly good identity sentence and
+                                # the reply degraded to a bare "i don't know".
+                                # What matters is whether the sentence STATES
+                                # something about the subject: it is declarative
+                                # and it names the subject. That is structural.
+                                _subj_head = (_subj or "").split()[0].lower() if _subj else ""
+                                _declarative = bool(_known) and not _known.rstrip().endswith("?")
+                                _names_subject = bool(_subj_head) and _subj_head in _known.lower()
+                                if not (_declarative and _names_subject):
+                                    _known = ""
                             else:
                                 _known = re.sub(
                                     r"^\s*(?:according\s+to\s+[^,]+,\s*|per\s+[^,]+,\s*|"
@@ -12430,6 +12443,35 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     self._apply_cue_frame_feedback(False)
                     self.notify_user_idle()
                     return _ackc
+            # ── A FIRST-PERSON STATE REPORT IS NOT TENTATIVE WORLD KNOWLEDGE ──
+            # Measured: "i'm really low today, nothing is working" reached THIS
+            # block and was answered "got it. how are you feeling about it?" --
+            # the tentative-learning ack for a word it did not know ("low"). The
+            # empathy channel had already abstained because its lexicon lacks the
+            # word. Structure decides instead: a graded first-person predicate
+            # ("i am really low") is a state report; "i am a teacher" is not.
+            _m_st = re.search(
+                r"\bi\s*(?:'m|\s+am|\s+feel|\s+felt)\s+"
+                r"(?:(really|very|so|pretty|quite|totally|completely|kind\s+of|"
+                r"sort\s+of|a\s+bit|a\s+little)\s+)?([a-z']+)",
+                (user_input or "").lower())
+            _st_hit = False
+            if _m_st:
+                _st_pos = (getattr(self, "_concept_pos", {}) or {}).get(_m_st.group(2))
+                _st_hit = bool(_m_st.group(1)) or _st_pos in ("adj", "adverb", "verb")
+            if _st_hit:
+                try:
+                    _emot = self._emotional_response(None, ("negative", _m_st.group(2)))
+                except Exception:
+                    _emot = None
+                if _emot:
+                    _er = _emot[0] if isinstance(_emot, tuple) else _emot
+                    if _er:
+                        self._last_strategy = "emotional_empathy"
+                        self._turn_closed = True
+                        self._last_responses.append(_er)
+                        self.notify_user_idle()
+                        return _er
             self._last_strategy = "chat_tentative_learn"
             self._turn_closed = True
             # DO NOT ECHO. Measured in the live probe:

@@ -2082,6 +2082,34 @@ class ReasoningMixin:
               .replace("i'll", "i will").replace("i'd", "i would"))
         if not q:
             return False
+        # AN AFFECTIVE SELF-REPORT IS A STATE, NOT A DISCLOSURE. Measured: "i'm
+        # really low today, nothing is working" was claimed by THIS gate as a
+        # personal fact and answered "Low sounds raw." -- a topic association on
+        # the word "low" -- while "i am sad" and "i feel awful" correctly reached
+        # the empathy channel. The only difference was who matched first. When the
+        # predicate after the copula is an affect term, the turn belongs to the
+        # empathy channel, so this gate abstains.
+        # Two structural signals, because the affect lexicon is too small to
+        # carry this ("low", "tired", "awful", "hungry" are all missing from it):
+        #  (a) a DEGREE adverb after the copula marks a graded state -- nobody
+        #      says "i am really teacher", but "i am really low" is idiomatic;
+        #  (b) a predicate tagged adj/adverb/verb is a state, not an attribute
+        #      (an attribute disclosure predicates a NOUN: "i am a teacher").
+        _m_pred = re.match(
+            r"\s*i\s+(?:am|feel|felt)\s+(?:(really|very|so|pretty|quite|totally|"
+            r"completely|kind\s+of|sort\s+of|a\s+bit|a\s+little)\s+)?"
+            r"([a-z']+)", q)
+        if _m_pred:
+            _degree, _word = _m_pred.group(1), _m_pred.group(2)
+            _pos = (getattr(self, "_concept_pos", {}) or {}).get(_word)
+            _is_affect = False
+            try:
+                from .user_model import is_affect_term as _iat
+                _is_affect = bool(_iat(_word))
+            except Exception:
+                _is_affect = False
+            if _degree or _is_affect or _pos in ("adj", "adverb", "verb"):
+                return False
         # Exclude request/creative frames (the TPJ gate, A2) — a self-disclosure
         # is never embedded in an imperative "tell/write/imagine me a ..." frame.
         if re.search(
