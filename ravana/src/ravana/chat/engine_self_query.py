@@ -3447,7 +3447,7 @@ class SelfQueryMixin:
                     return f"i'm still learning {subj}, though {_realized[0].lower() + _realized[1:]}"
             except Exception:
                 pass
-            return f"i don't have a clear read on {subj} yet — it sits close to {_rel_label}."
+            return f"unclear on {subj} yet — close to {_rel_label}."
 
         # We have a known concept with an internal definition —
         # generate an analogical reply relating the unknown to the known

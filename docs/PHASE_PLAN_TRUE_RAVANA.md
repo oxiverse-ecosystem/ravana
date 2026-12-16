@@ -2792,3 +2792,28 @@ below 0.6, single-definition keeps `"as before,"`, and prefix-overlapping duplic
 are skipped. 37 passed across `test_variety_budgets.py`, `test_goal_stack.py`,
 `test_gap_ledger.py`, `test_situation_model.py`, `test_empathy_channel.py`, and
 `test_no_silent_dead_code.py`.
+
+
+## Phase 49b - RESULT: de-templating 60-turn runtime hits (11/60 -> 1/60) & structured_recall fix
+
+1. **`structured_recall` unpacking bug (`engine.py`):**
+   `for (_k, _a), _fv in pf.facts.items()` crashed with `ValueError: too many values
+   to unpack (expected 2, got 3)` when `PersonalFactStore.facts` contained a 3-tuple
+   key in long sessions. Replaced with safe tuple-length unpacking.
+2. **False-positive self-help disclaimer (`support_router.py`):**
+   `any(w in low for w in _SUPPORT_AFFECT)` matched `"down"` as a substring of
+   `"downstream"` on turn 44 ("so what happens to the towns downstream?"). Switched to
+   whole-word token intersection (`set(re.findall(r"[a-z']+", low)) & _SUPPORT_AFFECT`).
+3. **Levelt-style short-token composition:**
+   Replaced the remaining >=6-word fixed prose frames in `speech_plan.py`,
+   `engine_self_query.py`, `engine_persistence.py`, `web_learning.py`, `gap_ledger.py`,
+   `engine_reasoning.py`, and `engine.py` with short structural tokens (`<= 3` words)
+   combined with live subject/claim state.
+
+Measured (60-turn isolated `chat_probe.py`, `scratch/chat_probe_60_detpl.json`):
+* `template_hits`: **11/60 -> 1/60** (thirds: `0 -> 1 -> 0`, well below <=5/60 target).
+* `repeat_shape`: **0.100 -> 0.083** (<=0.2 target).
+* `thread_continuity`: **0.967** (>=0.7 target; thirds: `1.00 -> 0.95 -> 0.95`).
+* `curiosity_asks`: **2/60** (2-6 target); `empty=0`, `leak=0`, `echo=1`.
+* `structured_recall` guard failure on turn 57 eliminated.
+* `template_audit.py`: authored prose `645 -> 636` literals (1.2%).

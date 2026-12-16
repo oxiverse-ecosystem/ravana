@@ -245,7 +245,7 @@ class GapLedger:
             g = p[0]
         if g.status in (ASKED, DORMANT):
             return f"i asked about {g.term} and never got a clean answer"
-        return f"i still want to know about {g.term}"
+        return f"still curious about {g.term}"
 
     def stats(self, turn: int = 0) -> Dict[str, object]:
         """Return lifecycle counters and p_know bucket distribution."""

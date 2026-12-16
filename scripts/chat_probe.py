@@ -222,8 +222,8 @@ def main() -> int:
                                       "you're welcome", "no problem", "anytime",
                                       "hello", "goodbye", "bye.", "take care",
                                       "see you", "back to ", "still want to know",
-                                      "i'm ravana", "reconsider", "mm-hmm",
-                                      "no clean punchline", "i'm off"))
+                                      "i'm ravana", "reconsider", "rethinking",
+                                      "mm-hmm", "no clean punchline", "i'm off"))
         ) and not is_empty and not is_leak
 
         # Affect trajectory

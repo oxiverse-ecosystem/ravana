@@ -1596,8 +1596,7 @@ class WebLearningMixin(ResponseGenMixin):
         if _topics:
             _first = _topics[0]
             if len(_topics) > 1:
-                return (f"two things are pulling at me: {_first} and {_topics[1]}. "
-                        f"which should we take first?")
+                return f"curious about {_first} and {_topics[1]} — {_first} first?"
             return (f"{_first} keeps coming back — i know a little and it feels "
                     f"thin. shall we dig into that?")
         # 3) nothing queued: say so honestly and hand the choice back

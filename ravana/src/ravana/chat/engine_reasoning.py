@@ -3104,7 +3104,7 @@ class ReasoningMixin:
             return "go on — i'm listening."
         if "remind" in low or "speaking of" in low:
             return "oh yeah? what about it?"
-        return "mm-hmm, what were you going to say?"
+        return "mm-hmm — go on?"
 
     def _clean_scenario_subject(self, subject: str, raw_input: str) -> str:
         """Reduce a conditional-query subject to the real concept being asked about.

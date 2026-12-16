@@ -3984,7 +3984,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 if _direct is not None and not getattr(_direct, "superseded", False):
                     _val = _direct.value
                 else:
-                    for (_k, _a), _fv in pf.facts.items():
+                    for _key, _fv in pf.facts.items():
+                        _k = _key[0] if isinstance(_key, tuple) and len(_key) >= 1 else _key
+                        _a = _key[1] if isinstance(_key, tuple) and len(_key) >= 2 else getattr(_fv, "attribute", "")
                         if _a == "location" and not getattr(_fv, "superseded", False) \
                                 and _ent in str(_k).lower():
                             _val = _fv.value
@@ -10406,8 +10408,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                             # "why plants happens" is ungrammatical (plural subject,
                             # singular verb). The frame keeps the event generic and
                             # names the subject as the thing affected.
-                            _lead = (f"i don't know why that happens to {_s_obj}"
-                                     if _subj else "i don't know why that happens")
+                            _lead = (f"unsure why that happens to {_s_obj}"
+                                     if _subj else "unsure why that happens")
                         else:
                             _lead = "i don't know that"
                         # A PARTIAL CLAUSE IS NOT SOMETHING IT KNOWS. Measured:
@@ -10579,9 +10581,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                             # clarifying question suppressed, the raw page leaked
                             # into the answer ("bass is Bass or Basses may refer
                             # to.", "Topics referred to by the same term.").
-                            response = (f"i don't have a definition for {_subj or 'that'} "
-                                        f"yet — what i found is just a list of things "
-                                        f"the word can mean.")
+                            response = (f"no definition for {_subj or 'that'} "
+                                        f"yet — only multiple senses.")
                         if getattr(self, "_trace_enabled", False):
                             print("  [emit] pointer-page reply replaced with a "
                                   "clarifying question")

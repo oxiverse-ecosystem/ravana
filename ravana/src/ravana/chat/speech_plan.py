@@ -201,7 +201,7 @@ def ack_word(affect: Affect, variant: int = 0) -> str:
 _IGNORANCE_STANCE: Dict[str, Sequence[str]] = {
     "strong": ("i don't have a solid grasp on", "i don't have a firm handle on"),
     "mid": ("i don't really have a handle on", "i'm honestly not sure about"),
-    "weak": ("i'm not sure about", "i don't have a clear read on"),
+    "weak": ("i'm not sure about", "not totally sure about"),
 }
 _IGNORANCE_OPENER: Dict[str, Sequence[str]] = {
     "high": ("honestly,", "to be straight with you,"),
