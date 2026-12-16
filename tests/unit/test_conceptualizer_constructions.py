@@ -30,3 +30,38 @@ def test_preverbal_intent_realizes_all_relations_without_slot_templates():
     assert "multiple senses" in realize_intent(PreverbalIntent(act="disambiguate", target="bass"))
     assert "not sure about" in realize_intent(PreverbalIntent(act="uncertain", target="pulsar", question=True))
     assert "curious about" in realize_intent(PreverbalIntent(act="ask_curiosity", target="quokka"))
+
+
+def test_construction_store_demotes_corrected_construction_and_rotates():
+    import tempfile
+    from ravana.chat.construction_store import MIN_WEIGHT, ConstructionStore
+
+    d = tempfile.mkdtemp(prefix="ravana_cxg_")
+    path = os.path.join(d, "constructions.json")
+    cs = ConstructionStore(path=path)
+
+    first = cs.select("uncertain", turn=1)
+    assert first is not None
+    first_id = first.cid
+
+    # Three corrections/failures drop weight below MIN_WEIGHT and replace it
+    for _ in range(3):
+        cs.record_outcome(first_id, success=False)
+    assert cs.constructions[first_id].weight < MIN_WEIGHT
+
+    nxt = cs.select("uncertain", turn=2)
+    assert nxt is not None and nxt.cid != first_id
+
+    # Reload preserves learned weights
+    cs2 = ConstructionStore(path=path)
+    assert cs2.constructions[first_id].weight < MIN_WEIGHT
+
+
+def test_construction_store_can_acquire_and_realize_new_construction():
+    from ravana.chat.construction_store import ConstructionStore
+
+    cs = ConstructionStore()
+    c = cs.acquire("uncertain", ["haven't mapped", "$target", "yet."], cid="custom_unc")
+    assert c.learned is True
+    out = cs.realize(PreverbalIntent(act="uncertain", target="quasar"), turn=10)
+    assert "haven't mapped quasar yet." == out

@@ -2831,3 +2831,18 @@ Measured:
   total authored prose `636 -> 628` (1.2%).
 * `tests/unit/test_conceptualizer_constructions.py` + `test_no_silent_dead_code.py`:
   **3 passed**.
+
+
+## Phase 51 - RESULT: usage-based ConstructionStore (Goldberg CxG + Basal Ganglia)
+
+Added `ravana/src/ravana/chat/construction_store.py` (`Construction`, `ConstructionStore`)
+with persistent JSON storage (`data/constructions.json`), short structural tokens
+(`<= 3` words + `$slot` markers), `tau=3` recency rotation, `acquire()` for online
+construction learning, and ACC/correction-driven weight updating (`feedback_last` wired
+in `engine._appraise_turn`).
+
+Falsifiers (`tests/unit/test_conceptualizer_constructions.py`):
+* 3 consecutive failures/corrections demote a construction below `MIN_WEIGHT=0.25`
+  and automatically rotate to an alternative construction; weights persist across reload.
+* Online `acquire()` adds a new construction and realizes it immediately.
+* **5 passed** across `test_conceptualizer_constructions.py` and `test_no_silent_dead_code.py`.

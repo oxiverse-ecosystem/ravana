@@ -9728,6 +9728,32 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             pass
         self._pending_ask_term = ""
 
+    # ── construction store (Phase 51) ────────────────────────────────────────
+    def _construction_store(self):
+        cs = getattr(self, "_constructions_store", None)
+        if cs is not None:
+            return cs
+        try:
+            from .construction_store import ConstructionStore
+        except Exception:
+            return None
+        path = None
+        try:
+            _dd = getattr(self, "_data_dir", None) or os.environ.get("RAVANA_DATA_DIR")
+            if _dd:
+                path = os.path.join(str(_dd), "data", "constructions.json")
+        except Exception:
+            path = None
+        self._constructions_store = ConstructionStore(path=path)
+        return self._constructions_store
+
+    def _realize_intent(self, intent) -> str:
+        from .speech_plan import realize_intent
+        cs = self._construction_store()
+        sl = self._speech_ledger() if hasattr(self, "_speech_ledger") else None
+        turn = int(getattr(self, "turn_count", 0) or 0)
+        return realize_intent(intent, construction_store=cs, speech_ledger=sl, turn=turn)
+
     # ── affect (Phase 42) ───────────────────────────────────────────────────
     # Baseline: no affect state existed at all (None), "i'm low" answered "Low
     # sounds raw.", and the next answer was untouched. Appraisal -> affect ->
@@ -9807,6 +9833,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if cond == 0.0:
                 # answering a question is a mild success; declining is a mild failure
                 cond = -0.25 if declined else 0.2
+            try:
+                _cs = self._construction_store()
+                if _cs is not None and getattr(_cs, "last_used_cid", ""):
+                    _cs.feedback_last(act not in ("correction", "contradiction", "insult"))
+            except Exception:
+                pass
             urgency = 0.4 if "?" in low else (0.6 if low.endswith("!") else 0.0)
             af.update(Appraisal(novelty=novelty, relevance=relevance,
                                 conduciveness=cond, urgency=urgency,
