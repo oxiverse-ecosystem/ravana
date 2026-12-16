@@ -918,6 +918,9 @@ class WebLearningMixin(ResponseGenMixin):
     def _fetch_article_text(self, url: str, timeout: int = 8) -> Optional[str]:
         """Fetch a URL and extract readable article text."""
 
+        # Clear the previous page's title first: a definition must never inherit
+        # provenance from a page it did not come from.
+        self._last_article_title = ""
         # Skip video/social media URLs that don't have extractable article content
         skip_domains = ('youtube.com', 'youtu.be', 'facebook.com', 'twitter.com', 'x.com',
                         'instagram.com', 'tiktok.com', 'reddit.com', 'linkedin.com',
@@ -940,6 +943,22 @@ class WebLearningMixin(ResponseGenMixin):
 
             if HAS_BS4:
                 soup = BeautifulSoup(html, 'html.parser')
+                # PROVENANCE: remember what the PAGE is about, before the DOM is
+                # mutated. The definition writer needs it: a definition of a
+                # common word is sometimes captured from a page about a named
+                # entity ("global" <- a page titled "Global Cornell"), and the
+                # title is the only reliable evidence of that.
+                try:
+                    _t = (soup.title.get_text(strip=True) if soup.title else "")
+                    # STRIP THE SITE SUFFIX. Measured: a real page returns
+                    # "Bee - Wikipedia" and "Cornell University - Wikipedia", so a
+                    # head-of-title comparison read the head as "wikipedia" and
+                    # refused a perfectly good definition of BEES. Take the title
+                    # proper: the first segment before any site/section separator.
+                    _t = re.split(r"\s+[|\u2014\u2013\u00b7-]\s+|\s+::\s+", _t)[0]
+                    self._last_article_title = _t.strip()
+                except Exception:
+                    self._last_article_title = ""
                 # Remove script/style elements
                 for tag in soup(['script', 'style', 'nav', 'header', 'footer']):
                     tag.decompose()
@@ -1050,7 +1069,7 @@ class WebLearningMixin(ResponseGenMixin):
             return None
 
     def _write_definition(self, concept: str, text: str, source: str = "web",
-                          evidence: str = "") -> None:
+                          evidence: str = "", title: str = "") -> None:
         """Record a definition, tolerating hosts that do not carry the full engine.
 
         `_record_definition` lives on GraphMixin and enforces provenance. A host
@@ -1080,12 +1099,19 @@ class WebLearningMixin(ResponseGenMixin):
             ctx = self._sentence_context(_ev)
         except Exception:
             ctx = None
+        # DEFAULT PROVENANCE: the page most recently fetched. Definitions are
+        # written immediately after the page they were extracted from, so the
+        # last fetched title is the right one; a caller may pass it explicitly.
+        _title = title or getattr(self, "_last_article_title", "") or ""
         rec = getattr(self, "_record_definition", None)
         if callable(rec):
             try:
-                rec(concept, text, source=source, ctx=ctx)
+                rec(concept, text, source=source, ctx=ctx, title=_title)
             except TypeError:
-                rec(concept, text, source=source)
+                try:
+                    rec(concept, text, source=source, ctx=ctx)
+                except TypeError:
+                    rec(concept, text, source=source)
             return
         try:
             self._definitions[concept] = text

@@ -641,7 +641,7 @@ class GraphMixin:
         return updated
 
     def _record_definition(self, concept: str, text: str, source: str,
-                           ctx=None) -> None:
+                           ctx=None, title: str = "") -> None:
         """Write a definition candidate with provenance, append-only.
 
         Falls back to a plain dict write when the store is absent (bare engine
@@ -677,7 +677,7 @@ class GraphMixin:
         if st is None:
             self._definitions[concept] = text.strip()
             return
-        st.add(concept, text.strip(), source=source, ctx=ctx)
+        st.add(concept, text.strip(), source=source, ctx=ctx, title=title)
         best = st.best(concept)
         if best:
             try:

@@ -39,6 +39,28 @@ def _norm(text: str) -> str:
     return " ".join(t.split())
 
 
+_STOP_HEAD = {"the", "a", "an", "of", "in", "on", "for", "and", "or", "to", "by"}
+
+
+def _head_word(text: str) -> str:
+    """Last content word of a page title or a concept key, stem-insensitive.
+
+    Titles arrive in several shapes: "Bee", "Global Cornell | Cornell University",
+    "Bank (geography)". The pipe and parenthetical segments are not the title
+    proper. Plurals are folded so the key `bees` matches the page "Bee".
+    """
+    t = (text or "").split("|")[0]
+    t = re.sub(r"\([^)]*\)", " ", t)
+    toks = [w for w in re.findall(r"[A-Za-z][A-Za-z'\-]+", t.lower())
+            if w not in _STOP_HEAD]
+    if not toks:
+        return ""
+    h = toks[-1]
+    if h.endswith("s") and not h.endswith(("ss", "us", "is")) and len(h) > 3:
+        h = h[:-1]
+    return h
+
+
 def _slug(text: str) -> str:
     return hashlib.sha1(_norm(text).encode("utf-8")).hexdigest()[:16]
 
@@ -77,6 +99,12 @@ class DefinitionStore:
                     if cand is not None:
                         cand["support"] = int(cand.get("support", 1)) + 1
                     continue
+                if e.get("event") == "retitle":
+                    s0 = e.get("slug") or ""
+                    cand0 = self._cands.get(c, {}).get(s0)
+                    if cand0 is not None and not cand0.get("title") and e.get("title"):
+                        cand0["title"] = e["title"]
+                    continue
                 if e.get("event") == "retract":
                     s = e.get("slug") or ""
                     cand = self._cands.get(c, {}).get(s)
@@ -95,6 +123,8 @@ class DefinitionStore:
                     cur["source"] = e["source"]
                 if e.get("ctx") is not None:
                     cur["ctx"] = e["ctx"]
+                if e.get("title"):
+                    cur["title"] = e["title"]
                 self._seq += 1
                 cur["seq"] = self._seq
 
@@ -108,7 +138,7 @@ class DefinitionStore:
 
     # ── write ────────────────────────────────────────────────────────────
     def add(self, concept: str, text: str, source: str = "web",
-            ctx=None) -> bool:
+            ctx=None, title: str = "") -> bool:
         """Record a candidate. Returns True when this exact value was NEW.
 
         A repeat is recorded as reinforcement, not as a replacement: repetition
@@ -123,6 +153,15 @@ class DefinitionStore:
         if s in cands:
             if cands[s].get("retracted"):
                 return False          # withdrawn stays withdrawn
+            # BACKFILL: a row written before the field existed learns its page
+            # title the next time the same definition is met with provenance.
+            # Measured need: updating a shared store is otherwise impossible --
+            # re-learning the identical sentence reinforces and writes nothing,
+            # so an untitled row would stay unverifiable forever.
+            if title and not cands[s].get("title"):
+                cands[s]["title"] = title
+                self._append({"concept": c, "event": "retitle", "slug": s,
+                              "title": title})
             cands[s]["support"] = int(cands[s].get("support", 1)) + 1
             self._append({"concept": c, "event": "reinforce", "slug": s,
                           "source": source})
@@ -130,6 +169,13 @@ class DefinitionStore:
         self._seq += 1
         cands[s] = {"text": t, "source": source, "support": 1,
                     "retracted": False, "seq": self._seq,
+                    # PROVENANCE DEPTH: what the PAGE was about. A definition of
+                    # a common word can be captured from a page about a named
+                    # entity ("global" <- a page titled "Global Cornell"); the
+                    # title is the evidence that says so, and no heuristic on the
+                    # definition text can (it false-positives on "the Sun" inside
+                    # the definition of "light").
+                    "title": (title or ""),
                     # EVIDENCE CONTEXT: the mean embedding of the sentence this
                     # definition came from. Two definitions of one concept that
                     # share no context are two SENSES ("bank" financial vs
@@ -138,7 +184,7 @@ class DefinitionStore:
                     # for always answering the dominant sense.
                     "ctx": list(ctx) if ctx is not None else None}
         self._append({"concept": c, "event": "assert", "slug": s,
-                      "text": t, "source": source,
+                      "text": t, "source": source, "title": (title or ""),
                       "ctx": list(ctx) if ctx is not None else None})
         return True
 
@@ -153,6 +199,17 @@ class DefinitionStore:
 
     # ── read ─────────────────────────────────────────────────────────────
     def score(self, concept: str, cand: dict) -> float:
+        # A PAGE ABOUT SOMETHING ELSE IS NOT A DEFINITION OF THIS KEY.
+        # Measured: `global` -> "a cross-functional team that helps Cornell thrive
+        # worldwide" from a page titled "Global Cornell". Head comparison is what
+        # the live-API pre-flight validated: "Bee" matches `bees` on a stem,
+        # "Global Cornell" does not match `global`. Rows written before the field
+        # existed carry no title and are unaffected (fail-open).
+        _title = (cand.get("title") or "").strip()
+        if _title:
+            _th, _ch = _head_word(_title), _head_word(concept)
+            if _th and _ch and _th != _ch:
+                return -1e9
         base = 0.0
         try:
             base = float(self._quality(cand.get("text") or ""))
@@ -176,7 +233,7 @@ class DefinitionStore:
     def best(self, concept: str) -> Optional[str]:
         c = (concept or "").strip().lower()
         cands = [v for v in self._cands.get(c, {}).values()
-                 if not v.get("retracted")]
+                 if not v.get("retracted") and self.score(c, v) > -1e8]
         if not cands:
             return None
         return max(cands, key=lambda v: (self.score(c, v),
@@ -228,7 +285,7 @@ class DefinitionStore:
     def alternatives(self, concept: str) -> List[dict]:
         c = (concept or "").strip().lower()
         return sorted((v for v in self._cands.get(c, {}).values()
-                       if not v.get("retracted")),
+                       if not v.get("retracted") and self.score(c, v) > -1e8),
                       key=lambda v: -self.score(c, v))
 
     def view(self) -> Dict[str, str]:

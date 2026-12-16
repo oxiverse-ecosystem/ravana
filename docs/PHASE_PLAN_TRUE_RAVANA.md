@@ -1959,3 +1959,53 @@ the head gate. That is three files and one boot cycle, and the pre-flight
 The negative is the deliverable: the mechanism is right, the substrate that would
 feed it is missing, and a filter that never fires is worse than no filter because it
 reads as installed.
+
+## Phase 31 - RESULT: provenance depth lands - the page title now travels fetch -> store -> selection
+
+Phase 30 built the gate and found zero producers. This phase built the producer, so
+the gate is live.
+
+**The chain.** `_fetch_article_text` captures the page's own `<title>` at the one
+choke point every article fetch goes through, clearing it first so a definition can
+never inherit provenance from a page it did not come from. `_write_definition` reads
+that title (or an explicit one) and passes it to `_record_definition`, which passes
+it to `DefinitionStore.add`, which persists it in the append-only row. Selection
+compares the title's HEAD with the concept's head, stem-insensitive.
+
+**Measured on the live web, not on fixtures:**
+
+| key | page fetched | title captured | outcome |
+|---|---|---|---|
+| `bees` | /wiki/Bee | **Bee** | row stored WITH its title; head bee == bees (stem) -> kept |
+| a common key written from /wiki/Cornell_University | Cornell University | **Cornell University** | head university != key -> **refused** |
+
+**A false positive caught by that measurement, and fixed:** real pages title
+themselves `"Bee - Wikipedia"`, so a head-of-title rule read the head as
+"wikipedia" and refused a perfectly good definition of bees. The capture now strips
+the site/section suffix (` - `, ` | `, ` — `, ` · `, ` :: `) before the title is
+recorded.
+
+**Backfill, because a shared store otherwise never gains provenance.** Re-learning
+the identical sentence only REINFORCES a row and writes nothing, so a row written
+before the field existed would stay unverifiable forever. `add()` now appends a
+`retitle` event when a repeat sighting carries a title and the row has none, and the
+loader applies it.
+
+```
+before: global -> "a cross-functional team that helps Cornell thrive worldwide"
+                  (recited as the definition of "global")
+after:  a definition learned from a page whose title is about another entity is
+        never selected; rows that predate the field remain fail-open
+```
+
+**Honest limitation.** Legacy untitled rows are NOT retrospectively judged - they are
+only repaired if the same sentence is met again with provenance. The `bees` fragment
+in the shared store is exactly such a row: a new, titled `bees` row was stored beside
+it and the old untitled row still wins on support. The gate prevents new wrong-sense
+rows and repairs re-encountered ones; it cannot re-litigate the past, and pretending
+otherwise would mean guessing with the very heuristic the pre-flight refuted.
+
+Pinned in `tests/unit/test_definition_title_provenance.py` (7 tests: round-trip,
+head mismatch refused, plural stem match, matching title unaffected, fail-open for
+untitled rows, backfill surviving a reload, and the writer carrying the fetched
+title). 36 tests pass across the definition suites + static guard.
