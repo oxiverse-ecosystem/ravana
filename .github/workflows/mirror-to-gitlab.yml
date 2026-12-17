@@ -1,0 +1,33 @@
+name: mirror-to-gitlab
+
+on:
+  push:
+  delete:
+  workflow_dispatch:
+
+concurrency:
+  group: mirror-gitlab
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Push mirror to GitLab
+        env:
+          GITLAB_SSH_KEY: ${{ secrets.GITLAB_MIRROR_SSH_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$GITLAB_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H gitlab.com >> ~/.ssh/known_hosts 2>/dev/null
+          git clone --mirror "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" repo.git
+          cd repo.git
+          git remote set-url --push origin "git@gitlab.com:oxiverse/${REPO_NAME}.git"
+          git push --mirror origin
