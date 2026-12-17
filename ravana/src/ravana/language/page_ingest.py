@@ -116,7 +116,13 @@ def extract_code_blocks_from_html(html: str) -> List[str]:
             if txt and ("def " in txt or "class " in txt):
                 candidates.append(txt)
     except Exception:
-        candidates = re.findall(r"<(?:pre|code)[^>]*>(.*?)</(?:pre|code)>", html, re.S | re.I)
+        import html as _html
+        raw_matches = re.findall(
+            r"<(?:pre|code)[^>]*>(.*?)</(?:pre|code)>", html, re.S | re.I
+        )
+        candidates = [
+            _html.unescape(re.sub(r"<[^>]+>", "", m)) for m in raw_matches
+        ]
 
     for raw in candidates:
         # Strip common interactive prompt prefixes (>>> / ...)
