@@ -27,8 +27,20 @@ jobs:
           printf '%s\n' "$GITLAB_SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -H gitlab.com >> ~/.ssh/known_hosts 2>/dev/null
-          git clone --bare "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" repo.git
+
+          SRC="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          DST="git@gitlab.com:oxiverse/${REPO_NAME}.git"
+
+          git lfs install --skip-repo >/dev/null 2>&1 || true
+          git clone --bare "$SRC" repo.git
           cd repo.git
+
+          # Repos that use Git LFS: ship the objects first, or GitLab rejects the refs.
+          if git lfs ls-files --all >/dev/null 2>&1 && [ -n "$(git lfs ls-files --all 2>/dev/null | head -1)" ]; then
+            echo "LFS detected — fetching and pushing LFS objects"
+            git lfs fetch --all "$SRC"
+            git lfs push --all "$DST"
+          fi
+
           # Only branches and tags: GitHub's refs/pull/* are rejected by GitLab.
-          git push --prune "git@gitlab.com:oxiverse/${REPO_NAME}.git" \
-            "+refs/heads/*:refs/heads/*" "+refs/tags/*:refs/tags/*"
+          git push --prune "$DST" "+refs/heads/*:refs/heads/*" "+refs/tags/*:refs/tags/*"
