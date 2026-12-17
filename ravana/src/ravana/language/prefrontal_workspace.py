@@ -1265,7 +1265,16 @@ class PrefrontalWorkspace:
         Returns:
             (question_type, extracted_parts)
         """
-        regex_qtype, groups = self._detect_question_type_regex(text, concept_pos)
+        # Pre-syntactic pragmatic segregation: strip turn-initial discourse
+        # markers ("by the way, what is gravitational lensing?") so anchored
+        # wh-patterns and dorsal-stream syntax checks see the core clause.
+        _core_text = text
+        try:
+            from ravana.language.comprehension import strip_discourse_opener
+            _core_text = strip_discourse_opener(text) or text
+        except Exception:
+            _core_text = text
+        regex_qtype, groups = self._detect_question_type_regex(_core_text, concept_pos)
 
         if getattr(self, "vector_fn", None) is None:
             return (regex_qtype, groups)
@@ -1276,7 +1285,7 @@ class PrefrontalWorkspace:
         # statements (e.g. "thanks for talking with me") via 64-D cosine.
         if regex_qtype != "general":
             return (regex_qtype, groups)
-        _t_strip = (text or "").strip().lower()
+        _t_strip = (_core_text or "").strip().lower()
         if re.match(r"^(?:thanks|thank\s+you|thx|cheers|bye|goodbye|hello|hey|hi|"
                     r"i\s+(?:feel|am|'m|felt)|i'm)\b", _t_strip):
             return (regex_qtype, groups)

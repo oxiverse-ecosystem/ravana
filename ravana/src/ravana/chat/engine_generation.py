@@ -2352,6 +2352,7 @@ class GenerationMixin:
         # and what is the REFERENT (Given) the turn is about.  Without this, the
         # topic fell out of raw token filtering and produced subjects like
         # "true", "something", "familiar" and "next".
+        _used_comp_focus = False
         _comp = getattr(self, "comprehender", None)
         if _comp is not None:
             try:
@@ -2367,6 +2368,7 @@ class GenerationMixin:
                         or any(w.lower() in _phrase_toks for w in _focus_toks)
                     ):
                         words = _focus_toks
+                        _used_comp_focus = True
                 elif _act in ("social", "greeting", "farewell", "gratitude",
                               "affect", "self_query", "request",
                               "verify", "epistemic", "imperative", "yesno"):
@@ -2443,7 +2445,8 @@ class GenerationMixin:
                                 if re.search(r"\b(would|could|will|might|if|when|suddenly|disappear|gone|removed|vanished)\b", _leading):
                                     return (last_word, 0.7, "scenario_last_entity")
 
-                clean_subj = self._clean_subject_phrase(clean_subj)
+                if not _used_comp_focus:
+                    clean_subj = self._clean_subject_phrase(clean_subj)
                 # Malformed-grounding guard (fixes "is it ever okay to break a
                 # promise" -> "ever okay break"): when the phrase is dominated by
                 # generic framing words (ever/okay/break/...), it is NOT a real
@@ -2468,7 +2471,8 @@ class GenerationMixin:
             if known_words:
                 if unknown_words:
                     clean_subj = " ".join(words[:3]) if len(words) >= 3 else " ".join(words)
-                    clean_subj = self._clean_subject_phrase(clean_subj)
+                    if not _used_comp_focus:
+                        clean_subj = self._clean_subject_phrase(clean_subj)
                     return (clean_subj, 0.35, "partial_unknown")
                 ratio = len(known_words) / len(words)
                 _generic = self._GENERIC_NOUNS
@@ -2476,13 +2480,15 @@ class GenerationMixin:
                 topic = specific[0] if specific else known_words[0]
                 if topic in _generic and len(words) > 1:
                     clean_subj = " ".join(words[:3]) if len(words) >= 3 else " ".join(words)
-                    clean_subj = self._clean_subject_phrase(clean_subj)
+                    if not _used_comp_focus:
+                        clean_subj = self._clean_subject_phrase(clean_subj)
                     if clean_subj:
                         return (clean_subj, 0.4, "compositional_generic_topic")
                 return (topic, min(0.85, 0.5 + ratio * 0.4), f"compositional_{ratio:.2f}")
             if words:
                 clean_subj = " ".join(words[:3]) if len(words) >= 3 else " ".join(words)
-                clean_subj = self._clean_subject_phrase(clean_subj)
+                if not _used_comp_focus:
+                    clean_subj = self._clean_subject_phrase(clean_subj)
                 return (clean_subj, 0.2, "all_unknown")
 
 

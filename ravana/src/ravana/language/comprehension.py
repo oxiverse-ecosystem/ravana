@@ -135,7 +135,13 @@ def _normalize_verb(v: str) -> str:
         "gave": "give", "taken": "take", "took": "take", "came": "come",
         "went": "go", "gone": "go", "led": "lead", "did": "do", "done": "do",
         "had": "have", "has": "have", "was": "be", "were": "be", "are": "be",
-        "is": "be", "am": "be",
+        "is": "be", "am": "be", "got": "get", "gotten": "get",
+        "ran": "run", "sat": "sit", "stood": "stand", "lost": "lose",
+        "paid": "pay", "met": "meet", "spent": "spend", "grew": "grow",
+        "grown": "grow", "won": "win", "held": "hold", "brought": "bring",
+        "wrote": "write", "written": "write", "began": "begin", "begun": "begin",
+        "spoke": "speak", "spoken": "speak", "fell": "fall", "fallen": "fall",
+        "kept": "keep", "left": "leave", "built": "build", "sent": "send",
     }
     if v in irregular:
         return irregular[v]
@@ -273,6 +279,49 @@ _FAREWELL_RE = re.compile(
 _GRATITUDE_RE = re.compile(
     r"^(?:thanks|thank you|thx|ty|cheers|much appreciated|appreciate it)\b")
 _ACK_RE = re.compile(r"^(?:ok(?:ay)?|gotcha|sure|alright|right|mm+|hmm+|yeah|yep)\b")
+#: Closed-class discourse-level openers/transition markers (vmPFC / RH pragmatic
+#: framing). They signal topic-shift, hedge, or turn-taking rather than
+#: syntactic arguments of the main clause, so they are stripped only when a
+#: substantive clause follows.
+_DISCOURSE_OPENER_RE = re.compile(
+    r"^(?:by the way|btw|anyway|anyhow|incidentally|"
+    r"on (?:a |another |the )?side note|side note|speaking of which|"
+    r"quick question|just wondering|just curious|"
+    r"to be honest|tbh|honestly|frankly|actually|"
+    r"if you don'?t mind|wait|well|oh)\b[\s,:\-;]*",
+    re.IGNORECASE,
+)
+
+
+def strip_discourse_opener(text: str, learned_openers: Optional[Set[str]] = None) -> str:
+    """Strip a turn-initial discourse marker when a substantive clause follows.
+
+    Models pre-syntactic pragmatic segregation: ``"by the way, what is
+    gravitational lensing?"`` -> ``"what is gravitational lensing?"``, while a
+    bare ``"by the way"`` or ``"well water"`` (no comma and not followed by a
+    wh/aux/pronoun/imperative clause) is left intact.
+    """
+    s = (text or "").strip()
+    if not s:
+        return s
+    low = s.lower()
+    if learned_openers:
+        for op in sorted(learned_openers, key=len, reverse=True):
+            m_op = re.match(r"^" + re.escape(op) + r"(?:,|\s+)(.+)$", low)
+            if m_op and len(m_op.group(1).strip().split()) >= 2:
+                return s[m_op.start(1):].strip()
+    m = _DISCOURSE_OPENER_RE.match(s)
+    if m:
+        rest = s[m.end():].strip()
+        rest_toks = _TOKEN_RE.findall(rest.lower())
+        if len(rest_toks) >= 2:
+            had_punct = "," in s[:m.end()] or ":" in s[:m.end()] or ";" in s[:m.end()]
+            _CLAUSE_START = (
+                _WH_WORDS | _AUXILIARIES | _PRONOUNS | _DETERMINERS | _IMPERATIVE_VERBS
+            )
+            if had_punct or (rest_toks[0] in _CLAUSE_START):
+                return rest
+    return s
 _IMPERATIVE_VERBS: Set[str] = {
     "tell", "explain", "describe", "define", "compare", "show", "help",
     "give", "make", "write", "list", "name", "summarise", "summarize",
@@ -505,6 +554,13 @@ class DorsalArgumentParser:
         # slang/constructions (e.g. "catch you later" -> "farewell") acquired
         # from conversation without hardcoding slang lists.
         self.learned_constructions: Dict[str, str] = {}
+        # Learned turn-initial discourse openers (e.g. "quick question")
+        self.learned_discourse_openers: Set[str] = set()
+        self._discourse_opener_counts: Counter = Counter()
+        # Learned deverbal/ambiguous tokens observed in unambiguous NP slots
+        # (e.g. "lensing" in "what is gravitational lensing", "walk" in
+        # "the morning walk was...") so syntactic experience shapes lexical bias.
+        self.nominal_forms: Counter = Counter()
 
     @staticmethod
     def _is_function_token(tok: str) -> bool:
@@ -520,25 +576,62 @@ class DorsalArgumentParser:
 
     # --- constituent helpers ------------------------------------------------
 
-    def _is_verb(self, tok: str, nxt: str = "") -> bool:
-        """Structural verb cue (no POS tagger required).
+    def _is_verb(self, tok: str, nxt: str = "", prev: str = "",
+                 in_copula_wh: bool = False) -> bool:
+        """Syntactic-context-gated verb cue (Friederici Phase 1 ELAN + Gleitman).
 
-        A token is treated as a verb when it is a known verb frame, carries a
-        verbal inflection, or is an auxiliary.  A token immediately followed by
-        an auxiliary or a preposition is NOT promoted to verb from its plural
-        ``-s`` alone: ``"creatures have"`` has a plural subject, not a verb.
+        Word category (Noun vs. Verb) is constrained by surrounding phrase
+        structure, not a context-free dictionary lookup:
+        - A non-auxiliary token immediately followed by a finite auxiliary or
+          copula (``"the morning walk was..."``) is in a pre-verbal NP slot,
+          never the finite main verb.
+        - A ``-ing``/``-ed`` token inside a determiner/preposition NP, after an
+          adjectival modifier, or as the tail referent of a copular wh-question
+          (``"what is gravitational lensing?"``) without a following object/PP
+          is a nominal/gerund, not a progressive verb.
         """
         if tok in _AUXILIARIES:
             return True
+        # Right-context constraint: a non-auxiliary followed by a finite
+        # auxiliary/copula ("walk was", "lensing is") is an NP head, not a verb.
+        if nxt in _AUXILIARIES:
+            return False
+        _BE_AUX = {"am", "is", "are", "was", "were", "be", "been", "being"}
+        # Nominal/gerund check for `-ing` BEFORE `_BASE_VERBS`:
+        # "what is machine learning?", "what is gravitational lensing?" ->
+        # `learning` / `lensing` in a nominal NP slot is a noun, even though
+        # `learn` is in `_BASE_VERBS`.
+        if tok.endswith("ing") and tok not in _PREPOSITIONS:
+            if in_copula_wh and prev and prev not in _BE_AUX and (
+                not nxt or nxt in _PREPOSITIONS or nxt in _CONJUNCTIONS
+            ):
+                return False
+            if prev and prev not in _BE_AUX and prev not in _PRONOUNS and (
+                prev in _DETERMINERS
+                or prev in _PREPOSITIONS
+                or prev.endswith(_ADJECTIVAL_SUFFIXES)
+                or not nxt
+            ):
+                return False
+            if self.nominal_forms.get(tok, 0) > 0 and prev not in _BE_AUX:
+                return False
         lemma = _normalize_verb(tok)
         if (lemma, "") in self.verb_frames and tok not in _PREPOSITIONS:
-            # Frames are learned from parsed sentences; a bare preposition
-            # following the "verb" usually means an adjective complement.
-            return nxt not in _AUXILIARIES
+            return True
         if lemma in _BASE_VERBS:
+            # In a determiner/preposition-headed NP followed by end-of-clause,
+            # preposition, or conjunction ("the morning walk", "a long run in"),
+            # a verb-noun homograph is nominal unless preceded by an auxiliary
+            # or pronoun ("i walk", "do walk").
+            if (prev in _DETERMINERS or prev in _PREPOSITIONS) and (
+                not nxt or nxt in _PREPOSITIONS or nxt in _CONJUNCTIONS
+            ):
+                return False
             return True
         if tok.endswith(("ed", "ing")):
-            return tok not in _PREPOSITIONS
+            if tok in _PREPOSITIONS:
+                return False
+            return True
         if tok.endswith("s") and not tok.endswith(("ss", "us", "is")):
             # Third-person -s is a WEAK cue: a plural noun is followed by the
             # verb it agrees with ("creatures rely on X").
@@ -710,7 +803,11 @@ class DorsalArgumentParser:
                             self.verb_frames[(predicate, _nxt_tok)] += 1
                             idx += 1
                             break
-                    if toks and self._is_verb(tok, _nxt_tok):
+                    _prev_tok = tokens[idx - 1] if idx > 0 else ""
+                    if toks and self._is_verb(
+                        tok, _nxt_tok, prev=_prev_tok,
+                        in_copula_wh=bool(copula and wh),
+                    ):
                         if not predicate:
                             predicate = _normalize_verb(tok)
                         idx += 1
@@ -836,10 +933,27 @@ class DorsalArgumentParser:
             toks = _tokenize(sent)
             if len(toks) < 3:
                 continue
+            # Learn recurring turn-initial discourse openers before wh/aux clauses:
+            # "<1-3 words>, <wh/aux> ..."
+            _op_m = re.match(
+                r"^([a-z][a-z'\s]{1,25}?),\s+(?:what|who|whom|whose|which|where|when|why|how|"
+                r"is|are|was|were|do|does|did|can|could|would|will|have|has)\b",
+                _s_low,
+            )
+            if _op_m:
+                _cand_op = _op_m.group(1).strip()
+                if 1 <= len(_cand_op.split()) <= 3:
+                    self._discourse_opener_counts[_cand_op] += 1
+                    if self._discourse_opener_counts[_cand_op] >= 2:
+                        self.learned_discourse_openers.add(_cand_op)
             parsed = self._chunk_sentence(toks)
             pred = parsed.get("predicate", "")
             prep = parsed.get("prep", "")
             theme = parsed.get("theme", "")
+            agent_toks = (parsed.get("agent", "") or "").split()
+            if len(agent_toks) >= 2 and agent_toks[-1].endswith(("ing", "ed")):
+                self.nominal_forms[agent_toks[-1]] += 1
+                learned += 1
             if pred and theme and theme not in _PRONOUNS:
                 self.verb_frames[(pred, prep)] += 1
                 learned += 1
@@ -855,7 +969,13 @@ class DorsalArgumentParser:
     def parse(self, text: str) -> ParsedUtterance:
         """Classify the speech act, then extract the referent (Given) and the
         queried dimension (New).  Deterministic, no ML, no authored replies."""
-        toks = _tokenize(text)
+        # Pre-syntactic pragmatic segregation: strip turn-initial discourse
+        # markers ("by the way, ...", "anyway, ...") before tokenization so
+        # they are never misparsed as syntactic PPs.
+        _cleaned_text = strip_discourse_opener(text, self.learned_discourse_openers)
+        toks = _tokenize(_cleaned_text)
+        if not toks:
+            toks = _tokenize(text)
         if not toks:
             return ParsedUtterance(raw_text=text, route="none")
 
@@ -1108,6 +1228,17 @@ class DorsalArgumentParser:
                 if is_referent(cand) and not _clause_like(cand, _prep_used) \
                         and cand not in referents:
                     referents.append(cand)
+            # Multi-clause comma elaboration ("i've had a long day, my exam
+            # got moved up a week"): recover referents from subsequent clauses
+            # so they are not dropped when the first clause fills agent/obj.
+            if "," in _cleaned_text:
+                for _sub_clause in _cleaned_text.split(",")[1:]:
+                    _sub_toks = _tokenize(_sub_clause)
+                    if len(_sub_toks) >= 2:
+                        _sub_ch = self._chunk_sentence(_sub_toks)
+                        for _sc in (_sub_ch.get("agent", ""), _sub_ch.get("pp_object", ""), _sub_ch.get("object", "")):
+                            if is_referent(_sc) and _sc not in referents:
+                                referents.append(_sc)
 
         if act == "verify":
             focus = agent if is_referent(agent) else ""
@@ -1185,7 +1316,11 @@ class DorsalArgumentParser:
         return {
             "verb_frames": {
                 f"{v}|{p}": int(c) for (v, p), c in self.verb_frames.most_common(300)
-            }
+            },
+            "nominal_forms": {
+                k: int(c) for k, c in self.nominal_forms.most_common(200)
+            },
+            "learned_discourse_openers": sorted(self.learned_discourse_openers),
         }
 
     def set_state(self, state: Dict[str, Any]) -> None:
@@ -1195,6 +1330,11 @@ class DorsalArgumentParser:
             if "|" in k:
                 v, p = k.split("|", 1)
                 self.verb_frames[(v, p)] = max(self.verb_frames[(v, p)], int(c))
+        for k, c in (state.get("nominal_forms") or {}).items():
+            self.nominal_forms[str(k)] = max(self.nominal_forms[str(k)], int(c))
+        for op in (state.get("learned_discourse_openers") or []):
+            if op:
+                self.learned_discourse_openers.add(str(op).lower())
 
 
 class DualStreamComprehender:

@@ -41,6 +41,9 @@ CASES = [
     ("what's the difference between a river and a road?", "river"),
     ("how do you feel today?", None),
     ("thanks, that really helped", None),
+    ("by the way, what is gravitational lensing?", "gravitational lensing"),
+    ("the morning walk was unusually quiet", "morning walk"),
+    ("what is machine learning?", "machine learning"),
 ]
 
 
