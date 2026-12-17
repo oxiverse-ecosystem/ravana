@@ -15,7 +15,13 @@ from __future__ import annotations
 
 import ast
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+
+from ravana.language.code_schema import (
+    CodeSchemaMemory,
+    ProgramSchema,
+    parse_nl_code_goal,
+)
 
 
 _KEYWORDS = {
@@ -36,21 +42,6 @@ def _extract_code(text: str) -> str:
     found the original text is returned (token co-occurrence still runs)."""
     if not text:
         return text
-
-    def explain_class(self, name: str) -> Optional[str]:
-        """Describe a LEARNED class from its inheritance and method edges (P4)."""
-        if name not in self.nodes:
-            return None
-        bases = self.neighbors(name, "inherits")
-        methods = self.neighbors(name, "has_method")
-        if not (bases or methods):
-            return None
-        parts = [f"{name} is a class"]
-        if bases:
-            parts.append("that inherits from " + ", ".join(bases))
-        if methods:
-            parts.append("with methods " + ", ".join(methods))
-        return " ".join(parts) + "."
     # 1. markdown code fences win outright
     fences = re.findall(r"```(?:[A-Za-z0-9_+-]*)\n?(.*?)```", text, re.DOTALL)
     if fences:
@@ -244,6 +235,9 @@ class CodeConceptGraph:
             body.append(f"    {callee}()  # learned call")
         for var in self.neighbors(name, "assigns"):
             body.append(f"    {var} = None  # learned assignment")
+        returns = self.neighbors(name, "returns")
+        if returns:
+            body.append(f"    return {returns[0]}")
         if not body:
             # fall back to learned statement-kind hints as comments (still graph)
             for s in self.neighbors(name, "contains"):
@@ -333,28 +327,77 @@ class CodeConceptGraph:
             rels[e["rel"]] = rels.get(e["rel"], 0) + 1
         return {"nodes": len(self.nodes), "edges": len(self.edges), "relations": rels}
 
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "nodes": dict(self.nodes),
+            "edges": list(self.edges),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "CodeConceptGraph":
+        g = cls()
+        if not isinstance(data, dict):
+            return g
+        g.nodes = dict(data.get("nodes") or {})
+        g.edges = list(data.get("edges") or [])
+        for e in g.edges:
+            src = e.get("source")
+            dst = e.get("target")
+            if src is not None and dst is not None:
+                g._adj.setdefault(src, []).append(dst)
+        return g
+
 
 class CodeLearner:
-    """High-level driver tying CodeConceptGraph to RAVANA's engine (optional).
+    """High-level driver tying CodeConceptGraph and CodeSchemaMemory to RAVANA's engine.
 
-    Engine-agnostic: the graph learns online from any snippet passed to learn().
-    When constructed with an engine it can also surface learned functions/classes
-    back to the chat path, but it never blocks or alters the existing reply flow.
+    Engine-agnostic: the graph and schema memory learn online from any snippet
+    passed to learn(), and from verified System 2 syntheses (chunking).
     """
     def __init__(self, engine=None):
         self.engine = engine
         self.graph = CodeConceptGraph()
+        self.schema_memory = CodeSchemaMemory()
 
-    def learn(self, code: str) -> Dict[str, Any]:
+    def learn(self, code: str, context_prose: str = "") -> Dict[str, Any]:
         before = self.graph.stats()
         self.graph.learn_snippet(code)
+        extracted = _extract_code(code)
+        schemas_added = self.schema_memory.learn_from_code(
+            extracted, context_prose=context_prose or code, source="taught"
+        )
         after = self.graph.stats()
         return {
             "before": before,
             "after": after,
             "delta_nodes": after["nodes"] - before["nodes"],
             "delta_edges": after["edges"] - before["edges"],
+            "schemas_added": schemas_added,
+            "total_schemas": len(self.schema_memory.schemas),
         }
+
+    def synthesize_from_nl(
+        self,
+        goal_text: str,
+        glove_fn=None,
+    ) -> Optional[Tuple[str, ProgramSchema, str]]:
+        """Parse an NL coding request and synthesize/retrieve a verified function."""
+        goal = parse_nl_code_goal(goal_text)
+        if goal is None or goal.kind != "function":
+            return None
+        if glove_fn is None and self.engine is not None:
+            glove_fn = getattr(self.engine, "_glove_vector", None)
+        return self.schema_memory.synthesize(goal, glove_fn=glove_fn)
+
+    def record_feedback(
+        self,
+        op_or_schema_id: str,
+        goal_tokens: List[str],
+        positive: bool,
+    ) -> None:
+        self.schema_memory.record_feedback(
+            op_or_schema_id, goal_tokens, positive=positive
+        )
 
     def generate(self, target: str, kind: str = "function") -> str:
         if kind == "class":
@@ -366,3 +409,17 @@ class CodeLearner:
 
     def known_classes(self) -> List[str]:
         return sorted(n for n, d in self.graph.nodes.items() if d.get("kind") == "class")
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "graph": self.graph.to_dict(),
+            "schema_memory": self.schema_memory.to_dict(),
+        }
+
+    def load_dict(self, data: Dict[str, Any]) -> None:
+        if not isinstance(data, dict):
+            return
+        if "graph" in data:
+            self.graph = CodeConceptGraph.from_dict(data["graph"])
+        if "schema_memory" in data:
+            self.schema_memory = CodeSchemaMemory.from_dict(data["schema_memory"])
