@@ -30,4 +30,5 @@ jobs:
           git clone --mirror "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" repo.git
           cd repo.git
           git remote set-url --push origin "git@gitlab.com:oxiverse/${REPO_NAME}.git"
-          git push --mirror origin
+          # Only branches and tags: GitHub's refs/pull/* are rejected by GitLab.
+          git push --prune origin "+refs/heads/*:refs/heads/*" "+refs/tags/*:refs/tags/*"
