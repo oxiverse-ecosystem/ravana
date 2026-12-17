@@ -2547,16 +2547,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 pass
 
         confirmations = {
-            "chitchat": "switched to chit-chat mode — keeping it light!",
-            "casual": "switched to casual mode — keeping it relaxed and open!",
-            "terse": "switched to terse mode — keeping replies brief.",
-            "verbose": "switched to verbose mode — providing detailed explanations.",
-            "confident": "switched to confident mode.",
-            "cautious": "switched to cautious mode.",
-            "expert": "switched to expert mode — focusing on technical precision.",
-            "formal": "switched to formal mode — focusing on structured reasoning.",
-            "creative": "switched to creative mode — exploring imaginative ideas!",
-            "default": "switched to default mode.",
+            "chitchat": "mode: chit-chat.",
+            "casual": "mode: casual.",
+            "terse": "mode: terse.",
+            "verbose": "mode: verbose.",
+            "confident": "mode: confident.",
+            "cautious": "mode: cautious.",
+            "expert": "mode: expert.",
+            "formal": "mode: formal.",
+            "creative": "mode: creative.",
+            "default": "mode: default.",
         }
         return confirmations.get(self.epistemic_register, "switched mode — updated settings.")
 
@@ -3749,6 +3749,23 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             except Exception:
                 pass
 
+        # (0b) Progressive/wrapped self-activity recall:
+        # "what did i say i've been learning?" -> match `does:learn` in pf.facts.
+        _m_act_prog = re.search(
+            r"\bwhat\s+(?:did\s+i\s+say\s+i(?:\s+have)?|have\s+i|am\s+i)\s+"
+            r"(?:been\s+)?([a-z]{3,}ing)\b", q)
+        if _m_act_prog and pf is not None:
+            _v_ing = _m_act_prog.group(1).lower()
+            try:
+                from .user_model import canonical_activity_attr as _caa
+                _slot = _caa("does", _v_ing)
+            except Exception:
+                _slot = f"does:{_v_ing}"
+            for _k, _f in pf.facts.items():
+                if (isinstance(_k, tuple) and len(_k) == 3 and _k[0] == "i"
+                        and _k[1] == _slot and not getattr(_f, "superseded", False)):
+                    return f"you {_f.value}."
+
         # ── (0) META-IDENTITY query: answer from RAVANA's LIVE model of the
         # USER (Bug 5, round 2026-08-15T1537Z). Queries like "do i seem like
         # a real person to you" / "what am i to you" / "tell me something
@@ -3984,7 +4001,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 if _direct is not None and not getattr(_direct, "superseded", False):
                     _val = _direct.value
                 else:
-                    for (_k, _a), _fv in pf.facts.items():
+                    for _key, _fv in pf.facts.items():
+                        _k = _key[0] if isinstance(_key, tuple) and len(_key) >= 1 else _key
+                        _a = _key[1] if isinstance(_key, tuple) and len(_key) >= 2 else getattr(_fv, "attribute", "")
                         if _a == "location" and not getattr(_fv, "superseded", False) \
                                 and _ent in str(_k).lower():
                             _val = _fv.value
@@ -4217,6 +4236,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     if _attr == _cue_head or _attr.startswith(_cue_head + " ") \
                             or _attr.startswith(_cue_head + "'"):
                         _v = _f.value
+                        if re.match(r"^\s*where\b", q) and not re.search(
+                                r"\b(?:in|at|on|near|from)\s+[a-z]", (_v or "").lower()):
+                            continue
                         # D7 (round 2026-08-16T1745Z): a relationship-activity
                         # fact stores a VERB PHRASE value ("weaves baskets"),
                         # not a noun phrase. Render it WITHOUT a copula so the
@@ -4231,6 +4253,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         except Exception:
                             _is_act = lambda w: False
                         _vv = (_v or "").strip()
+                        if re.match(r"^\s*where\b", q) and not re.search(
+                                r"\b(?:in|at|on|near|from)\s+[a-z]", _vv.lower()):
+                            continue
                         if drops_copula(_vv):
                             return f"your {_attr} {_v}."
                         return f"your {_attr} is {_v}."
@@ -4545,6 +4570,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         # ("had surgery last month") must not take a present
                         # copula.
                         _vv = (_v or "").strip()
+                        if re.match(r"^\s*where\b", q) and not re.search(
+                                r"\b(?:in|at|on|near|from)\s+[a-z]", _vv.lower()):
+                            continue
                         if drops_copula(_vv):
                             return f"your {_attr} {_v}."
                         return f"your {_attr} is {_v}."
@@ -6379,8 +6407,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     # Replay the targeted episode directly (embedding-independent
                     # content-addressable recall — exactly the asked-for turn).
                     return f"you mentioned: \"{_hit_rec.get('text', '')}\""
-            return ("not that i recall — you haven't told me about that yet. "
-                    "what did you want me to know?")
+            from .speech_plan import PreverbalIntent
+            return self._realize_intent(PreverbalIntent(
+                act="recall_miss", target="that", question=True
+            ))
 
         # ── (C) CONTRADICTION-RECONCILE: "does that still fit / have i changed"
         #    — report the user's CURRENT real stance, not a stale echo. ──
@@ -6998,7 +7028,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     except Exception:
                         _fw = set()
                     _isv0 = getattr(getattr(self, "comprehender", None), "_is_verb", None)
-                    for _w in re.findall(r"[a-z]{4,}", (user_input or "").lower()):
+                    for _w in re.findall(r"[a-z]{3,}", (user_input or "").lower()):
                         if _w in _fw:
                             continue
                         if _isv0 is not None:
@@ -9558,8 +9588,27 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         Never a synonym swap and never authored prose: a second stored definition,
         or a composed answer built from propositions about the same subject.
         """
+        import difflib
         sl = self._speech_ledger()
         turn = int(getattr(self, "turn_count", 0) or 0)
+        recent = sl.recently_said_about(subject, turn) if sl is not None else []
+        prior_texts = [p for p in ([current] + list(recent)) if p]
+
+        def _too_similar(cand: str) -> bool:
+            clow = cand.lower().strip()
+            for p in prior_texts:
+                plow = p.lower().strip()
+                if not plow:
+                    continue
+                # A longer/shorter variant that shares the same opening sentence
+                # (e.g. a 583-char Wikipedia paragraph whose first 171 chars are
+                # identical to `current`) will truncate to the exact same reply.
+                if (len(plow) >= 20 and plow in clow) or (len(clow) >= 20 and clow in plow):
+                    return True
+                if difflib.SequenceMatcher(None, clow, plow).ratio() >= 0.75:
+                    return True
+            return False
+
         # 1) another definition the store holds for this subject
         try:
             # `_definitions` is a DefinitionView (read-only projection); the
@@ -9578,7 +9627,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 elif isinstance(d, str):
                     t = d
                 t = (t or "").strip()
-                if not t or t == current:
+                if not t or t == current or _too_similar(t):
                     continue
                 if sl is not None and sl.was_said(subject, t, turn):
                     continue
@@ -9588,12 +9637,58 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # 2) a composed answer from propositions about the subject
         try:
             comp = self._composed_answer(subject, getattr(self, "_last_user_input", "") or "")
-            if comp and comp.strip() != current:
+            if comp and comp.strip() != current and not _too_similar(comp.strip()):
                 if sl is None or not sl.was_said(subject, comp, turn):
                     return comp.strip()
         except Exception:
             pass
         return ""
+
+    def _enforce_variety_at_emission(self, response: str, user_input: str) -> str:
+        """Apply SpeechLedger variety across all definition/knowledge strategies.
+
+        MEASURED DEFECT (Phase 49): `definition_with_assoc` bypassed
+        `brain_regions.py`'s `consult_internal` variety check, so `what is gravity?`
+        repeated verbatim with a `[source: ...]` tag even when 3 definitions were
+        stored. Enforcing at emission ensures every definition path uses
+        `_variety_alternative` or marks redundancy with `as before,`.
+        """
+        if not response:
+            return response
+        strat = getattr(self, "_last_strategy", None) or ""
+        if strat not in ("definition_with_assoc", "web_direct_answer", "internal_knowledge"):
+            return response
+        sl = self._speech_ledger()
+        if sl is None:
+            return response
+        subj = (getattr(self, "_last_subject", None) or "").strip().lower()
+        if not subj:
+            return response
+        turn = int(getattr(self, "turn_count", 0) or 0)
+        core = re.sub(r"\n?\[source:[^\]]+\]\s*$", "", response).strip()
+        if not core or core.lower().startswith("as before,"):
+            return response
+        if (strat == "definition_with_assoc" and subj not in core.lower()
+                and re.match(r"^(?:a|an|the)\s+", core, re.I)):
+            _head_w = (subj.split() or [""])[-1]
+            _cop = "are" if (_head_w.endswith("s") and not _head_w.endswith(("ss", "us", "is", "ics", "ness", "sis"))) else "is"
+            core = f"{subj} {_cop} {core}"
+            response = core
+        if sl.was_said(subj, core, turn):
+            alt = self._variety_alternative(subj, core)
+            if alt:
+                if (subj not in alt.lower()
+                        and re.match(r"^(?:a|an|the)\s+", alt, re.I)):
+                    _head_w = (subj.split() or [""])[-1]
+                    _cop = "are" if (_head_w.endswith("s") and not _head_w.endswith(("ss", "us", "is", "ics", "ness", "sis"))) else "is"
+                    alt = f"{subj} {_cop} {alt}"
+                sl.record(subj, alt, turn)
+                return alt
+            marked = f"as before, {core}"
+            sl.record(subj, marked, turn)
+            return marked
+        sl.record(subj, core, turn)
+        return response
 
     # ── gap ledger (Phase 43) ───────────────────────────────────────────────
     # The old tracker POPPED a gap when it asked, so a gap lived one turn. The
@@ -9654,6 +9749,32 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             pass
         self._pending_ask_term = ""
+
+    # ── construction store (Phase 51) ────────────────────────────────────────
+    def _construction_store(self):
+        cs = getattr(self, "_constructions_store", None)
+        if cs is not None:
+            return cs
+        try:
+            from .construction_store import ConstructionStore
+        except Exception:
+            return None
+        path = None
+        try:
+            _dd = getattr(self, "_data_dir", None) or os.environ.get("RAVANA_DATA_DIR")
+            if _dd:
+                path = os.path.join(str(_dd), "data", "constructions.json")
+        except Exception:
+            path = None
+        self._constructions_store = ConstructionStore(path=path)
+        return self._constructions_store
+
+    def _realize_intent(self, intent) -> str:
+        from .speech_plan import realize_intent
+        cs = self._construction_store()
+        sl = self._speech_ledger() if hasattr(self, "_speech_ledger") else None
+        turn = int(getattr(self, "turn_count", 0) or 0)
+        return realize_intent(intent, construction_store=cs, speech_ledger=sl, turn=turn)
 
     # ── affect (Phase 42) ───────────────────────────────────────────────────
     # Baseline: no affect state existed at all (None), "i'm low" answered "Low
@@ -9734,6 +9855,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if cond == 0.0:
                 # answering a question is a mild success; declining is a mild failure
                 cond = -0.25 if declined else 0.2
+            try:
+                _cs = self._construction_store()
+                if _cs is not None and getattr(_cs, "last_used_cid", ""):
+                    _cs.feedback_last(act not in ("correction", "contradiction", "insult"))
+            except Exception:
+                pass
             urgency = 0.4 if "?" in low else (0.6 if low.endswith("!") else 0.0)
             af.update(Appraisal(novelty=novelty, relevance=relevance,
                                 conduciveness=cond, urgency=urgency,
@@ -9788,6 +9915,147 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._situation_last = sm.observe(relation, topic, "")
         except Exception:
             pass
+
+    # ── multi-turn goals (Phase 46) ─────────────────────────────────────────
+    # Defect: SituationModel archived episodes at boundaries, but nothing
+    # consumed them, so an interrupted request was lost. Activation-based goal
+    # memory (Altmann & Trafton 2002) suspends interrupted goals and resumes
+    # the top suspended goal only when no new request is open.
+    _GOAL_REQ_RE = re.compile(
+        r"^\s*(?:why|how|what|who|where|when|which|whom|whose|"
+        r"do|does|did|is|are|was|were|can|could|would|will|"
+        r"tell\s+me|describe|explain|help\s+me|show\s+me|teach\s+me)\b",
+        re.I,
+    )
+    _GOAL_FAREWELL_RE = re.compile(
+        r"^\s*(?:bye|goodbye|see\s+you|good\s*night|cya)\b", re.I
+    )
+    _GOAL_SKIP_SUBJ = frozenset({
+        "i", "me", "my", "you", "your", "it", "its", "that", "this",
+        "they", "them", "we", "us", "he", "she", "something", "anything",
+        "nothing", "next", "more", "else",
+    })
+
+    def _goal_stack(self):
+        gs = getattr(self, "_goals_stack", None)
+        if gs is None:
+            try:
+                from .goal_stack import GoalStack
+            except Exception:
+                return None
+            gs = GoalStack()
+            self._goals_stack = gs
+        return gs
+
+    def _extract_goal_subject(self, user_text: str) -> Tuple[str, str]:
+        low = (user_text or "").strip().lower()
+        kind = "request"
+        m = re.match(r"^\s*(why|how|what|who|where|when)\b", low)
+        if m:
+            kind = {"what": "what_is"}.get(m.group(1), m.group(1))
+        elif low.startswith(("tell me", "describe", "explain")):
+            kind = "tell_me"
+
+        subj = (getattr(self, "_last_subject", None) or "").strip().lower()
+        if not subj or subj in self._GOAL_SKIP_SUBJ:
+            try:
+                p = self.comprehender.parse(user_text)
+                subj = (getattr(p, "agent", "") or "").strip().lower()
+            except Exception:
+                subj = ""
+        if not subj or subj in self._GOAL_SKIP_SUBJ:
+            subj = (self._focus_deictic_subject(user_text) or "").strip().lower()
+        if not subj or subj in self._GOAL_SKIP_SUBJ:
+            toks = [
+                re.sub(r"^[^a-z0-9-]+|[^a-z0-9-]+$", "", w)
+                for w in low.split()
+            ]
+            cands = [
+                w for w in toks
+                if len(w) > 2 and w not in self._GOAL_SKIP_SUBJ
+                and w not in STOP_WORDS
+                and w not in ("tell", "about", "explain", "describe", "mean",
+                              "does", "what", "where", "when", "which", "work")
+            ]
+            subj = cands[-1] if cands else ""
+        subj = re.sub(r"^(?:the|a|an)\s+", "", subj).strip(" ?!.,;:")
+        if subj in self._GOAL_SKIP_SUBJ:
+            subj = ""
+        return kind, subj
+
+    def _update_goals_and_maybe_resume(self, user_text: str, response: str) -> str:
+        gs = self._goal_stack()
+        if gs is None:
+            return response
+        try:
+            low = (user_text or "").strip().lower()
+            turn = int(getattr(self, "turn_count", 0) or 0)
+            is_request = ("?" in low) or bool(self._GOAL_REQ_RE.match(low))
+            is_farewell = bool(self._GOAL_FAREWELL_RE.match(low))
+            kind, subj = self._extract_goal_subject(user_text) if is_request else ("", "")
+
+            gs.step_turn(turn, user_text, active_subject=subj)
+
+            # Consume SituationModel archived episodes on boundary so an
+            # interrupted topic is preserved as a suspended goal.
+            sl = getattr(self, "_situation_last", None)
+            if sl is not None and getattr(sl, "episode_closed", False):
+                gs.suspend_active()
+                sm = getattr(self, "_situation", None)
+                if sm is not None and getattr(sm, "episodes", None):
+                    ep_centre = (sm.episodes[-1].get("centre") or "").strip().lower()
+                    if ep_centre and ep_centre not in self._GOAL_SKIP_SUBJ:
+                        known_subjs = {g.subject for g in gs.goals if g.status != "completed"}
+                        if ep_centre not in known_subjs:
+                            from .goal_stack import Goal, SUSPENDED
+                            gs.goals.append(Goal(
+                                kind="topic",
+                                subject=ep_centre,
+                                created_turn=turn - 1,
+                                activation=0.85,
+                                status=SUSPENDED,
+                                last_touch=turn - 1,
+                            ))
+
+            if is_request:
+                # If the user's request mentions an already-active goal's subject
+                # (e.g. "is gravity a force?" while "gravity" is active), stay on
+                # that goal instead of splitting onto a predicate noun ("force").
+                for ag in gs.active_goals():
+                    if ag.subject and ag.subject in low:
+                        subj = ag.subject
+                        break
+                if subj:
+                    gs.open_goal(kind, subj, turn)
+                # Never resume a suspended goal while the user's request is open.
+                return response
+
+            # Non-request turn: if user is still talking about the active goal's
+            # subject, keep it open and do not interrupt with an older goal.
+            for ag in gs.active_goals():
+                if ag.subject and ag.subject in low:
+                    return response
+
+            # User moved on / acknowledged without opening a new request.
+            gs.complete_active()
+
+            if is_farewell or getattr(self, "_turn_closed", False):
+                return response
+            if getattr(self, "_last_response_strategy", "") in ("empathy", "emotional_empathy"):
+                return response
+            if getattr(self, "_last_strategy", "") == "emotional_empathy":
+                return response
+            out = (response or "").rstrip()
+            if not out or out.endswith("?"):
+                return response
+
+            top = gs.top_suspended()
+            if top is not None:
+                gs.mark_resumed(top, turn)
+                return f"{out}\nback to {top.subject} — continue?"
+        except Exception:
+            pass
+        return response
 
     def _focus_deictic_subject(self, text: str) -> str:
         """The previous topic, when this turn refers back with that/this/it.
@@ -10213,8 +10481,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                             # "why plants happens" is ungrammatical (plural subject,
                             # singular verb). The frame keeps the event generic and
                             # names the subject as the thing affected.
-                            _lead = (f"i don't know why that happens to {_s_obj}"
-                                     if _subj else "i don't know why that happens")
+                            _lead = (f"don't know why that happens to {_s_obj}"
+                                     if _subj else "don't know why that happens")
                         else:
                             _lead = "i don't know that"
                         # A PARTIAL CLAUSE IS NOT SOMETHING IT KNOWS. Measured:
@@ -10263,6 +10531,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             _prefer = getattr(self, "_prefer_composed", None)
             if _prefer is not None and not getattr(self, "_turn_closed", False):
                 response = _prefer(response, user_input)
+            _var = getattr(self, "_enforce_variety_at_emission", None)
+            if _var is not None:
+                response = _var(response, user_input)
             _pro = getattr(self, "_fix_dangling_pronoun", None)
             if _pro is not None:
                 response = _pro(response, user_input)
@@ -10375,17 +10646,18 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         except Exception:
                             _askable = False
                         if _askable:
-                            response = (f"hmm, {_subj_cap} could mean a few different "
-                                        f"things — which one do you mean?")
+                            from .speech_plan import PreverbalIntent
+                            response = self._realize_intent(PreverbalIntent(
+                                act="disambiguate", target=_subj_cap, question=True
+                            ))
                         elif re.search(r"may refer to|topics referred to by the same "
                                        r"term|is a disambiguation", response or "", re.I):
                             # A POINTER PAGE IS NOT A DEFINITION. Measured: with the
                             # clarifying question suppressed, the raw page leaked
                             # into the answer ("bass is Bass or Basses may refer
                             # to.", "Topics referred to by the same term.").
-                            response = (f"i don't have a definition for {_subj or 'that'} "
-                                        f"yet — what i found is just a list of things "
-                                        f"the word can mean.")
+                            response = (f"no definition for {_subj or 'that'} "
+                                        f"yet — only multiple senses.")
                         if getattr(self, "_trace_enabled", False):
                             print("  [emit] pointer-page reply replaced with a "
                                   "clarifying question")
@@ -10473,6 +10745,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             pass
         try:
             self._observe_situation(user_input)
+        except Exception:
+            pass
+        try:
+            response = self._update_goals_and_maybe_resume(user_input, response or "")
         except Exception:
             pass
         try:
@@ -11349,6 +11625,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # fail-open and never masks a real self-answer.
         try:
             _sr_top = self._structured_recall(user_input)
+            if (_sr_top is not None
+                    and re.match(r"^\s*where\b", (user_input or "").lower())
+                    and not re.search(r"\b(?:in|at|on|near|from|under|inside|outside)\s+[a-z]",
+                                      _sr_top.lower())):
+                _sr_top = None
             if _sr_top is not None:
                 self._last_strategy = "structured_recall"
                 self._last_responses.append(_sr_top)
@@ -12451,17 +12732,34 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # word. Structure decides instead: a graded first-person predicate
             # ("i am really low") is a state report; "i am a teacher" is not.
             _m_st = re.search(
-                r"\bi\s*(?:'m|\s+am|\s+feel|\s+felt)\s+"
+                r"\bi\s*(?:'m|\s+am|\s+feel|\s+felt|\s+was|"
+                r"'ve\s+been|\s+have\s+been|\s+had\s+been)\s+"
+                r"(?:feeling\s+)?"
                 r"(?:(really|very|so|pretty|quite|totally|completely|kind\s+of|"
-                r"sort\s+of|a\s+bit|a\s+little)\s+)?([a-z']+)",
+                r"sort\s+of|a\s+bit|a\s+little)\s+)?"
+                r"([a-z']+(?:\s+(?:out|up|down|off|over))?)",
                 (user_input or "").lower())
             _st_hit = False
+            _st_phrase = ""
             if _m_st:
-                _st_pos = (getattr(self, "_concept_pos", {}) or {}).get(_m_st.group(2))
-                _st_hit = bool(_m_st.group(1)) or _st_pos in ("adj", "adverb", "verb")
+                _st_phrase = _m_st.group(2)
+                _st_head = _st_phrase.split()[0]
+                _st_pos = (getattr(self, "_concept_pos", {}) or {}).get(_st_head)
+                _st_feeling = bool(re.search(
+                    r"\bi\s*(?:'m|'ve\s+been|\s+am|\s+was|\s+have\s+been|\s+had\s+been)\s+feeling\b",
+                    (user_input or "").lower()))
+                _st_is_affect = False
+                try:
+                    from .user_model import is_affect_term as _iat_st
+                    _st_is_affect = bool(_iat_st(_st_head))
+                except Exception:
+                    _st_is_affect = False
+                _st_hit = (bool(_m_st.group(1)) or _st_feeling or _st_is_affect
+                           or (" " in _st_phrase)
+                           or _st_pos in ("adj", "adverb"))
             if _st_hit:
                 try:
-                    _emot = self._emotional_response(None, ("negative", _m_st.group(2)))
+                    _emot = self._emotional_response(None, ("negative", _st_phrase))
                 except Exception:
                     _emot = None
                 if _emot:
@@ -13985,8 +14283,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # (RAVANA bar — honest uncertainty > confident garbage). Do NOT fall
             # through to web/graph which would confabulate.
             self._last_strategy = "episodic_remember_miss"
-            _closed = ("honestly, i don't actually have that stored from what "
-                       "you've told me so far. what was it?")
+            from .speech_plan import PreverbalIntent
+            _closed = self._realize_intent(PreverbalIntent(
+                act="recall_miss", target="that", question=True
+            ))
             self._last_responses.append(_closed)
             if len(self._last_responses) > 10:
                 self._last_responses = self._last_responses[-10:]

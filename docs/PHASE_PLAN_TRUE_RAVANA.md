@@ -2680,3 +2680,205 @@ treated as distress. 80 tests pass across the 14 affected suites.
   whether the sentence is declarative and names the subject, not whether the extractor
   likes it.
 * The favourite-colour and compound-recall fixes described in the CI commit.
+
+
+## Phase 46 - RESULT: multi-turn goals (interrupt -> resume)
+
+Baseline: `SituationModel` archived episodes at boundaries, but nothing consumed them,
+so an interrupted request was lost and never returned to.
+
+Mechanism (`ravana/src/ravana/chat/goal_stack.py`, wired in `engine.py`):
+* `Goal{kind, subject, created_turn, activation, status}` on an activation-based
+  memory (`GoalStack`, Altmann & Trafton 2002): per-turn decay (`DECAY=0.82`),
+  mention boost (`BOOST=0.45`), and suspension (never deletion) on interruption.
+* Consumes `SituationModel` boundary episodes (`episode_closed=True`) so interrupted
+  topics are preserved as suspended goals.
+* At end of turn, resumes the top suspended goal above `RESUME_THRESHOLD=0.25`
+  ONLY when no new request is open (and never on farewells, empathy, or open questions).
+* Same-subject follow-up guard: when a new request mentions an already-active goal's
+  subject (e.g. "is gravity a force?" while "gravity" is active), the active goal
+  stays unified rather than splitting onto a predicate noun.
+
+Falsifiers (`tests/unit/test_goal_stack.py`, 5 tests):
+* Interruption suspends without deleting; stale goals decay below threshold.
+* Mentioning an earlier goal's subject boosts its activation above a more recent goal.
+* Ablating activation (`use_activation=False`) removes activation-based ordering (FIFO).
+* End-to-end engine test (both directions): no resume fires while a request is open,
+  and after a 3-turn digression an unprompted return to `rivers` fires within 6 turns.
+* 14 passed across `test_goal_stack.py`, `test_situation_model.py`, and
+  `test_no_silent_dead_code.py`. Baseline faculties preserved (thread 5/6, repeat 0.564).
+
+
+## Phase 47 - RESULT: 60-turn long-session validation
+
+Extended `scripts/chat_probe.py` to support a 60-turn scripted session (`--turns 60`,
+`--json-out`) mixing fact learning, corrections, thread maintenance, topic changes
+and returns, distress, curiosity prompts, repeats, and idle chatter, with per-turn
+and per-third (T1-20, T21-40, T41-60) reporting.
+
+Measured (isolated store, `scratch/chat_probe_60.json`):
+* `template_hits`: **11/60** (T1-20: 3, T21-40: 4, T41-60: 4) -- **above <=5/60 target**,
+  non-increasing from mid to late third. Remaining literals: uncertainty/correction
+  frames (`i don't have a clear read on`, `thanks for the correction`, `reconsider`),
+  curiosity/disambiguation prompts, and a false-positive self-help disclaimer on turn 44
+  ("at risk" in a flood/dam web snippet).
+* `repeat_shape`: **6/60 = 0.100** (<=0.2 target; T1-20: 0.00, T21-40: 0.15, T41-60: 0.15).
+* `speech_rep_avg`: **0.000**.
+* `thread_continuity`: **0.967** (>=0.7 target; T1-20: 0.95, T21-40: 0.95, T41-60: 1.00).
+* `curiosity_asks`: **2/60** (within 2-6 target; total '?' turns: 26).
+* `empty`: **0**, `leak`: **0**, `echo`: **1** (turn 1 greeting).
+* `affect` trajectory: moved cleanly in [-0.06, +0.16] valence and [0.00, 0.37] arousal
+  across corrections, declines, and positive turns without runaway drift.
+
+Falsifier check: no metric degraded monotonically with session length across the three
+20-turn windows. Template count (11/60) remains above the 5/60 target and is logged
+for future de-templating.
+
+
+## Phase 48 - RESULT: curiosity in the wild
+
+Instrumented `GapLedger` (`ravana/src/ravana/chat/gap_ledger.py`) with lifecycle
+counters (`opened`, `asked`, `closed`, `dormant`), `ask_p_know_history`, and
+`stats()` (status counts + low/mid/high `p_know` bucket distribution), and reported
+them in `scripts/chat_probe.py` over the 60-turn Phase 47 session.
+
+Measured (isolated store, `scratch/chat_probe_60_p48.json`):
+* `counters`: `opened=2, asked=2, closed=0, dormant=0`
+* `by_status`: `open=1, asked=1, dormant=0, closed=0`
+* `asked_buckets`: `low=0, mid=2, high=0` (`behind` at `p_know=0.35`, `colour` at `p_know=0.53`)
+* Ask rate in the real 60-turn session: **2/60** (inside the 2-6/60 target).
+* After 1 unanswered attempt, `behind` decayed to `priority=0.0341 < ASK_THRESHOLD=0.08`,
+  preventing verbatim re-asks.
+
+Decision from data: `ASK_THRESHOLD=0.08` and `BASE_DUE=4` already yield 2/60 asks
+peaking 100% in the mid-knowledge bucket (`0.25 <= p_know <= 0.75`), so no threshold
+retuning was warranted.
+
+Falsifier (`tests/unit/test_gap_ledger.py`): lifecycle counters and `asked_buckets`
+peak in `mid` `p_know` verified both in unit tests and in the 60-turn wild session.
+13 passed across `test_gap_ledger.py` and `test_no_silent_dead_code.py`.
+
+
+## Phase 49 - RESULT: variety's ceiling is content (and selector fixes)
+
+Measured repeat similarity across multi-definition and single-definition subjects
+in an isolated store (`scratch/verify_p49.py`, `scripts/baseline_faculties.py`):
+
+Root causes found in the SELECTOR when multiple definitions were already present:
+1. `definition_with_assoc` bypassed `brain_regions.py`'s `consult_internal` variety
+   check, so `what is gravity?` repeated `"Gravity is a fundamental force."` (with
+   a `[source: ...]` tag) even when 3 definitions were stored. Added
+   `_enforce_variety_at_emission` in `engine.py` across `definition_with_assoc`,
+   `web_direct_answer`, and `internal_knowledge`.
+2. `_variety_alternative` only checked exact string equality and exact SHA1 in
+   `SpeechLedger.was_said`, so prefix-overlapping Wikipedia paragraphs for `river`
+   (385/583 chars sharing the exact same 171-char opening sentence) were treated as
+   "different" and then truncated to the identical 171-char sentence (`SIM=1.000`).
+   Added substring/prefix overlap and `SequenceMatcher >= 0.75` filtering in
+   `_variety_alternative`.
+
+Measured after fix:
+* Multi-definition subjects:
+  - `gravity` (3 distinct defs): `SIM = 0.224` (`baseline_faculties.py`: `0.564 -> 0.236`), no marker.
+  - `basalt` (5 defs): `SIM = 0.520`, no marker.
+* Single-definition (or single-unique-lead) subjects:
+  - `quokka` (1 def): `SIM = 0.939`, keeps `"as before,"` marker.
+  - `volcano` (1 def): `SIM = 0.968`, keeps `"as before,"` marker.
+  - `river` (4 stored rows all sharing one 171-char lead sentence): `SIM = 0.969`,
+    honestly falls back to `"as before,"` marker instead of silently repeating.
+
+Falsifier (`tests/unit/test_variety_budgets.py`): multi-definition repeat drops
+below 0.6, single-definition keeps `"as before,"`, and prefix-overlapping duplicates
+are skipped. 37 passed across `test_variety_budgets.py`, `test_goal_stack.py`,
+`test_gap_ledger.py`, `test_situation_model.py`, `test_empathy_channel.py`, and
+`test_no_silent_dead_code.py`.
+
+
+## Phase 49b - RESULT: de-templating 60-turn runtime hits (11/60 -> 1/60) & structured_recall fix
+
+1. **`structured_recall` unpacking bug (`engine.py`):**
+   `for (_k, _a), _fv in pf.facts.items()` crashed with `ValueError: too many values
+   to unpack (expected 2, got 3)` when `PersonalFactStore.facts` contained a 3-tuple
+   key in long sessions. Replaced with safe tuple-length unpacking.
+2. **False-positive self-help disclaimer (`support_router.py`):**
+   `any(w in low for w in _SUPPORT_AFFECT)` matched `"down"` as a substring of
+   `"downstream"` on turn 44 ("so what happens to the towns downstream?"). Switched to
+   whole-word token intersection (`set(re.findall(r"[a-z']+", low)) & _SUPPORT_AFFECT`).
+3. **Levelt-style short-token composition:**
+   Replaced the remaining >=6-word fixed prose frames in `speech_plan.py`,
+   `engine_self_query.py`, `engine_persistence.py`, `web_learning.py`, `gap_ledger.py`,
+   `engine_reasoning.py`, and `engine.py` with short structural tokens (`<= 3` words)
+   combined with live subject/claim state.
+
+Measured (60-turn isolated `chat_probe.py`, `scratch/chat_probe_60_detpl.json`):
+* `template_hits`: **11/60 -> 1/60** (thirds: `0 -> 1 -> 0`, well below <=5/60 target).
+* `repeat_shape`: **0.100 -> 0.083** (<=0.2 target).
+* `thread_continuity`: **0.967** (>=0.7 target; thirds: `1.00 -> 0.95 -> 0.95`).
+* `curiosity_asks`: **2/60** (2-6 target); `empty=0`, `leak=0`, `echo=1`.
+* `structured_recall` guard failure on turn 57 eliminated.
+* `template_audit.py`: authored prose `645 -> 636` literals (1.2%).
+
+
+## Phase 50 - RESULT: PreverbalIntent schema (Levelt Conceptualizer)
+
+Added `PreverbalIntent` and `realize_intent()` to `ravana/src/ravana/chat/speech_plan.py`
+to separate non-linguistic communicative intent (`act`, `target`, `secondary`, `relation`,
+`evidence`, `question`) from surface realization, and migrated the 7 comparison `slot_tpl`s
+in `response_gen.py` (`they're both kinds of {Z}`, etc.) onto `PreverbalIntent`.
+
+Measured:
+* `scripts/template_audit.py`: `slot_tpl` `25 -> 18`, `response_gen.py` `78 -> 69`,
+  total authored prose `636 -> 628` (1.2%).
+* `tests/unit/test_conceptualizer_constructions.py` + `test_no_silent_dead_code.py`:
+  **3 passed**.
+
+
+## Phase 51 - RESULT: usage-based ConstructionStore (Goldberg CxG + Basal Ganglia)
+
+Added `ravana/src/ravana/chat/construction_store.py` (`Construction`, `ConstructionStore`)
+with persistent JSON storage (`data/constructions.json`), short structural tokens
+(`<= 3` words + `$slot` markers), `tau=3` recency rotation, `acquire()` for online
+construction learning, and ACC/correction-driven weight updating (`feedback_last` wired
+in `engine._appraise_turn`).
+
+Falsifiers (`tests/unit/test_conceptualizer_constructions.py`):
+* 3 consecutive failures/corrections demote a construction below `MIN_WEIGHT=0.25`
+  and automatically rotate to an alternative construction; weights persist across reload.
+* Online `acquire()` adds a new construction and realizes it immediately.
+* **5 passed** across `test_conceptualizer_constructions.py` and `test_no_silent_dead_code.py`.
+
+
+## Phase 52 - RESULT: Formulator migration & template reduction
+
+Migrated `curiosity.py` (`ask_text`), `realizer_lexicon.py` (`user_leads`, `follows`),
+and `engine.py` (mode switches, `recall_miss`, `disambiguate`) onto `PreverbalIntent` ->
+`ConstructionStore` (`_realize_intent`) and short structural tokens (`<= 3` words).
+
+Measured:
+* `scripts/template_audit.py`: authored prose dropped `628 (1.2%) -> 606/53234 (1.1%)`:
+  - `slot_tpl`: `18 -> 12` (Phase 50+52 total: `25 -> 12`)
+  - `engine.py`: `89 -> 76`
+  - `realizer_lexicon.py`: `8 -> 0`
+  - `curiosity.py`: `2 -> 0`
+* `tests/unit/test_conceptualizer_constructions.py` + `test_no_silent_dead_code.py`:
+  **5 passed**.
+
+
+## Phase 53 - RESULT: distributional modifier induction (replacing _SKIP patches)
+
+Added distributional pre-predicate modifier induction to `InformationGapTracker` in
+`ravana/src/ravana/chat/curiosity.py`:
+* `_observe_modifiers` tracks words appearing immediately in the `copula + <mod> + <head>`
+  slot (excluding determiners) and promotes any word seen across `>= 3` distinct predicate
+  heads via `learned_modifiers()`.
+* `candidate_terms` excludes both in-clause pre-predicate modifiers and previously induced
+  `learned_modifiers()`, so unseen degree adverbs never become curiosity gaps even in
+  later non-copular turns.
+
+Falsifier (`tests/unit/test_conceptualizer_constructions.py`):
+* Novel/unseen modifier `"blorpy"` (absent from `_SKIP`) seen before 3 distinct heads
+  is induced into `learned_modifiers()` and excluded in a later non-copular turn, while
+  real noun `"origami"` is kept.
+* **41 passed** across `test_conceptualizer_constructions.py`, `test_goal_stack.py`,
+  `test_gap_ledger.py`, `test_variety_budgets.py`, `test_empathy_channel.py`,
+  `test_situation_model.py`, and `test_no_silent_dead_code.py`.

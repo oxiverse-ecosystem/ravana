@@ -27,6 +27,7 @@ user text ──▶ speech-act / safety gate ──▶ grounding & internal cons
 - **Fail-closed grounding:** Confident-wrong is treated as high free-energy; ungrounded claims are withheld with honest uncertainty (`coherence_gate.py`, `junk_scorer.py`).
 - **Learn from text & experience, never hardcode answers:** Relations, attributes, and open-verb SVO triples (`learned_props.py`, `attribute_index.py`) are extracted from conversation and ingested pages.
 - **Brain-faithful routing & memory:** Basal-ganglia fast-paths, hippocampal one-shot binding, sleep consolidation, and predictive-coding precision gating (`brain_regions.py`, `attractor_memory.py`).
+- **Multi-turn cognitive faculties & usage-based production:** Episode segmentation (`situation_model.py`), activation-based goal resumption (`goal_stack.py`), appraisal-driven affect (`affect.py`), `p(1-p)` curiosity follow-through (`gap_ledger.py`), two-budget variety (`variety.py`), and Levelt `PreverbalIntent` → `ConstructionStore` realization (`speech_plan.py`, `construction_store.py`).
 - **CPU-native substrate without backprop:** `ravana_ml` implements free-energy-driven self-organization and Hebbian/predictive plasticity on `numpy` + `scipy`.
 
 ---

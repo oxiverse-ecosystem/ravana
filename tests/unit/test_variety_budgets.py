@@ -77,3 +77,52 @@ def test_variety_picks_an_unseen_realization_from_the_store():
     alt = eng._variety_alternative("flood", first)
     assert alt and alt != first, alt
     assert alt.startswith("A flood covers"), alt
+
+
+def test_near_duplicate_definitions_are_skipped_and_distinct_ones_drop_similarity_below_06():
+    import difflib
+    import tempfile
+    from ravana.chat.engine import CognitiveChatEngine
+
+    d = tempfile.mkdtemp(prefix="ravana_var2_")
+    eng = CognitiveChatEngine(dim=64, seed=42, baby_mode=True,
+                              data_dir=d, user_suffix="_var2")
+
+    class _MultiStore:
+        def alternatives(self, subject):
+            if subject == "gravity":
+                return [
+                    {"text": "Gravity is a fundamental force."},
+                    {"text": "Gravity is the force by which a planet or other body draws objects toward its centre."},
+                ]
+            if subject == "quokka":
+                return [{"text": "The quokka is a small macropod native to Australia."}]
+            return []
+
+    eng._definition_store = _MultiStore()
+    eng._definitions["gravity"] = "Gravity is a fundamental force."
+    eng._definitions["quokka"] = "The quokka is a small macropod native to Australia."
+
+    # Multi-definition subject -> < 0.6 and no 'as before,' marker
+    r1 = eng.process_turn("what is gravity?")
+    r2 = eng.process_turn("what is gravity?")
+    sim_multi = difflib.SequenceMatcher(None, r1.lower(), r2.lower()).ratio()
+    assert sim_multi < 0.6, f"expected < 0.6 for multi-def subject, got {sim_multi:.3f}: {r1!r} vs {r2!r}"
+    assert "as before" not in r2.lower()
+
+    # Single-definition subject -> keeps 'as before,' marker
+    q1 = eng.process_turn("what is a quokka?")
+    q2 = eng.process_turn("what is a quokka?")
+    assert "as before" in q2.lower(), f"expected marker for single-def subject, got {q2!r}"
+
+    # Prefix-overlapping duplicate definitions must be skipped by _variety_alternative
+    class _OverlapStore:
+        def alternatives(self, subject):
+            return [
+                {"text": "A river is a natural stream of fresh water that flows on land."},
+                {"text": "A river is a natural stream of fresh water that flows on land. It may run dry in summer."},
+            ]
+
+    eng._definition_store = _OverlapStore()
+    eng._speech_ledger().record("river", "A river is a natural stream of fresh water that flows on land.", turn=5)
+    assert eng._variety_alternative("river", "A river is a natural stream of fresh water that flows on land.") == ""

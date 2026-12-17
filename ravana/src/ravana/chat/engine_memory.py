@@ -911,7 +911,9 @@ class MemoryMixin:
                                 "what", "who", "where", "when", "why", "how",
                                 "it", "that", "this", "the", "a", "an", "is",
                                 "are", "was", "were", "on", "in", "of", "to",
-                                "do", "did", "name", "named", "called")]
+                                "do", "did", "name", "named", "called",
+                                "say", "said", "tell", "told", "remember",
+                                "recall", "mention", "mentioned")]
         # One content word is enough. This guard used to demand two, which only
         # worked because "called" was counted as a word: dropping that frame word
         # (correctly -- it is not content) left "what is my quail called?" with a

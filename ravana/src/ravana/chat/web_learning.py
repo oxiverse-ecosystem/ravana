@@ -1569,6 +1569,8 @@ class WebLearningMixin(ResponseGenMixin):
                 r"\bwhat\s+(?:should|shall|can|could|do)\s+(?:we|you|i)\s+"
                 r"(?:learn|study|read|look\s+into|explore)\b"
                 r"|\bwhat\s+are\s+you\s+curious\s+about\b"
+                r"|\b(?:do\s+you\s+feel|are\s+you|feel)\s+curious\s+about\b"
+                r"|\bany(?:thing)?\s+you(?:'re|\s+are)?\s+curious\s+about\b"
                 r"|\bwhat\s+do\s+you\s+want\s+to\s+learn\b"
                 r"|\bwhat('?s| is)\s+next\s+to\s+learn\b", q):
             return None
@@ -1596,8 +1598,7 @@ class WebLearningMixin(ResponseGenMixin):
         if _topics:
             _first = _topics[0]
             if len(_topics) > 1:
-                return (f"two things are pulling at me: {_first} and {_topics[1]}. "
-                        f"which should we take first?")
+                return f"curious about {_first} and {_topics[1]} — {_first} first?"
             return (f"{_first} keeps coming back — i know a little and it feels "
                     f"thin. shall we dig into that?")
         # 3) nothing queued: say so honestly and hand the choice back

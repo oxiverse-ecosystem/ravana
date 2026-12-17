@@ -3297,7 +3297,7 @@ class ChainWalkerMixin:
                     _composed_cw = None
                 if _composed_cw:
                     response = _composed_cw
-                elif sentence and len(sentence) > 10:
+                elif sentence and len(sentence) > 10 and (not subj_lower or subj_lower in sentence.lower()):
                     response = sentence
                 else:
                     response = (self._definition_as_sentence(subject, defn)

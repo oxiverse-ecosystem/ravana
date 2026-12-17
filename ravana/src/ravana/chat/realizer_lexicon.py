@@ -109,8 +109,8 @@ def has_clean_topic(topic: str, text: str = "") -> bool:
 # reflect-the-topic templates so realize() can fill {topic} (see realize()).
 _SEED_POOLS: Dict[str, List[str]] = {
     "user_leads": [
-        "got it — so you're {topic}.", "ah, i see — you're {topic}.",
-        "nice, so you're {topic}.", "makes sense. you're {topic}.",
+        "got it —", "ah, i see —",
+        "nice —", "makes sense —",
     ],
     "other_leads": [
         "right, {topic}.", "got it — {topic}.",
@@ -132,10 +132,10 @@ _SEED_POOLS: Dict[str, List[str]] = {
         "interesting — noted.",
         "got it.",
         "fair enough.",
-        "that fits with what i had.",
-        "what made you think of that?",
-        "anything else on your mind?",
-        "what do you make of it?",
+        "fits what i had.",
+        "what brought that up?",
+        "anything else?",
+        "your take?",
     ],
     "backchannels": [
         "haha fair enough.", "nice.", "gotcha.", "makes sense.", "alright.",
@@ -215,6 +215,8 @@ class RealizerLexicon:
         # above consults.
         hist.append(pick)
         del hist[:-3]
+        if pool == "user_leads" and topic and "{topic}" not in pick:
+            return f"{pick} you're {topic}."
         return pick.format(topic=topic) if "{topic}" in pick else pick
 
 

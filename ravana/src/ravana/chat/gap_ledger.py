@@ -82,6 +82,13 @@ class GapLedger:
     def __init__(self, path: Optional[str] = None) -> None:
         self.gaps: Dict[str, GapRecord] = {}
         self.path = path
+        self.counters: Dict[str, int] = {
+            "opened": 0,
+            "asked": 0,
+            "closed": 0,
+            "dormant": 0,
+        }
+        self.ask_p_know_history: List[float] = []
         if path and os.path.exists(path):
             self._load()
 
@@ -109,6 +116,7 @@ class GapLedger:
                       dependents=dependents, first_turn=turn, last_touch=turn,
                       due_at=turn)
         self.gaps[t] = g
+        self.counters["opened"] += 1
         self._save()
         return g
 
@@ -126,6 +134,8 @@ class GapLedger:
         # exponential moving estimate of progress
         g.lp_hat = 0.6 * g.lp_hat + 0.4 * float(gained)
         if gained <= 0 and g.exposures >= LP_PATIENCE and g.lp_hat < 0.2:
+            if g.status != DORMANT:
+                self.counters["dormant"] += 1
             g.status = DORMANT
         self._save()
 
@@ -133,6 +143,8 @@ class GapLedger:
         g = self.gaps.get((term or "").strip().lower())
         if g is None:
             return
+        if g.status != CLOSED:
+            self.counters["closed"] += 1
         g.status = CLOSED
         g.closed_by = by
         g.p_know = 0.95
@@ -149,6 +161,8 @@ class GapLedger:
         # spaced retry: base * 2^rung
         g.due_at = turn + BASE_DUE * (2 ** g.rung)
         if g.attempts >= MAX_ATTEMPTS or g.rung >= 3:
+            if g.status != DORMANT:
+                self.counters["dormant"] += 1
             g.status = DORMANT
         else:
             g.status = OPEN
@@ -162,6 +176,8 @@ class GapLedger:
         # Asking is not a FAILED pursuit: attempts counts non-answers. Incrementing
         # here made a single unanswered question consume the whole budget and go
         # dormant on the first refusal.
+        self.counters["asked"] += 1
+        self.ask_p_know_history.append(round(g.p_know, 3))
         g.status = ASKED
         g.last_touch = turn
         g.due_at = turn + BASE_DUE
@@ -229,7 +245,39 @@ class GapLedger:
             g = p[0]
         if g.status in (ASKED, DORMANT):
             return f"i asked about {g.term} and never got a clean answer"
-        return f"i still want to know about {g.term}"
+        return f"still curious about {g.term}"
+
+    def stats(self, turn: int = 0) -> Dict[str, object]:
+        """Return lifecycle counters and p_know bucket distribution."""
+        by_status = {OPEN: 0, ASKED: 0, DORMANT: 0, CLOSED: 0}
+        buckets = {"low": 0, "mid": 0, "high": 0}
+        asked_buckets = {"low": 0, "mid": 0, "high": 0}
+        for g in self.gaps.values():
+            by_status[g.status] = by_status.get(g.status, 0) + 1
+            b = "low" if g.p_know < 0.25 else ("high" if g.p_know > 0.75 else "mid")
+            buckets[b] += 1
+        for pk in self.ask_p_know_history:
+            b = "low" if pk < 0.25 else ("high" if pk > 0.75 else "mid")
+            asked_buckets[b] += 1
+        rows = [
+            {
+                "term": g.term,
+                "p_know": round(g.p_know, 3),
+                "gap": round(g.gap_magnitude(), 4),
+                "priority": round(self.priority(g, turn), 4),
+                "status": g.status,
+                "exposures": g.exposures,
+                "attempts": g.attempts,
+            }
+            for g in self.gaps.values()
+        ]
+        return {
+            "counters": dict(self.counters),
+            "by_status": by_status,
+            "opened_buckets": buckets,
+            "asked_buckets": asked_buckets,
+            "gaps": rows,
+        }
 
     # ── persistence ──────────────────────────────────────────────────────────
     def _save(self) -> None:

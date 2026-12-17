@@ -39,8 +39,8 @@ def test_what_should_we_learn_next_is_not_a_definition_lookup():
     assert "no definition for next" not in reply, reply
     assert "list of things the word can mean" not in reply, reply
     # either a proposal from the drive, or an honest "nothing queued"
-    assert ("pulling at me" in reply or "shall we dig" in reply
-            or "nothing is queued" in reply), reply
+    assert ("curious about" in reply or "pulling at me" in reply
+            or "shall we dig" in reply or "nothing is queued" in reply), reply
 
 
 @pytest.mark.skipif(

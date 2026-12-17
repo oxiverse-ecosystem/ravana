@@ -121,8 +121,10 @@ class SupportRouter:
     def _heuristic_hit(self, low: str) -> bool:
         if any(rx.search(low) for rx in _HEURISTIC_RE):
             return True
-        # OR-gate: a support affect word AND a question/interrogative
-        has_affect = any(w in low for w in _SUPPORT_AFFECT)
+        # OR-gate: a support affect word AND a question/interrogative.
+        # Word-token match (not substring): "downstream" must not match "down".
+        toks = set(re.findall(r"[a-z']+", low))
+        has_affect = bool(toks & _SUPPORT_AFFECT)
         has_q = low.endswith("?") or re.match(
             r"^(what|how|which|should|can|could|do|any|ways|"
             r"tips|help)\b", low)

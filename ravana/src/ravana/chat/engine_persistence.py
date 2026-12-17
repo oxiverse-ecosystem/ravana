@@ -713,11 +713,11 @@ If a concept has been corrected 3+ times, mark for priority web learning.
             }.get(fact_rel, f"your {fact_rel} is {fact_val}")
             ack = f"got it — {_rel_phrase}."
         elif _learned_claims:
-            ack = f"thanks for the correction — got it, {_learned_claims[0]}."
+            ack = f"thanks — corrected: {_learned_claims[0]}."
         elif severity > 0.6:
             ack = "noted — i'll revise my read on that."
         else:
-            ack = "got it — i'll reconsider that."
+            ack = "fair point — rethinking."
 
         # Reset user model correction flags for next turn
         self.user_model.reset_correction_flags()

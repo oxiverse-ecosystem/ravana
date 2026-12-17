@@ -201,7 +201,7 @@ def ack_word(affect: Affect, variant: int = 0) -> str:
 _IGNORANCE_STANCE: Dict[str, Sequence[str]] = {
     "strong": ("i don't have a solid grasp on", "i don't have a firm handle on"),
     "mid": ("i don't really have a handle on", "i'm honestly not sure about"),
-    "weak": ("i'm not sure about", "i don't have a clear read on"),
+    "weak": ("i'm not sure about", "not totally sure about"),
 }
 _IGNORANCE_OPENER: Dict[str, Sequence[str]] = {
     "high": ("honestly,", "to be straight with you,"),
@@ -605,3 +605,79 @@ def compose_social(act: str, affect: Optional[Affect] = None, referent: str = ""
                         appraisal=appraisal, has_history=has_history,
                         gap_strength=gap_strength, user_text=user_text)
     return SurfaceComposer().realize(plan, seed=seed)
+
+
+# ---------------------------------------------------------------------------
+# Phase 50: Levelt Conceptualizer -> PreverbalIntent
+# ---------------------------------------------------------------------------
+# A non-linguistic communicative intent emitted by reasoning/recall/comparison
+# paths before any words are chosen. Realized incrementally by short-token
+# structural assembly (and in Phase 51+, by the usage-based ConstructionStore).
+
+_REL_VERB_PHRASE: Dict[str, str] = {
+    "is_a": "are kinds of",
+    "causal": "lead to",
+    "part_of": "are part of",
+    "contrastive": "push against",
+    "analogical": "work like",
+    "temporal": "come before",
+    "semantic": "connect to",
+}
+
+
+@dataclass(frozen=True)
+class PreverbalIntent:
+    """Non-linguistic communicative intent (Levelt Conceptualizer output)."""
+    act: str                    # compare_shared | recall_miss | uncertain | disambiguate | ask_curiosity
+    target: str = ""            # primary entity/concept
+    secondary: str = ""         # secondary entity (for comparisons/pairs)
+    relation: str = ""          # relation family (is_a, causal, ...)
+    evidence: str = "none"      # none | partial | ambiguous
+    question: bool = False      # whether to invite user input
+
+
+def realize_intent(intent: PreverbalIntent,
+                   construction_store=None,
+                   speech_ledger=None,
+                   turn: int = 0) -> str:
+    """Realize a PreverbalIntent without pre-authored prose sentences.
+
+    Phase 50 provides the structural short-token realization; Phase 51+ plugs
+    `construction_store` and `speech_ledger` in for learned construction
+    selection and recency variety.
+    """
+    if construction_store is not None:
+        try:
+            picked = construction_store.realize(
+                intent, speech_ledger=speech_ledger, turn=turn
+            )
+            if picked:
+                return picked
+        except Exception:
+            pass
+
+    act = (intent.act or "").strip().lower()
+    tgt = (intent.target or "").strip()
+
+    if act == "compare_shared":
+        vp = _REL_VERB_PHRASE.get(intent.relation, _REL_VERB_PHRASE["semantic"])
+        return f"they both {vp} {tgt}." if tgt else f"they both {vp} that."
+
+    if act == "recall_miss":
+        subj = tgt or "that"
+        return f"no record of {subj} yet." + (" what was it?" if intent.question else "")
+
+    if act == "disambiguate":
+        subj = tgt or "that"
+        return f"{subj} has multiple senses — which one?"
+
+    if act == "uncertain":
+        subj = tgt or "that"
+        tail = " — your take?" if intent.question else "."
+        return f"not sure about {subj} yet{tail}"
+
+    if act == "ask_curiosity":
+        subj = tgt or "that"
+        return f"curious about {subj} — what is it?"
+
+    return tgt or ""
