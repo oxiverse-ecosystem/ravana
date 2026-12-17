@@ -12920,6 +12920,15 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 _topic = f"your {_poss.group(1)}"
             if not _topic:
                 try:
+                    _comp3 = getattr(self, "comprehender", None)
+                    if _comp3 is not None:
+                        _p3 = _comp3.parse(_cl_txt)
+                        if getattr(_p3, "focus", ""):
+                            _topic = _p3.focus
+                except Exception:
+                    _topic = ""
+            if not _topic:
+                try:
                     _tr2 = (self._curiosity_tracker()
                             if hasattr(self, "_curiosity_tracker") else None)
                     _isv3 = getattr(getattr(self, "comprehender", None), "_is_verb", None)
