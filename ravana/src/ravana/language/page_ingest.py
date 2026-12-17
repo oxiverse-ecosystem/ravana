@@ -25,6 +25,7 @@ reports/PAGE_INGEST_RESEARCH.md as the next limits, not solved here.
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -98,6 +99,81 @@ def fetch_text(url: str, timeout: int = TIMEOUT) -> Optional[str]:
         return soup.get_text(" ")
     except Exception:
         return None
+
+
+def extract_code_blocks_from_html(html: str) -> List[str]:
+    """Extract syntactically valid Python function/class blocks from HTML."""
+    if not html:
+        return []
+    blocks: List[str] = []
+    seen: set = set()
+    try:
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(html, "html.parser")
+        candidates = []
+        for tag in soup.find_all(["pre", "code"]):
+            txt = tag.get_text("\n")
+            if txt and ("def " in txt or "class " in txt):
+                candidates.append(txt)
+    except Exception:
+        candidates = re.findall(r"<(?:pre|code)[^>]*>(.*?)</(?:pre|code)>", html, re.S | re.I)
+
+    for raw in candidates:
+        # Strip common interactive prompt prefixes (>>> / ...)
+        lines = []
+        for ln in raw.replace("\r\n", "\n").splitlines():
+            if ln.startswith(">>> "):
+                lines.append(ln[4:])
+            elif ln.startswith("... "):
+                lines.append(ln[4:])
+            else:
+                lines.append(ln)
+        cleaned = "\n".join(lines).strip()
+        if not cleaned or len(cleaned) > 8000:
+            continue
+        # Trim leading prose lines before the first def/class
+        code_lines = cleaned.splitlines()
+        start = None
+        for idx, ln in enumerate(code_lines):
+            if re.match(r"^(?:def |class |@)", ln.strip()):
+                start = idx
+                break
+        if start is None:
+            continue
+        snippet = "\n".join(code_lines[start:]).strip()
+        try:
+            tree = ast.parse(snippet)
+        except SyntaxError:
+            continue
+        has_fn = any(isinstance(n, (ast.FunctionDef, ast.ClassDef)) for n in tree.body)
+        if has_fn and snippet not in seen:
+            seen.add(snippet)
+            blocks.append(snippet)
+    return blocks
+
+
+def fetch_code_snippets(url: str, timeout: int = TIMEOUT) -> Tuple[str, List[str]]:
+    """Fetch a web page and return `(page_title, valid_python_snippets)`.
+
+    Respects HTTP status codes (e.g. 403) without bypassing any gate.
+    """
+    try:
+        import requests
+        r = requests.get(
+            url,
+            timeout=timeout,
+            headers={"User-Agent": "RAVANA/1.0 (+learning)"},
+        )
+        if r.status_code != 200:
+            return "", []
+        html = r.content[:MAX_BYTES].decode("utf-8", "ignore")
+    except Exception:
+        return "", []
+    title = ""
+    m_title = re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I)
+    if m_title:
+        title = " ".join(m_title.group(1).split())[:160]
+    return title, extract_code_blocks_from_html(html)
 
 
 _NP_SKIP_DEPS = {"det", "punct", "cc", "mark", "aux", "relcl", "advcl", "ccomp",

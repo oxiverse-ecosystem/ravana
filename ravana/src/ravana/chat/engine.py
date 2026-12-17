@@ -8600,7 +8600,22 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             return "i couldn't read that page (%s)." % type(exc).__name__
         if not r.get("ok"):
             return "i couldn't read that page — %s." % r.get("reason", "no content")
+        _code_learned = 0
+        _learner = getattr(self, "_code_learner", None)
+        if _learner is not None:
+            try:
+                from ravana.language.page_ingest import fetch_code_snippets
+                _ptitle, _snippets = fetch_code_snippets(url)
+                for _snip in _snippets[:12]:
+                    _cres = _learner.learn(_snip, context_prose=_ptitle or url)
+                    _code_learned += int(_cres.get("schemas_added", 0) or 0)
+            except Exception:
+                pass
         if not r.get("facts"):
+            if _code_learned > 0:
+                self._last_strategy = "page_ingest"
+                return (f"read that page — learned {_code_learned} new reusable "
+                        "code schema(s) from its code blocks.")
             return ("i read that page but everything on it was already known, "
                     "so nothing new went in.")
         comp = getattr(self, "_prop_composer", None)
@@ -8631,10 +8646,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                                 % (n_conf, "" if n_conf == 1 else "s"))
             except Exception:
                 disagree = ""
+        _code_note = (
+            f" also learned {_code_learned} reusable code schema(s)."
+            if _code_learned > 0 else ""
+        )
         return ("read that page — %d new facts from %d words (%s per thousand), "
-                "using %d relation types.%s%s"
+                "using %d relation types.%s%s%s"
                 % (r["facts"], r["words"], r["per_1000_words"],
-                   r["relation_types"], example, disagree))
+                   r["relation_types"], example, disagree, _code_note))
 
     def _ingest_user_sentence(self, text: str) -> int:
         """Learn propositions from a declarative chat statement.
@@ -8837,6 +8856,21 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             return None
         text = user_input.strip()
         low = text.lower()
+        # ── Basal-ganglia RPE feedback via existing listener-grounding signal ──
+        _prev_syn = getattr(self, "_last_code_synthesis", None)
+        if isinstance(_prev_syn, dict):
+            self._last_code_synthesis = None
+            try:
+                _sig = float(self._listener_grounding_signal(user_input))
+            except Exception:
+                _sig = 0.0
+            _keys = [k for k in (_prev_syn.get("op_id"), _prev_syn.get("schema_id")) if k]
+            if _sig <= -0.5:
+                for _k in _keys:
+                    learner.record_feedback(_k, _prev_syn.get("goal_tokens", []), positive=False)
+            elif _sig >= 0.4:
+                for _k in _keys:
+                    learner.record_feedback(_k, _prev_syn.get("goal_tokens", []), positive=True)
         # ── detection: did the user share a code snippet? ─────────────────────
         # Structural signals (def/class/return/indent/```) are generic Python
         # markers, not phrases tuned to any probe.
@@ -8869,7 +8903,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 _code = _xc(text)
                 _learned_res = None
                 try:
-                    _learned_res = learner.learn(text)
+                    _learned_res = learner.learn(text, context_prose=text)
                 except Exception:
                     _learned_res = None
                 if _code and any(k in low for k in ("what does", "explain", "describe",
@@ -8897,13 +8931,17 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 if _learned_res is not None:
                     st = learner.graph.stats()
                     rels = ", ".join(f"{k}={v}" for k, v in sorted(st["relations"].items()))
+                    _sc_note = (
+                        f", { _learned_res.get('schemas_added', 0) } new reusable schema(s)"
+                        if _learned_res.get("schemas_added", 0) > 0 else ""
+                    )
                     return (f"learned that — {_learned_res['delta_nodes']} new code symbols, "
-                            f"{_learned_res['delta_edges']} new relations this snippet "
+                            f"{_learned_res['delta_edges']} new relations{_sc_note} this snippet "
                             f"({st['nodes']} symbols, {st['edges']} edges total: {rels}).")
             except Exception:
                 pass
             try:
-                r = learner.learn(text)
+                r = learner.learn(text, context_prose=text)
                 st = learner.graph.stats()
                 rels = ", ".join(f"{k}={v}" for k, v in sorted(st["relations"].items()))
                 # reply renders live state only — no authored prose
@@ -8947,8 +8985,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     _expl = None
                 if _expl:
                     return _expl
-        # ── detection: generate a KNOWN function/class ────────────────────────
-        gen_intent = any(p in low for p in (
+        # ── detection: generate from NL goal OR known function/class ──────────
+        from ravana.language.code_schema import parse_nl_code_goal
+        nl_goal = parse_nl_code_goal(text)
+        gen_intent = (nl_goal is not None) or any(p in low for p in (
             "generate a function", "generate function", "write a function",
             "write me a function", "code for a function", "generate the function",
             "generate a class", "write a class", "generate class",
@@ -8993,30 +9033,58 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # case-insensitive target match (queries are lowercased, stored names are not)
         known_lookup = {n.lower(): n for n in known}
         resolved = known_lookup.get(target) if target else None
-        if target is None and known:
-            # no explicit target but we know something: offer the first learned
-            resolved = known[0]
         if resolved is None:
-            # NOT LEARNED YET. Previously this returned None and the turn fell
-            # through to a generic reply that read as a CAPABILITY refusal
-            # ("i wish i could write that, but i don't have a way to act on
-            # your system"). That is wrong: the capability exists and is
-            # wired; what is missing is the knowledge. Saying so is both more
-            # honest and teachable -- it tells the user what to teach.
-            #
-            # `target` may be None when the request has no extractable name
-            # ("write a function that adds two numbers"). That is a naming gap,
-            # not a knowledge gap, and it gets a different reply -- asking for
-            # the name rather than claiming a function was not learned.
+            # Dual-process NL-to-Code synthesis (System 1 learned schema retrieval
+            # + System 2 compositional notional-machine synthesis & execution
+            # verification + Soar chunking). Only fires for function goals.
+            if nl_goal is not None and nl_goal.kind == "function":
+                try:
+                    _synth = learner.synthesize_from_nl(
+                        text, glove_fn=getattr(self, "_glove_vector", None)
+                    )
+                except Exception:
+                    _synth = None
+                if _synth is None and not getattr(self, "_offline", False):
+                    _learned_web = self._learn_code_from_web_impasse(text, nl_goal)
+                    if _learned_web > 0:
+                        try:
+                            _synth = learner.synthesize_from_nl(
+                                text, glove_fn=getattr(self, "_glove_vector", None)
+                            )
+                        except Exception:
+                            _synth = None
+                if _synth is not None:
+                    _code, _schema, _mode = _synth
+                    _op_id = _schema.ops[0] if getattr(_schema, "ops", None) else ""
+                    self._last_code_synthesis = {
+                        "goal_tokens": list(getattr(nl_goal, "action_tokens", []) or []),
+                        "op_id": _op_id,
+                        "schema_id": getattr(_schema, "schema_id", ""),
+                    }
+                    self._last_strategy = (
+                        "code_schema_synthesis"
+                        if _mode == "system1_schema"
+                        else "code_system2_synthesis"
+                    )
+                    _origin = (
+                        " (from a learned pattern)"
+                        if _mode == "system1_schema"
+                        else ""
+                    )
+                    return (
+                        f"here's a python function{_origin}:\n\n```python\n"
+                        + _code
+                        + "\n```"
+                    )
+            # NOT LEARNED YET and outside current System 2 primitives.
             try:
                 _kind = "class" if want_class else "function"
                 if target:
                     return (f"i haven't learned a {_kind} called `{target}` "
                             "yet, so i can't generate it. paste the code and "
                             "i'll learn it from what you share.")
-                return (f"i can build a {_kind} from code you've shared, but "
-                        f"this request doesn't name one. tell me the {_kind} "
-                        "name and paste the code.")
+                return (f"i couldn't synthesize that {_kind} yet from what i've learned. "
+                        "paste an example of a similar function and i'll learn the pattern.")
             except Exception:
                 return None
         try:
@@ -9026,6 +9094,48 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     + code + "\n```")
         except Exception:
             return None
+
+    def _learn_code_from_web_impasse(self, query_text: str, nl_goal) -> int:
+        """Soar impasse resolution via web search (IntentForge) -> CodeLearner.
+
+        When System 1 and System 2 cannot synthesize a function locally, search
+        via `self.search_engine` (IntentForge on localhost:4000 first), fetch
+        non-blocked pages, extract valid Python functions, and abstract them
+        into `self._code_learner` so `synthesize_from_nl` can retry.
+        """
+        se = getattr(self, "search_engine", None)
+        learner = getattr(self, "_code_learner", None)
+        if se is None or learner is None or getattr(self, "_offline", False):
+            return 0
+        tokens = list(getattr(nl_goal, "action_tokens", []) or [])
+        search_q = "python function " + (" ".join(tokens) if tokens else query_text[:80])
+        try:
+            results = se.search(search_q, max_results=5)
+        except Exception:
+            return 0
+        if not results:
+            return 0
+        added = 0
+        try:
+            from ravana.language.page_ingest import fetch_code_snippets
+        except Exception:
+            return 0
+        for item in results[:4]:
+            url = item.get("url", "") if isinstance(item, dict) else ""
+            title = item.get("title", "") if isinstance(item, dict) else ""
+            if not url or not url.startswith("http"):
+                continue
+            ptitle, snippets = fetch_code_snippets(url, timeout=6)
+            prose = " ".join(p for p in (title, ptitle, query_text) if p)
+            for snip in snippets[:6]:
+                try:
+                    res = learner.learn(snip, context_prose=prose)
+                    added += int(res.get("schemas_added", 0) or 0)
+                except Exception:
+                    continue
+            if added >= 3:
+                break
+        return added
 
     def _listener_grounding_signal(self, user_input: str) -> float:
         """Implicit listener feedback from the next user turn, in [-1, 1].
@@ -11355,31 +11465,37 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # only see a topic noun. Fail closed with a named miss when the relation is
         # absent: reciting a country blurb for "capital of peru" was the original defect.
         try:
-            from ravana.language import attribute_index as _AI
-            _atbl = getattr(self, "_attr_table", None)
-            if _atbl is None:
-                _comp = getattr(self, "_prop_composer", None)
-                if _comp is None:
-                    from ravana.language.proposition_composer import PropositionComposer
-                    _comp = PropositionComposer()
-                    self._prop_composer = _comp
-                _rows = [e for rs in (getattr(_comp, "by_subject", {}) or {}).values()
-                         for e in rs]
-                _atbl = _AI.learn(_rows)
-                self._attr_table = _atbl
-            _parsed = _AI.parse_question(user_input, _atbl)
-            if _parsed:
-                _ans = _AI.answer(user_input, "", _atbl)
-                if _ans:
-                    if getattr(self, "_trace_enabled", False):
-                        print("  [trace]   attribute answered: %r" % (_ans[:70],))
-                    return _ans
-                _attr, _owner = _parsed
-                if getattr(self, "_trace_enabled", False):
-                    print("  [trace]   attribute miss: %s of %r" % (_attr, _owner))
-                return "i know the word %r, but not %s's %s." % (_attr, _owner, _attr)
+            from ravana.language.code_schema import parse_nl_code_goal as _parse_nl_cg
+            _is_nl_code_req = _parse_nl_cg(user_input) is not None
         except Exception:
-            pass
+            _is_nl_code_req = False
+        if not _is_nl_code_req:
+            try:
+                from ravana.language import attribute_index as _AI
+                _atbl = getattr(self, "_attr_table", None)
+                if _atbl is None:
+                    _comp = getattr(self, "_prop_composer", None)
+                    if _comp is None:
+                        from ravana.language.proposition_composer import PropositionComposer
+                        _comp = PropositionComposer()
+                        self._prop_composer = _comp
+                    _rows = [e for rs in (getattr(_comp, "by_subject", {}) or {}).values()
+                             for e in rs]
+                    _atbl = _AI.learn(_rows)
+                    self._attr_table = _atbl
+                _parsed = _AI.parse_question(user_input, _atbl)
+                if _parsed:
+                    _ans = _AI.answer(user_input, "", _atbl)
+                    if _ans:
+                        if getattr(self, "_trace_enabled", False):
+                            print("  [trace]   attribute answered: %r" % (_ans[:70],))
+                        return _ans
+                    _attr, _owner = _parsed
+                    if getattr(self, "_trace_enabled", False):
+                        print("  [trace]   attribute miss: %s of %r" % (_attr, _owner))
+                    return "i know the word %r, but not %s's %s." % (_attr, _owner, _attr)
+            except Exception:
+                pass
         # ── Local-knowledge gate for "use the word X" requests ──────────────
         # Placed at the very top because the VSA-schema path below answers these
         # before any ctx exists: measured trace for "use the word zorblat in a
@@ -11426,7 +11542,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # Do not clobber a more specific strategy set inside the pre-pass
             # (code_sandbox_trace): the probe reads this label to tell which path
             # actually answered.
-            if self._last_strategy != "code_sandbox_trace":
+            if self._last_strategy not in (
+                "code_sandbox_trace",
+                "code_sandbox_calls",
+                "code_ast_explain",
+                "code_read_refused",
+                "code_schema_synthesis",
+                "code_system2_synthesis",
+            ):
                 self._last_strategy = "code_learning"
             self._last_responses.append(_code_ans)
             if len(self._last_responses) > 10:
@@ -16814,6 +16937,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 'connector_learner': (self._connector_learner.to_dict()
                                       if getattr(self._connector_learner, 'to_dict', None)
                                       else None),
+                'code_learner': (self._code_learner.to_dict()
+                                 if getattr(self._code_learner, 'to_dict', None)
+                                 else None),
                 # Phase 10-17 state
                 'sentence_schema': _sentence_schema,
                 'mean_sentence_pe': self._mean_sentence_pe,
@@ -17668,6 +17794,13 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     self._connector_learner._connector_set = _restored._connector_set
                     self._connector_learner._connector_to_rel = _restored._connector_to_rel
                     self._connector_learner._is_initialized = _restored._is_initialized
+                except Exception:
+                    pass
+
+            _code_state = state.get('code_learner')
+            if _code_state and getattr(self, '_code_learner', None) is not None:
+                try:
+                    self._code_learner.load_dict(_code_state)
                 except Exception:
                     pass
 
