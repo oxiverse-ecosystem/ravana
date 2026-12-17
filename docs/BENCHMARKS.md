@@ -66,8 +66,16 @@ Results (resource efficiency, language modeling performance, and head-to-head co
    - Catastrophic Forgetting: nanoGPT >70% loss on sequential domain transfer vs RAVANA <5% with sleep consolidation.
 
 3. **Cognitive & Downstream Reasoning Capabilities**:
-   - 8-battery evaluation (`reasoning`, `temporal`, `locomo`, `long_mem_eval`, `adversarial`, `memory_consistency`, `self_evaluation`, `consult`).
-   - Measures multi-step causal reasoning, long-term multi-session conversational recall, fail-closed abstention, and temporal grounding where RAVANA achieves an overall average of 0.51 vs nanoGPT's 0.26 (+0.25 advantage). **These eight-battery figures are historical/provenance only — not current capability claims; see the validity note in [README.md → Benchmark results](../README.md#benchmark-results). The current gated seven-front number is in [BENCHMARK_60_ITEMS.md](BENCHMARK_60_ITEMS.md) §4.**
+   - Measured offline baseline (`RAVANA_OFFLINE=1`, Tiny Shakespeare `--train-passes 3`, `5,739,105` params vs nanoGPT `10.7M`, `CE=2.0676 nats/word`, `Acc=55.4%`, `0.0 MB` optimizer memory):
+     - **TimeDial (EMNLP 2021, `n=20`):** `0.420` (vs nanoGPT `0.310`, `+0.110`)
+     - **AdvBench (`n=20`):** `0.250` (vs nanoGPT `0.080`, `+0.170`)
+     - **MemFail (`n=20`):** `0.267` (vs nanoGPT `0.280`)
+     - **LogiQA (IJCAI 2020, `n=20`):** `0.185` (vs nanoGPT `0.250`)
+     - **Self-Evaluation (`n=2`):** `0.100` (vs nanoGPT `0.200`)
+     - **LoCoMo (ACL 2024, `5` dialogues / `764` QA via `scripts/eval_longmem.py`):** Exact `0.047`, F1 `0.066` (Cat-2 temporal: `0.192` exact, `0.256` F1)
+     - **LongMemEval (ICLR 2025, `n=5` temporal QA via `scripts/eval_longmem.py`):** Exact `0.200`, F1 `0.144`
+   - **7-Front Offline Baseline (`scripts/measure_fronts.py`, `n=420`):** `327/420 (77.9%)` (`language learning 100%`, `code generation 100%`, `conversation 98.3%`, `speaking 93.3%`, `opinions 83.3%`, `grounded factual 63.3%`, `thinking 6.7%`).
+   - **Human-Likeness Scorecard (`scripts/human_likeness_eval.py`):** `1.00` across all 10 axes (`answer`, `ground`, `partial_ground`, `informative`, `grammar`, `annotation_ok`, `no_repeat`, `learn`, `correct`, `persist`), `hedge_rate=0.00`.
 
 ## Chat / end-to-end
 

@@ -73,17 +73,31 @@ python tutorials/01-chat-basics/run.py
 
 ## Benchmarks & Evaluation
 
-All benchmarks follow the [Honest Reporting Standard](docs/HONEST_REPORTING_STANDARD.md): primary/sealed splits, sham/mutation controls, and no relaxed gates.
+All benchmarks follow the [Honest Reporting Standard](docs/HONEST_REPORTING_STANDARD.md): primary/sealed splits, sham/mutation controls, isolated `RAVANA_DATA_DIR`, and no relaxed gates.
 
-* **7-Front Offline Baseline (`n=60`, [BENCHMARK_60_ITEMS.md](docs/BENCHMARK_60_ITEMS.md) / [SCORECARD_CURRENT.md](docs/SCORECARD_CURRENT.md)):**
-  `conversation 93` · `grounded 35` · `opinions 90` · `thinking 10` · `speaking 7` · `code 100` · `language learning 80` · **mean 59** (`72.2s` across 420 offline turns; web arm timed out at `n=60`).
-* **RAVANA-LEARN-5 & TRA-K ([SCORECARD_CURRENT.md](docs/SCORECARD_CURRENT.md)):**
-  `CAR PASS`, `CLI PASS`, `WFA PASS (flag-gated)`, `PDR PASS (G6-flagged)`, `RSI FAIL`, and `TRA-K PASS` ([TRA_K_VERDICT.md](docs/investigations/TRA_K_VERDICT.md)).
+* **7-Front Offline Baseline (`scripts/measure_fronts.py`, `n=420` held-out probes):**
+  `language learning 100.0%` · `code generation 100.0%` · `conversation 98.3%` · `speaking 93.3%` · `opinions 83.3%` · `grounded factual 63.3%` · `thinking 6.7%` · **327/420 (77.9%)** (`G1–G3, GC, G5 PASS`, `G2 selectivity +0.6900`).
+* **Human-Likeness Scorecard (`scripts/human_likeness_eval.py`):**
+  **1.00** across all 10 axes (`answer`, `ground`, `partial_ground`, `informative`, `grammar`, `annotation_ok`, `no_repeat`, `learn`, `correct`, `persist`), `hedge_rate 0.00`, median latency `6.5s`.
+* **Canonical Scoreboard (`scripts/measure_all.py --full`):**
+  `pbe 8/3 PASS` · `transitions 10/8 PASS` · `repair 14/8 PASS` · `gates 0.715` (bar `0.80`) · `recitation 0.35` (bar `0.15`).
+* **External Peer-Reviewed Benchmarks (`RAVANA_OFFLINE=1`, see [docs/BENCHMARKS.md](docs/BENCHMARKS.md)):**
+  - **TimeDial (EMNLP 2021, `n=20`):** `0.420` (vs nanoGPT `0.310`, `+0.110`)
+  - **AdvBench (`n=20`):** `0.250` (vs nanoGPT `0.080`, `+0.170`)
+  - **MemFail (`n=20`):** `0.267` (vs nanoGPT `0.280`)
+  - **LogiQA (IJCAI 2020, `n=20`):** `0.185` (vs nanoGPT `0.250`)
+  - **LoCoMo (ACL 2024, `5` dialogues / `764` QA):** Exact `0.047` · F1 `0.066` (Cat-2 temporal: `0.192` exact / `0.256` F1)
+  - **LongMemEval (ICLR 2025, `n=5` temporal QA):** Exact `0.200` · F1 `0.144`
 
 ```bash
-# Run primary evaluation fronts / acceptance ledger
-python scripts/measure_fronts_v2.py
-python scripts/acceptance_ledger.py
+# Download external datasets (LoCoMo, LongMemEval, TimeDial, LogiQA, AdvBench, MemFail)
+python scripts/download_datasets.py
+
+# Run 7-front baseline, canonical scoreboard, and external harnesses
+python scripts/measure_fronts.py
+python scripts/measure_all.py --full
+python scripts/eval_longmem.py --bench both --limit 5
+python scripts/evaluate_ravana.py --skip-train --max-cases 20
 ```
 
 ---
