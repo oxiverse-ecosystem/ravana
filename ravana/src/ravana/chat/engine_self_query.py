@@ -2163,10 +2163,14 @@ class SelfQueryMixin:
         # alternation now includes "think"/"thinking" so the bare verb form is
         # also caught. Structural (opinion-verb + on/about/of), no per-topic
         # table.
-        if _self_introspect and re.search(
-                r"\b(your|you)\s+(?:honest\s+)?(take|view|opinion|stance|"
-                r"read|thoughts?|think|thinking|thought)\s+"
-                r"(on|about|of|regarding|toward)\b", t):
+        if _self_introspect and (
+                re.search(
+                    r"\b(your|you)\s+(?:honest\s+)?(take|view|opinion|stance|"
+                    r"read|thoughts?|think|thinking|thought)\s+"
+                    r"(on|about|of|regarding|toward)\b", t)
+                or (re.match(r"^(?:do|would|did)\s+you\s+(?:think|believe|suppose|feel)\b", t)
+                    and not re.search(r"\b(?:yourself|your\s+own|who\s+you\s+are)\b", t))
+        ):
             _self_introspect = None
         if _self_introspect:
             # R2 (round 2026-08-18T0937Z): do NOT deflect a genuine USER-recall

@@ -1052,13 +1052,18 @@ class DorsalArgumentParser:
         aux = ch.get("aux", "")
         imperative = bool(toks and toks[0] in _IMPERATIVE_VERBS)
 
-        # Wh-causal-subject questions ("what causes coral bleaching?"): `what` is
-        # the wh-subject, `causes` is the causal verb, and the rest is the event/NP
-        # — never `agent="causes coral", predicate="bleach"`.
+        # Wh-causal-subject questions ("what causes coral bleaching?",
+        # "what controls sleep?"): `what` is the wh-subject, `toks[1]` is the
+        # 3sg transitive verb, and the rest is the patient/object NP.
         if (len(toks) >= 3 and toks[0] == "what"
-                and toks[1] in ("causes", "cause", "makes", "make",
-                                "triggers", "trigger", "drives", "drive")):
-            predicate = toks[1]
+                and (toks[1] in ("causes", "cause", "makes", "make",
+                                 "triggers", "trigger", "drives", "drive")
+                     or (toks[1].endswith("s")
+                         and not toks[1].endswith(("ss", "us", "is", "ness", "less", "ous", "ics", "sis"))
+                         and toks[1] not in _AUXILIARIES
+                         and toks[1] not in _PRONOUNS
+                         and toks[2] not in _AUXILIARIES))):
+            predicate = _normalize_verb(toks[1])
             _rest = [t for t in toks[2:] if t not in ("to", "happen", "occur")]
             if _rest:
                 agent = " ".join(_rest)

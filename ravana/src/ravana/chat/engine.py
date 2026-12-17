@@ -9034,10 +9034,21 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         known_lookup = {n.lower(): n for n in known}
         resolved = known_lookup.get(target) if target else None
         if resolved is None:
+            # An explicitly named symbol that was never taught and carries no
+            # behavioral specification (arity / param_types / examples) must
+            # decline honestly rather than confabulating an unrelated body.
+            _has_spec = bool(
+                nl_goal is not None and (
+                    getattr(nl_goal, "arity", None) is not None
+                    or getattr(nl_goal, "param_types", None)
+                    or getattr(nl_goal, "examples", None)
+                )
+            )
             # Dual-process NL-to-Code synthesis (System 1 learned schema retrieval
             # + System 2 compositional notional-machine synthesis & execution
             # verification + Soar chunking). Only fires for function goals.
-            if nl_goal is not None and nl_goal.kind == "function":
+            if (nl_goal is not None and nl_goal.kind == "function"
+                    and (target is None or _has_spec)):
                 try:
                     _synth = learner.synthesize_from_nl(
                         text, glove_fn=getattr(self, "_glove_vector", None)

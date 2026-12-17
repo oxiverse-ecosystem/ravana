@@ -1331,6 +1331,14 @@ def main():
     
     if not args.skip_train or not os.path.exists(SNAPSHOT_PATH):
         print("  Initializing engine and training...")
+        _shakespeare_path = os.path.join(_proj_root, "data", "corpora", "tiny_shakespeare.txt")
+        if not os.path.exists(_shakespeare_path):
+            print("  [Dataset] tiny_shakespeare.txt missing — running download_datasets.py --only tiny_shakespeare...")
+            import subprocess
+            subprocess.run(
+                [sys.executable, os.path.join(_proj_root, "scripts", "download_datasets.py"), "--only", "tiny_shakespeare"],
+                check=True,
+            )
         engine = CognitiveChatEngine(dim=64, seed=42, baby_mode=True,
                                       user_suffix="_shakespeare_eval")
         engine.stop_background_learning()
