@@ -256,10 +256,33 @@ def summarize(cases: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def _diff(a: str, b: str) -> int:
+    """Per-category delta between two traces (b - a)."""
+    sa, sb = summarize(load_cases(a)), summarize(load_cases(b))
+    print(f"A {a}\n  n={sa['n']} exact={sa['exact']} f1={sa['f1']}")
+    print(f"B {b}\n  n={sb['n']} exact={sb['exact']} f1={sb['f1']}")
+    cats = sorted(set(sa["by_category"]) | set(sb["by_category"]))
+    print(f"\n{'category':>12} {'nA':>4} {'nB':>4} {'exactA':>8} {'exactB':>8} "
+          f"{'Δexact':>8} {'f1A':>7} {'f1B':>7} {'Δf1':>7}")
+    for c in cats:
+        ca = sa["by_category"].get(c, {"n": 0, "exact": 0.0, "f1": 0.0})
+        cb = sb["by_category"].get(c, {"n": 0, "exact": 0.0, "f1": 0.0})
+        print(f"{c:>12} {ca['n']:>4} {cb['n']:>4} {ca['exact']:>8.3f} "
+              f"{cb['exact']:>8.3f} {cb['exact'] - ca['exact']:>+8.3f} "
+              f"{ca['f1']:>7.3f} {cb['f1']:>7.3f} {cb['f1'] - ca['f1']:>+7.3f}")
+    print(f"\nshapes A: {sa['shapes']}\nshapes B: {sb['shapes']}")
+    return 0
+
+
 def _main(argv: list) -> int:
     if not argv:
         print(__doc__)
         return 2
+    if argv[0] == "--diff":
+        if len(argv) < 3:
+            print("usage: bench_trace.py --diff <traceA> <traceB>")
+            return 2
+        return _diff(argv[1], argv[2])
     cases = load_cases(argv[0])
     s = summarize(cases)
     print(json.dumps(s, indent=1))
