@@ -220,6 +220,19 @@ attributable — possible only if source lives on the record.
 
 ---
 
+## Stage results (measured, 2026-12-18)
+
+| Stage | Gate | Result |
+|---|---|---|
+| 0 — engram id + speaker + occurrence set | paraphrase→1 / discontinuity→2 / 17→17 / wrong-speaker 0 | **pass** (10 tests) |
+| 1a — typed answers (count) | computed count, unbound when absent | **pass** on the probe (`3 times`; `None` for a thing never mentioned) |
+| 1b — time answers | span/relation computed | **partial**: arithmetic + dispatch correct, but the engine path abstains whenever the anchor is not uniquely supported — anchor→**event** binding is missing (stage 1c) |
+| 3 — eviction by information | Cat-1 off `0/32` | **FAIL / null**: LoCoMo cats 1/3/4 `exact 0.0087` — `cat-1 0/32, cat-3 0/13, cat-4 1/70`, **identical to the pre-change baseline** (`scratch/cat4_baseline_cd19ad10.json`). Capacity was not the binding constraint for Cat-1. |
+
+**What the null result means.** Eviction is now correct (redundancy→salience→distinctiveness→recency) and the capacity overshoot bug is fixed, but Cat-1 did not move, so the loss is not "session 1 was deleted". The next hypothesis is **record selection**: `_retrieve_episodic` returns a record, and a wrong record cannot be answered correctly however good the store is. That is falsifiable with the recall evidence now written into every trace (`_last_recall`: path, cues, coverage, winner, runners-up) — a traced LoCoMo run is running to supply it.
+
+Do not re-tune the eviction policy to chase Cat-1: the measurement says it is not the constraint.
+
 ## Staging (each stage is one commit with its own falsifier)
 
 | Stage | Content | Files | Bar |
