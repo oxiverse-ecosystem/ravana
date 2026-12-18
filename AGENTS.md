@@ -32,3 +32,58 @@ Every change must pass the deciding test:
    - Run `uv run python -m pytest tests/unit/test_no_silent_dead_code.py -q` and targeted unit tests **serially** (never run pytest concurrently — SQLite stores will lock).
    - Re-run `scripts/chat_probe.py` and `scripts/template_audit.py` to confirm templates did not regress.
    - Isolate probes with `RAVANA_DATA_DIR` pointing to a temp directory so test/probe runs never pollute the live knowledge store.
+
+---
+
+## 3. Commit Doctrine: Benchmarks Travel With the Commit
+
+Every commit is a claim, and every claim needs a number. **No commit lands
+without new benchmark evidence in `README.md` and in the benchmark files.**
+
+### Required in every non-docs commit
+1. **`README.md` → `## Benchmarks & Evaluation`** updated with the *current*
+   numbers for every front/benchmark the change touches: value, delta vs. the
+   prior baseline (`old → new`), `n`, `seed`, split, and 95% CI where the n is
+   small. Regressions and flat results are reported with the same prominence as
+   wins — an unmeasured commit is worse than a bad number.
+2. **Benchmark artifact committed alongside the code**, in whichever of these
+   the change touches:
+   - `docs/BENCHMARKS.md` — harness/entrypoint or methodology changes.
+   - `docs/SCORECARD_CURRENT.md` / `docs/ACCEPTANCE_LEDGER.md` — canonical
+     scoreboard and gate/ledger deltas.
+   - `reports/*.json` + `reports/*.md` — raw per-run result pairs (both files;
+     the JSON is the source of truth, the MD is the readable diff).
+   - `data/benchmarks/` / `data/benchmarks_external/` — new datasets or
+     regenerated splits/expected outputs.
+   - `pre_registered/` — when the change is hypothesis-driven: the hypothesis,
+     metric, and pass/fail bar must be committed *before* the run.
+
+### Benchmark rules
+- **Same-command reproducibility:** the committed number must come with the
+  exact invocation (`RAVANA_OFFLINE=1`, `seed=42`, isolated `RAVANA_DATA_DIR`)
+  so anyone can re-derive it. Benchmarks run through `scripts/measure_fronts.py`,
+  `scripts/measure_all.py --full`, `scripts/evaluate_ravana.py`, or the external
+  harnesses — never an ad-hoc throwaway probe that only exists in your shell.
+- **No silent gate movement.** Bars, splits, seeds, and `grade()` semantics are
+  frozen per run. A commit that changes a bar or a grader is a benchmark commit
+  itself and must state `old bar → new bar` plus the rationale in `README.md`
+  and `docs/ACCEPTANCE_LEDGER.md`.
+- **No number without a baseline.** New benchmarks must also be run against the
+  prior commit (or nanoGPT / sham controls where the harness defines them), so
+  the delta is measured, not asserted.
+- **Never delete or mute a failing row** to make the suite green. Fix it, or
+  record it as a known failure with its number.
+- **Docs-only / whitespace-only commits** are the only exception: state
+  `no benchmark delta (docs-only)` in the commit body rather than omitting the
+  section silently.
+
+### Commit message shape
+```
+<area>: <what changed>
+
+Benchmarks (README.md § Benchmarks & Evaluation):
+  <front/benchmark>: <old> → <new> (n=<n>, seed=<s>, <split>)
+  <new benchmark>: <value> (baseline <value>, delta <±>)
+Artifacts: reports/<name>.json, docs/BENCHMARKS.md, README.md
+Repro: <exact command(s) run>
+```
