@@ -619,6 +619,20 @@ class MemoryMixin:
             return self._answer_typed_time(user_input, plan)
         if plan.target_type != CARDINALITY:
             return None
+        # EVENT COUNT vs STATE QUANTITY. "How many times did I fix the fence" counts
+        # events; "how many hives do I have now" asks for a stored value, and a count
+        # of mentions is the wrong answer to it. Measured regression: a hive count
+        # corrected to "seven" was answered "2 times" — the two occurrence mentions,
+        # not the value. Possessive predicates defer to the fact/count-correction
+        # paths; only an explicit occurrence question ("how many times") may count.
+        _ql_tc = (user_input or "").lower()
+        if not re.search(r"\bhow\s+many\s+times\b", _ql_tc):
+            _resid_tc = re.search(
+                r"\b(?:do|does|did|have|has|had|can|could|would|will)\s+"
+                r"(?:i|we|you)\b\s*(.*)$", _ql_tc)
+            _vtc = (_resid_tc.group(0) if _resid_tc else _ql_tc)
+            if re.search(r"\b(have|has|had|got|own|owns|keep|keeps|hold)\b", _vtc):
+                return None
         buf = getattr(self, "hippocampal_buffer", None)
         if buf is None:
             return None
