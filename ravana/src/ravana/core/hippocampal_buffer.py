@@ -53,6 +53,15 @@ class FactTriple:
     # are read out as cos(c_now, encoding_context), so they survive missing or
     # coarse timestamps — exactly where a date read-off fails.
     encoding_context: Optional[Any] = None
+    # Engram identity and source (docs/IMPLEMENTATION_PLAN_MEMORY.md stage 0).
+    # engram_id: the event this record belongs to, minted at the last boundary by
+    # SituationModel. said_by: WHO uttered it — a key component, distinct from
+    # `subject` (the fact's referent). "Caroline loves painting" said by Melanie is
+    # Melanie's turn carrying Caroline's fact; collapsing the two cost LoCoMo
+    # Cat-4 5/70 -> 1/70. Source monitoring then REJECTS on fields already here
+    # (Johnson, Hashtroudi & Lindsay 1993) instead of scanning content.
+    engram_id: Optional[int] = None
+    said_by: str = ""
 
 
 @dataclass
@@ -76,6 +85,36 @@ class HippocampalBuffer:
         self._all_facts: List[FactTriple] = []  # Flat list for decay/consolidation
         self._turn_counter: int = 0
         self._recent_retrievals: Set[str] = set()
+        # Occurrence registry (plan stage 0): engram_id -> {normalised utterance}.
+        # A SET, not a counter, so identical content inside one episode counts once
+        # and a count is |set| at read time rather than an increment kept in step
+        # by hand.
+        self.occurrences: Dict[int, Set[str]] = {}
+        # Records written without an engram id. The engine stamps one on every
+        # path it owns; this counter exists so a test can assert it stays 0 instead
+        # of the absence being silent (plan stage 0: an unattributed record must
+        # not silently exist).
+        self.unattributed_writes: int = 0
+
+    # ── occurrence API (counting reads the SET; it never increments) ────────
+    def occurrence_set(self, engram_id: Optional[int] = None
+                       ) -> Set[Tuple[int, str]]:
+        """Distinct occurrences as (engram_id, normalised utterance) pairs.
+
+        The pair IS the event identity: the same words in a different episode are
+        a different occurrence, and the same words twice in one episode are one
+        (Kahneman, Treisman & Gibbs 1992 — re-viewing a file is not a new file).
+        Returning texts alone would collapse those two cases into one, which is
+        exactly the double-count / under-count confusion the registry exists to
+        prevent.
+        """
+        if engram_id is None:
+            return {(e, t) for e, s in self.occurrences.items() for t in s}
+        _e = int(engram_id)
+        return {(_e, t) for t in self.occurrences.get(_e, set())}
+
+    def occurrence_count(self, engram_id: Optional[int] = None) -> int:
+        return len(self.occurrence_set(engram_id))
 
     def advance_turn(self):
         """Advance turn counter and apply decay to unrehearsed facts."""
@@ -87,7 +126,9 @@ class HippocampalBuffer:
               session_date: Optional["datetime"] = None,
               absolute_date: Optional["datetime"] = None,
               user_fact: bool = False,
-              encoding_context: Optional[Any] = None):
+              encoding_context: Optional[Any] = None,
+              engram_id: Optional[int] = None,
+              said_by: str = ""):
         """Store a factual assertion in the hippocampal buffer.
 
         If the same (subject, predicate, object) triple already exists,
@@ -145,6 +186,14 @@ class HippocampalBuffer:
                 existing.session_date = session_date
             if absolute_date is not None and existing.absolute_date is None:
                 existing.absolute_date = absolute_date
+            # A rehearsal inside a DIFFERENT event is still a second occurrence,
+            # so the occurrence registry is updated on this branch too — putting it
+            # only on the "new record" branch meant a repeat in a new engram
+            # silently vanished from the count.
+            if engram_id is not None:
+                self.occurrences.setdefault(int(engram_id), set()).add(obj_lower)
+            else:
+                self.unattributed_writes += 1
             # Ensure it's indexed under all keys
             for key in all_keys:
                 if existing not in self.facts.get(key, []):
@@ -161,7 +210,20 @@ class HippocampalBuffer:
                 absolute_date=absolute_date,
                 user_fact=user_fact,
                 encoding_context=encoding_context,
+                engram_id=engram_id,
+                said_by=(said_by or "").strip().lower(),
             )
+            # OCCURRENCE REGISTRY (plan stage 0): the same function that mints a
+            # record is the only increment site, so a count can never diverge from
+            # identity (Gallistel & Gelman 1992 - counting is a process, not a
+            # lookup). Identity is (engram, normalised content): repeating one
+            # event inside an unbroken episode does not open a new file
+            # (Kahneman, Treisman & Gibbs 1992), while the same wording in a
+            # different engram does.
+            if engram_id is not None:
+                self.occurrences.setdefault(int(engram_id), set()).add(obj_lower)
+            else:
+                self.unattributed_writes += 1
             # Index under all keys for multi-alias lookup
             for key in all_keys:
                 self.facts[key].append(fact)

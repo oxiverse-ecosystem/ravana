@@ -3391,6 +3391,43 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     _chrono.observe(_enc_ctx)
             except Exception:
                 _enc_ctx = None
+            # STAGE 0 addressing (docs/IMPLEMENTATION_PLAN_MEMORY.md): the event
+            # this assertion belongs to, and who said it. Both are keys, not
+            # decorations — no engram means no event scoping, and no said_by means
+            # the fact is unattributable however it is retrieved.
+            _engram_id = None
+            _said_by = ""
+            try:
+                # _situation_state() CREATES the model on first use; reading the
+                # attribute directly left the first turns unattributed, which the
+                # smoke test caught as engram=None.
+                _sm0 = (self._situation_state()
+                        if hasattr(self, "_situation_state")
+                        else getattr(self, "_situation", None))
+                _engram_id = getattr(getattr(_sm0, "frame", None),
+                                     "frame_id", None)
+            except Exception:
+                _engram_id = None
+            try:
+                # Speakers arrive capitalised ("Caroline: ...") on a transcript
+                # turn but lowercased after normalisation, so accept both.
+                _spk_m = re.match(r"^\s*([A-Za-z][a-z]{2,15})\s*:\s+\S",
+                                  user_input or "")
+                if _spk_m:
+                    _said_by = _spk_m.group(1).lower()
+                elif re.match(r"^\s*i\b", (user_input or "").lower()):
+                    _said_by = "user"
+                if not _said_by:
+                    # A normalised transcript turn loses its colon but keeps the
+                    # speaker as the first token ("caroline has been painting").
+                    # Attribution uses the engine's tracked speaker set, not a
+                    # roster of names.
+                    _toks = re.split(r"[\s:,]+", (user_input or "").strip().lower(), 1)
+                    _spks = getattr(self, "_dialogue_speakers", None) or set()
+                    if _toks and _toks[0] in _spks:
+                        _said_by = _toks[0]
+            except Exception:
+                _said_by = ""
             self.hippocampal_buffer.store(
                 subject=subj,
                 predicate="is_about",
@@ -3401,6 +3438,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 absolute_date=_abs_date,
                 user_fact=_is_user_fact,
                 encoding_context=_enc_ctx,
+                engram_id=_engram_id,
+                said_by=_said_by,
             )
             # CA3-style pair binding: bind consecutive content-word pairs
             # from the utterance. One exposure creates a retrievable trace.
@@ -10156,6 +10195,24 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             st = getattr(self, "_focus_state", None)
             if st is not None:
                 topic = (st.topic or "") or (st.entity or "")
+            # The relation must describe WHAT IS HAPPENING, not how the turn is
+            # phrased. Measured: relation came from the question's surface type
+            # (what_is/how/compare), so the forward model segmented on phrasing
+            # changes and its "events" were question shapes. A situation model is
+            # indexed on content dimensions (Zwaan & Radvansky 1998), so prefer the
+            # utterance's own parsed predicate/agent and fall back to the qtype
+            # label only when the parse yields nothing.
+            try:
+                _p = self.comprehender.parse(user_text)
+                _pred = (getattr(_p, "predicate", "") or "").strip().lower()
+                _agent = ((getattr(_p, "agent", "") or "")
+                          or (getattr(_p, "theme", "") or "")).strip().lower()
+                if _pred:
+                    relation = _pred
+                if _agent:
+                    topic = _agent
+            except Exception:
+                pass
             self._situation_last = sm.observe(relation, topic, "")
         except Exception:
             pass

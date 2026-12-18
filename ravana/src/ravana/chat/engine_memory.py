@@ -651,6 +651,29 @@ class MemoryMixin:
                     _durations = _dg.extract_durations(t)
             except Exception:
                 _durations = []
+        # STAGE 0: the open event's id and the speaker of this turn.
+        # `_record_episode` runs at the top of the turn, so the engram here is the
+        # frame currently open — the event the utterance belongs to. If the
+        # situation model is unavailable the id is None, which the buffer records
+        # as an unattributed write rather than guessing an event.
+        _engram = None
+        try:
+            _ss = getattr(self, "_situation_state", None)
+            _sm = _ss() if callable(_ss) else getattr(self, "_situation", None)
+            _engram = getattr(getattr(_sm, "frame", None), "frame_id", None)
+        except Exception:
+            _engram = None
+        _said_by = ""
+        _m_spk = re.match(r"^\s*([A-Za-z][a-z]{2,15})\s*:\s+\S", t)
+        if _m_spk:
+            _said_by = _m_spk.group(1).lower()
+        elif re.match(r"^\s*i\b", t.lower()):
+            _said_by = "user"
+        if not _said_by:
+            _toks = re.split(r"[\s:,]+", t.strip().lower(), 1)
+            _spks = getattr(self, "_dialogue_speakers", None) or set()
+            if _toks and _toks[0] in _spks:
+                _said_by = _toks[0]
         rec = {
             "text": t,
             "ts": _time.time(),
@@ -662,6 +685,12 @@ class MemoryMixin:
             "event_date": _ev_dt,
             "event_precision": _ev_prec,
             "durations": _durations,
+            # STAGE 0 (docs/IMPLEMENTATION_PLAN_MEMORY.md): the event this turn
+            # belongs to, and WHO said it. Both are key fields, not decorations —
+            # without the engram no query can be scoped to an event, and without
+            # said_by a fact is unattributable no matter how it is retrieved.
+            "engram_id": _engram,
+            "said_by": _said_by,
         }
         self._episodic_transcript.append(rec)
         if len(self._episodic_transcript) > 100:
@@ -676,7 +705,8 @@ class MemoryMixin:
                 text=t, turn_index=self.turn_count, ts=rec["ts"],
                 content_hash=_hash, facts=rec["facts"], topic=_topic,
                 session_date=_sd, event_date=_ev_dt,
-                event_precision=_ev_prec, durations=_durations))
+                event_precision=_ev_prec, durations=_durations,
+                engram_id=_engram, said_by=_said_by))
         except Exception:
             pass
 

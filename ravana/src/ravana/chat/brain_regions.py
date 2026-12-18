@@ -320,6 +320,9 @@ class Episode:
     event_date: Optional[Any] = None
     event_precision: str = ""
     durations: List[str] = field(default_factory=list)
+    # Stage 0 addressing: which event this turn belongs to, and who said it.
+    engram_id: Optional[int] = None
+    said_by: str = ""
 
 
 class EpisodicIndex:
