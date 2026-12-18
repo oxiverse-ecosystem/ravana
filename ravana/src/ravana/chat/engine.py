@@ -10221,11 +10221,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
     def _mine_user_facts_if_first_person(self, user_input: str) -> None:
         """Mine personal facts into `user_model` only for first-person turns.
 
-        Third-person multi-speaker turns (`"Caroline: I'm a big fan..."`)
-        register the speaker in `_dialogue_speakers` and skip first-person
-        user-profile mining so speaker attributes never leak into `"i"`.
+        Third-person multi-speaker turns (`"Caroline: I'm keen on counseling..."`)
+        register the speaker in `_dialogue_speakers` and perform TPJ deictic
+        binding into `self._person_facts[speaker]` (predicate, object, text)
+        without leaking into the user's `"i"` profile.
         """
-        m = re.match(r"^\s*([A-Z][a-z]{1,20}):\s+\S", user_input or "")
+        m = re.match(r"^\s*([A-Z][a-z]{1,20}):\s+(.+)$", user_input or "", re.DOTALL)
         spk = m.group(1).lower() if m else ""
         if spk and spk not in {
             "user", "assistant", "system", "context", "question",
@@ -10234,6 +10235,23 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if not hasattr(self, "_dialogue_speakers") or self._dialogue_speakers is None:
                 self._dialogue_speakers = set()
             self._dialogue_speakers.add(spk)
+            if not hasattr(self, "_person_facts") or self._person_facts is None:
+                self._person_facts = {}
+            body = m.group(2).strip()
+            comp = getattr(self, "comprehender", None)
+            if comp is not None and body:
+                try:
+                    for sent in re.split(r"[.!?]+", body):
+                        sent = sent.strip()
+                        if len(sent.split()) < 3:
+                            continue
+                        p = comp.parse(sent)
+                        pred = getattr(p, "predicate", "") or ""
+                        obj = (getattr(p, "theme", "") or getattr(p, "focus", "") or "").strip()
+                        if pred and obj and obj.lower() != spk:
+                            self._person_facts.setdefault(spk, []).append((pred, obj, sent))
+                except Exception:
+                    pass
             return
         self.user_model.mine_personal_facts(user_input)
 

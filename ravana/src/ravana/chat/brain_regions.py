@@ -317,6 +317,9 @@ class Episode:
     facts: Dict[str, str] = field(default_factory=dict)
     topic: str = ""
     session_date: Optional[Any] = None
+    event_date: Optional[Any] = None
+    event_precision: str = ""
+    durations: List[str] = field(default_factory=list)
 
 
 class EpisodicIndex:

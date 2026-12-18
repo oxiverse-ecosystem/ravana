@@ -179,6 +179,17 @@ class DateGrounder:
             return GroundedDate(
                 self._shift(session_date, unit, -n),
                 unit if unit != "day" else "day", phrase)
+        # "for [about/around/nearly/over] N <unit>(s)" -> state started N units ago
+        m = re.search(
+            r"\bfor\s+(?:about\s+|around\s+|nearly\s+|over\s+)?"
+            r"(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
+            r"eleven|twelve)\s+(year|month|week|day)s?\b", p)
+        if m and _HAVE_DATEUTIL:
+            n = _num(m.group(1)) or 1
+            unit = m.group(2)
+            return GroundedDate(
+                self._shift(session_date, unit, -n),
+                unit if unit != "day" else "day", phrase)
         m = re.search(
             r"\b(?:in|after)\s+(\d+|a|an|one|two|three|four|five|six|seven|"
             r"eight|nine|ten|eleven|twelve)\s+(year|month|week|day)s?\b", p)
@@ -373,6 +384,19 @@ class DateGrounder:
             return GroundedDate(anchor + direction * delta, "day", phrase)
 
         return None
+
+    def extract_durations(self, text: str) -> list:
+        """Extract duration / elapsed-interval phrases (e.g. '4 years',
+        '10 years ago', 'about 2 months') from an utterance."""
+        if not text:
+            return []
+        pat = re.compile(
+            r"\b(?:about\s+|around\s+|nearly\s+|over\s+)?"
+            r"(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+            r"\s+(?:year|month|week|day)s?(?:\s+ago)?\b",
+            re.IGNORECASE,
+        )
+        return [m.group(0).strip() for m in pat.finditer(text)]
 
     def _shift(self, base: datetime, unit: str, n: int) -> datetime:
         if unit == "week":

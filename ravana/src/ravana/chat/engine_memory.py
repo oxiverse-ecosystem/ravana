@@ -633,6 +633,24 @@ class MemoryMixin:
         except Exception:
             _topic = ""
         _hash = hashlib.md5(t.lower().encode("utf-8", "ignore")).hexdigest()[:12]
+        _sd = getattr(self, "_current_session_date", None)
+        _ev_dt = _sd
+        _ev_prec = ""
+        _durations = []
+        _dg = getattr(self, "_date_grounder", None)
+        if _dg is not None:
+            try:
+                _gd = _dg.ground_utterance(t, _sd)
+                if _gd is not None:
+                    _ev_dt = _gd.dt
+                    _ev_prec = getattr(_gd, "precision", "") or ""
+            except Exception:
+                pass
+            try:
+                if hasattr(_dg, "extract_durations"):
+                    _durations = _dg.extract_durations(t)
+            except Exception:
+                _durations = []
         rec = {
             "text": t,
             "ts": _time.time(),
@@ -640,7 +658,10 @@ class MemoryMixin:
             "facts": self._mine_episodic_facts(t),
             "turn_index": self.turn_count,   # monotonic temporal index
             "content_hash": _hash,
-            "session_date": getattr(self, "_current_session_date", None),
+            "session_date": _sd,
+            "event_date": _ev_dt,
+            "event_precision": _ev_prec,
+            "durations": _durations,
         }
         self._episodic_transcript.append(rec)
         if len(self._episodic_transcript) > 100:
@@ -654,7 +675,8 @@ class MemoryMixin:
             self._episodic_indexer.add(Episode(
                 text=t, turn_index=self.turn_count, ts=rec["ts"],
                 content_hash=_hash, facts=rec["facts"], topic=_topic,
-                session_date=rec["session_date"]))
+                session_date=_sd, event_date=_ev_dt,
+                event_precision=_ev_prec, durations=_durations))
         except Exception:
             pass
 
@@ -3016,6 +3038,9 @@ class MemoryMixin:
                         "turn_index": getattr(ep, "turn_index", 0),
                         "content_hash": getattr(ep, "content_hash", ""),
                         "session_date": getattr(ep, "session_date", None),
+                        "event_date": getattr(ep, "event_date", None),
+                        "event_precision": getattr(ep, "event_precision", ""),
+                        "durations": getattr(ep, "durations", []) or [],
                     }
         for rec in getattr(self, "_episodic_transcript", []) or []:
             _k = rec.get("content_hash") or rec.get("text", "")
@@ -3036,7 +3061,10 @@ class MemoryMixin:
             r"\bhow many\s+(days|weeks|months)\s+(before|after|between)\b", ql))
         is_extrema = bool(re.search(
             r"\bwhat\s+(?:was|is)\s+the\s+(first|earliest|last|latest|most recent)\b", ql))
-        if not (is_order or is_delta or is_extrema):
+        is_duration = bool(re.search(
+            r"\bhow long\s+(?:ago\s+)?(?:has|have|had|did|was|were|is)\b", ql))
+        is_when = bool(re.match(r"^\s*when\s+(?:did|was|were)\b", ql))
+        if not (is_order or is_delta or is_extrema or is_duration or is_when):
             return None
         # Require either first-person reference, a known speaker, or explicit
         # two-option event comparison ("which event happened first, A or B?")
@@ -3054,8 +3082,8 @@ class MemoryMixin:
             return None
 
         def _time_key(r):
-            sd = r.get("session_date")
-            return (sd.timestamp() if sd is not None else float(r.get("ts", 0.0)),
+            dt = r.get("event_date") or r.get("session_date")
+            return (dt.timestamp() if dt is not None else float(r.get("ts", 0.0)),
                     r.get("turn_index", 0))
 
         def _best_for(phrase: str) -> Optional[Dict[str, Any]]:
@@ -3143,6 +3171,39 @@ class MemoryMixin:
                 g = self._recall_gist(best)
                 if g:
                     return g
+
+        if is_duration:
+            _dur_recs = [r for r in recs if r.get("durations")]
+            if _dur_recs:
+                _ranked_d = self._bm25_rank(q, _dur_recs)
+                if _ranked_d and _ranked_d[0][1] > 0:
+                    _durs = _ranked_d[0][0].get("durations") or []
+                    if _durs:
+                        return f"about {_durs[0]}."
+
+        if is_when:
+            # Predicate-weighted event lookup: prioritize episodes matching
+            # both the speaker (if named) and the action predicate/object.
+            _comp = getattr(self, "comprehender", None)
+            _q_pred = ""
+            if _comp is not None:
+                try:
+                    _q_pred = (getattr(_comp.parse(q), "predicate", "") or "").lower()
+                except Exception:
+                    _q_pred = ""
+            _ranked_w = self._bm25_rank(q, recs)
+            if _ranked_w:
+                _best_w = _ranked_w[0][0]
+                if _q_pred and _q_pred not in ("be", "do", "have"):
+                    for _cand, _sc in _ranked_w[:5]:
+                        if _sc >= 0.5 * _ranked_w[0][1] and _q_pred in (_cand.get("text") or "").lower():
+                            _best_w = _cand
+                            break
+                _ev = _best_w.get("event_date") or _best_w.get("session_date")
+                if _ev is not None:
+                    if _best_w.get("event_precision") == "year":
+                        return f"in {_ev.year}."
+                    return f"around {_ev.strftime('%d %B %Y').lstrip('0')}."
         return None
 
     def _try_memory_query(self, user_input: str) -> Optional[str]:
@@ -3802,7 +3863,26 @@ class MemoryMixin:
         ]
         if not any(re.search(p, t) for p in _patterns):
             _spks = getattr(self, "_dialogue_speakers", None) or set()
-            if _spks and any(re.search(rf"\b{re.escape(sp)}\b", t) for sp in _spks):
+            _matched_spks = [sp for sp in _spks if re.search(rf"\b{re.escape(sp)}\b", t)]
+            if _matched_spks:
+                _pf_map = getattr(self, "_person_facts", None) or {}
+                _q_toks = {w for w in re.findall(r"[a-z]{3,}", t)
+                           if w not in set(_matched_spks)
+                           and w not in {"what", "who", "when", "where", "why", "how",
+                                         "which", "did", "does", "do", "was", "were",
+                                         "are", "is", "would", "could", "the", "and",
+                                         "for", "with", "from", "about", "her", "his"}}
+                for _sp in _matched_spks:
+                    _best_pf = None
+                    _best_ov = 0
+                    for _pred, _obj, _sent in _pf_map.get(_sp, []):
+                        _stoks = set(re.findall(r"[a-z]{3,}", f"{_pred} {_obj} {_sent}".lower()))
+                        _ov = len(_q_toks & _stoks)
+                        if _ov > _best_ov:
+                            _best_ov = _ov
+                            _best_pf = _sent
+                    if _best_pf and _best_ov >= 1:
+                        return _best_pf
                 _ep_3p = self._retrieve_episodic(user_input)
                 if _ep_3p is not None:
                     return _ep_3p
