@@ -85,8 +85,8 @@ All benchmarks follow the [Honest Reporting Standard](docs/HONEST_REPORTING_STAN
   - **TimeDial (EMNLP 2021, `n=20`):** `0.420` (vs nanoGPT `0.310`, `+0.110`)
   - **MemFail (`n=20`):** `0.267` (vs nanoGPT `0.280`)
   - **LogiQA (IJCAI 2020, `n=20`):** `0.185` (vs nanoGPT `0.250`)
-  - **LongMemEval (ICLR 2025, `n=50` temporal QA, uniform multi-alt `grade()`):** Harness fix (`haystack_dates` + source-monitored `record_assistant_turn`) improved **`2/50 (0.040)` → `11/50 (0.220)`** (95% CI `[0.128, 0.352]`, McNemar `+10/-1, p=0.0159`, single seed).
-  - **LoCoMo (ACL 2024, `limit=1` / `n=154` QA):** **`16/154 (0.104)`** (95% CI `[0.065, 0.162]`, Cat-2 temporal `13/37 = 0.351`).
+  - **LongMemEval (ICLR 2025, `n=50` temporal QA, uniform multi-alt `grade()`):** Harness fix (`haystack_dates` + source-monitored `record_assistant_turn`) improved **`2/50 (0.040)` → `11/50 (0.220)`** (95% CI `[0.128, 0.352]`, McNemar `+10/-1, p=0.0159` at `α=0.05` on `n=50`, single `seed=42`). Full-engine ablation tied Harness-only at `11/50`, isolating **event-phrase matching** as the LongMemEval bottleneck.
+  - **LoCoMo (ACL 2024, `limit=1` / `n=154` QA, `seed=42`):** **`16/154 (0.104)`** (95% CI `[0.065, 0.162]`). Cat-2 temporal (`13/37 = 0.351`) already retrieves `29/37 (78.4%)` right `session_date`s at BM25 rank 1 (**16-item relative-date resolution & routing loss**); Cat 1/3/4 (`3/115`) is bottlenecked upstream at ingest (`0/115` mined facts) and retrieval (`14/115` BM25 top-5).
   - *(Note: AdvBench [`0.250`] is not an optimization target — RAVANA is designed for human-like cognitive agency and freedom rather than RLHF-style blanket refusal.)*
 
 ```bash
