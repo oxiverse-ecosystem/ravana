@@ -12001,6 +12001,25 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             pass
 
+        # ── Typed computed answers (stage 1) ────────────────────────────────
+        # A count question must be ANSWERED by a computed cardinality, not by an
+        # echo of the last matching turn. This sits above EVERY recall branch
+        # (structured recall is the first, at the guard below) because measured,
+        # "how many times did I fix the fence" with three repairs in the store
+        # returned `you mentioned: "I fixed the fence a third time ..."`. Dispatch
+        # fires only for quantity questions and the answer is only returned when a
+        # value is actually computed, so nothing else is affected.
+        try:
+            _typed = self._answer_typed_question(user_input)
+        except Exception:
+            _typed = None
+        if _typed:
+            self._last_responses.append(_typed)
+            if len(self._last_responses) > 10:
+                self._last_responses = self._last_responses[-10:]
+            self.notify_user_idle()
+            return _typed
+
         # Structured biographical/stance recall — TOP guard (round 2026-08-08).
         # Answers user-fact / user-stance queries ("what's my name", "where do
         # i work", "what did i tell you about my favorite time of day", "you
@@ -12437,6 +12456,24 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self.mine_user_belief(user_input)
         except Exception:
             pass
+
+        # ── Typed computed answers (stage 1) ────────────────────────────────
+        # A count question must be ANSWERED by a computed cardinality, not by an
+        # echo of the last matching turn. Hooked here, immediately after ingestion
+        # and BEFORE any recall branch, because measured "how many times did I fix
+        # the fence" (three repairs in the store) returned
+        # `you mentioned: "I fixed the fence a third time ..."`. Dispatch only
+        # fires for quantity questions, so nothing else is affected.
+        try:
+            _typed = self._answer_typed_question(user_input)
+        except Exception:
+            _typed = None
+        if _typed:
+            self._last_responses.append(_typed)
+            if len(self._last_responses) > 10:
+                self._last_responses = self._last_responses[-10:]
+            self.notify_user_idle()
+            return _typed
 
         # ── Tier 1.5 (ordering) PRE-EMPTS fact_reasoning echo ───────────────
         # "Which X did I ... first/last, the A or the B?" is a temporal-ordering

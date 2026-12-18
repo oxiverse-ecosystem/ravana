@@ -594,6 +594,88 @@ class MemoryMixin:
                     return True
         return False
 
+    # ── Typed answers (stage 1, docs/IMPLEMENTATION_PLAN_MEMORY.md barrier 1) ─
+    def _answer_typed_question(self, user_input: str) -> Optional[str]:
+        """Answer a COUNT question from the occurrence registry, terse and factual.
+
+        The value is computed, never quoted: dispatch returns the value TYPE from
+        closed-class interrogative features, the restrictor is the rarest content
+        word of the question (computed against the occurrence corpus itself, not a
+        word list), and the count is the cardinality of distinct event identities
+        in `HippocampalBuffer.occurrence_set`. A single occurrence is left to the
+        existing singular paths — a count of one is better served by the fact,
+        with its date and speaker, than by the number.
+
+        Returns None (fall through) whenever the plan is not a count or nothing is
+        bound: an absent value must never become a guessed number.
+        """
+        try:
+            from .answer_plan import (CARDINALITY, UNBOUND, dispatch,
+                                      evaluate_cardinality, realize)
+        except Exception:
+            return None
+        plan = dispatch(user_input)
+        if plan.target_type != CARDINALITY:
+            return None
+        buf = getattr(self, "hippocampal_buffer", None)
+        if buf is None:
+            return None
+        occ = list(getattr(buf, "occurrence_set", lambda: set())())
+        if not occ:
+            return None
+        # The buffer's registry already stores (engram_id, text) as the identity, so
+        # pass it through as (identity, text) — reading only r[0] collapsed every
+        # occurrence of one episode to a single count (measured: 3 fence mentions
+        # in one frame reported "1 time").
+        occ = [((_e, _t), _t) for (_e, _t) in occ]
+        # Restrictor: the object NP of the COMPLEMENT, because the whole-question
+        # parse stops at the wh-phrase ("how many times" -> agent 'times',
+        # predicate 'do'), which counts the word "times" instead of the thing
+        # asked about. Measured: "how many times did I fix the gate" returned
+        # 3 by counting fence repairs; the gate appears nowhere.
+        _head = ""
+        _split = re.search(
+            r"\b(?:did|do|does|have|has|had|can|could|would|will)\s+"
+            r"(?:i|we|you)\b\s*", user_input or "", re.I)
+        _residue = (user_input or "")[_split.end():] if _split else ""
+        if _residue:
+            try:
+                _pr = self.comprehender.parse(_residue)
+                _head = ((getattr(_pr, "theme", "") or getattr(_pr, "focus", "")
+                          or "").strip().lower())
+            except Exception:
+                _head = ""
+        _is_fn = getattr(self, "_is_function_word", None)
+        if not _head:
+            _cands = [w for w in re.findall(r"[a-z]{3,}", (_residue or "").lower())
+                      if not (callable(_is_fn) and _is_fn(w))]
+            if not _cands:
+                # No complement (e.g. "how many pets do I have"): fall back to the
+                # wh-phrase's own noun, which the possessive path will handle.
+                try:
+                    _pq = self.comprehender.parse(user_input)
+                    _cands = [w for w in re.findall(
+                        r"[a-z]{3,}", (getattr(_pq, "focus", "") or "").lower())]
+                except Exception:
+                    _cands = []
+            _spks = getattr(self, "_dialogue_speakers", None) or set()
+            _cands = [w for w in _cands if w not in _spks]
+            _head = _cands[-1] if _cands else ""
+        if not _head:
+            return None
+        # The head of the object NP is its LAST token ("fix fence" -> "fence",
+        # "fix the gate" -> "gate"). Matching the whole phrase fails on morphology
+        # ("fix fence" vs "fixed the fence"), and falling through to earlier tokens
+        # would match the VERB — which counts the wrong set.
+        _head_tok = (_head.split() or [""])[-1].strip(".,;:!?")
+        if not _head_tok:
+            return None
+        out = evaluate_cardinality(plan, occ, match=_head_tok)
+        if out.bound and out.value.n >= 2:
+            self._last_strategy = "typed_count"
+            return realize(out)
+        return None
+
     def _record_episode(self, user_input: str, mine_facts: bool = True) -> None:
         """Append a structured turn record to the gist-based episodic transcript.
 
