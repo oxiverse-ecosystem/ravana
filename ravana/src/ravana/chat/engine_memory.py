@@ -594,7 +594,7 @@ class MemoryMixin:
                     return True
         return False
 
-    def _record_episode(self, user_input: str) -> None:
+    def _record_episode(self, user_input: str, mine_facts: bool = True) -> None:
         """Append a structured turn record to the gist-based episodic transcript.
 
         Brain basis: conversational memory is cue-dependent and gist-based
@@ -655,7 +655,7 @@ class MemoryMixin:
             "text": t,
             "ts": _time.time(),
             "topic": _topic,
-            "facts": self._mine_episodic_facts(t),
+            "facts": self._mine_episodic_facts(t) if mine_facts else {},
             "turn_index": self.turn_count,   # monotonic temporal index
             "content_hash": _hash,
             "session_date": _sd,
@@ -1404,7 +1404,16 @@ class MemoryMixin:
         # stored turn when it has no structured facts.  `_reconstruct_gist`
         # stays empty for raw records (no quotation as a *gist*), while the
         # recall entry points render the stored turn through _recall_gist.
-        return self._recall_gist(eligible[_winner]) or None
+        _rec = eligible[_winner]
+        # EXTRACTIVE ANSWER before gist/echo. Measured (docs/ROOT_CAUSE_
+        # INVESTIGATION_2026-12-18.md §2): the recall that fires returned the
+        # whole utterance, so a gold PHRASE could never match (LoCoMo Cat-1
+        # 0/32, Cat-3 0/13). The record is already selected by coverage+rarity,
+        # so its own parsed object is the answer to a "what/which" question.
+        _span = self._extract_answer_span(q, str(_rec.get("text") or ""))
+        if _span:
+            return _span
+        return self._recall_gist(_rec) or None
 
     def _cue_semantic_ranks(self, cues: List[str],
                             records: List[Dict[str, Any]]) -> Dict[int, int]:
@@ -2002,6 +2011,12 @@ class MemoryMixin:
                     _real_cue = [c for c in _cue_tokens
                                  if c not in _GENERIC_CUE and _stem(c) in _match_stems]
                 if _real_cue:
+                    # EXTRACTIVE FIRST (see _extract_answer_span): quoting the
+                    # whole turn can never produce a gold PHRASE answer.
+                    _span = self._extract_answer_span(
+                        q, str(_best_cue.get("text") or ""))
+                    if _span:
+                        return _span
                     _g = self._recall_gist(_best_cue)
                     if _g:
                         return _g
@@ -2602,6 +2617,121 @@ class MemoryMixin:
         if not text:
             return ""
         return f'you mentioned: "{text}"'
+
+    def _third_person_clause(self, speaker: str, pred: str, obj: str,
+                             prep: str = "", gerund: str = "") -> str:
+        """Render a stored (speaker, predicate, object) triple as one clause.
+
+        Morphology, not knowledge: the extractor stores surface predicates, so
+        "Melanie love painting landscapes." came from the base form. Agreement
+        is applied here (and skipped when the form is already inflected or is a
+        learned past form, so "went" never becomes "wents"). No predicate uses a
+        colon form, because the partial-ground combiner uses these replies as a
+        "what i do know" fragment and "Caroline: support group" reads as a
+        second label inside a label.
+        """
+        spk = (speaker or "").strip()
+        _o = (obj or "").strip().strip(" .,;:!?")
+        _p = (pred or "").strip().lower()
+        if not _o:
+            return ""
+        if not _p:
+            return f"{spk.title()}: {_o}." if spk else f"{_o}."
+        # Copula: the parser stores the lemma "be"; English wants "is".
+        if _p in ("be", "been", "being"):
+            _p = "is"
+        # PROGRESSIVE / PARTICLE FROM THE PARSE, not from a word list: "I'm
+        # looking into X" parses as predicate "be" + preposition "into" +
+        # referent "looking", which must render "is looking into X" (not "is X").
+        if _p == "is" and gerund:
+            _p = f"is {gerund}" if not prep else f"is {gerund} {prep}"
+        elif prep and _p != "is":
+            _p = f"{_p} {prep}"
+        _past = getattr(self, "_learned_lemmas", None) or {}
+        _head, _, _tail = _p.partition(" ")
+        _inflected = (_head.endswith(("s", "ed")) or _head in _past
+                      or not _head.isalpha())
+        if _head and not _inflected:
+            if _head.endswith(("sh", "ch", "x", "z", "o", "ss")):
+                _head = _head + "es"
+            elif _head.endswith("y") and len(_head) > 2 and _head[-2] not in "aeiou":
+                _head = _head[:-1] + "ies"
+            else:
+                _head = _head + "s"
+            _p = f"{_head} {_tail}".strip()
+        _clause = f"{spk.title()} {_p} {_o}".strip() if spk else f"{_p} {_o}"
+        return _clause[0].upper() + _clause[1:] + "."
+
+    def _extract_answer_span(self, question: str, text: str) -> Optional[str]:
+        """Return the ANSWER PHRASE for a wh-question from one stored turn.
+
+        The recall paths could only quote a whole utterance, so a benchmark gold
+        answer (a short phrase) could never match even when the right episode
+        was retrieved — LoCoMo Cat-1 was 0/32 and Cat-3 0/13 with retrieval
+        working. The episode is already selected, so the sentence's own parsed
+        object IS the answer to "what/which/who <predicate>".
+
+        Deliberately narrow: only what/which/who questions, only objects of at
+        least two content words (a one-word object is usually a pronoun or a
+        deixis), never a repair frame, and it fails closed (None) so the caller
+        keeps its existing rendering.
+        """
+        q = (question or "").strip().lower()
+        t = (text or "").strip()
+        if not q or not t:
+            return None
+        if not re.match(r"^\s*(?:what|which|who)\b", q):
+            return None
+        if re.search(r"\bi\s+mean\b|\bi\s+meant\b|\brather[,\s]", q):
+            return None
+        # A RECOLLECTION REQUEST WANTS THE RECORD, NOT A PHRASE.
+        # "what did i tell you about X" is answered by the stored turn (that is
+        # the point of source monitoring); extracting an object there would drop
+        # the evidence the user is asking to see. Pinned by
+        # tests/unit/test_recall_evidence_fusion.py.
+        if re.search(r"\bwhat did (?:i|we)\b|\bdo you remember\b|\bremind me\b|"
+                     r"\bwhat (?:have|has) (?:i|we)\b|\bare you sure\b", q):
+            return None
+        _m = re.match(r"^\s*([A-Z][a-z]{1,20}):\s+(.+)$", t, re.DOTALL)
+        speaker = _m.group(1) if _m else ""
+        body = _m.group(2).strip() if _m else t
+        comp = getattr(self, "comprehender", None)
+        if comp is None:
+            return None
+        _QWORDS = {"what", "which", "who", "whom", "whose", "when", "where",
+                   "why", "how", "that", "this", "these", "those", "there",
+                   "then", "than", "and", "but", "for", "with", "from", "about"}
+        obj = ""
+        pred = ""
+        prep = ""
+        gerund = ""
+        for sent in re.split(r"(?<=[.!?])\s+", body):
+            sent = sent.strip()
+            if len(sent.split()) < 3:
+                continue
+            try:
+                p = comp.parse(sent)
+            except Exception:
+                continue
+            cand = (getattr(p, "theme", "") or getattr(p, "focus", "")
+                    or "").strip()
+            if not cand:
+                continue
+            cand = re.sub(r"^(?:a|an|the|some|my|his|her|their|our)\s+", "",
+                          cand, flags=re.I).strip(" .,;:!?").strip()
+            _ct = [w for w in re.findall(r"[a-z0-9']+", cand.lower())
+                   if w not in _QWORDS and len(w) > 2]
+            if len(_ct) >= 2:
+                obj = cand
+                pred = (getattr(p, "predicate", "") or "").strip()
+                prep = (getattr(p, "preposition", "") or "").strip()
+                _refs = getattr(p, "referents", None) or []
+                gerund = next((str(r) for r in _refs
+                               if str(r).endswith("ing") and " " not in str(r)), "")
+                break
+        if not obj:
+            return None
+        return self._third_person_clause(speaker, pred, obj, prep, gerund)
 
     def _gist_matches_query(self, gist_text: str, query: str) -> bool:
         """Check if a reconstructed gist is actually relevant to the query.
@@ -3866,23 +3996,57 @@ class MemoryMixin:
             _matched_spks = [sp for sp in _spks if re.search(rf"\b{re.escape(sp)}\b", t)]
             if _matched_spks:
                 _pf_map = getattr(self, "_person_facts", None) or {}
+                # CONTENT TOKENS ONLY. Measured: "What career path HAS Caroline
+                # decided to pursue?" matched the auxiliary *has* and returned
+                # "The support group HAS made me feel accepted..."; the gold
+                # evidence was in the store at the same moment. Function words
+                # carry no cue about WHICH fact is being asked for.
+                _AUX = {"has", "have", "had", "having", "is", "are", "was", "were",
+                        "be", "been", "being", "do", "does", "did", "done", "can",
+                        "could", "would", "should", "will", "shall", "may", "might",
+                        "must", "not", "ever", "just", "also", "any", "some", "all"}
+                _SCAFFOLD = {"what", "who", "when", "where", "why", "how", "which",
+                             "tell", "said", "says", "think", "the", "and", "for",
+                             "with", "from", "about", "her", "his", "him", "she",
+                             "he", "they", "their", "them", "that", "this", "kind",
+                             "sort", "thing", "things", "event", "events", "much",
+                             "many", "get", "got", "one", "down", "over"}
                 _q_toks = {w for w in re.findall(r"[a-z]{3,}", t)
                            if w not in set(_matched_spks)
-                           and w not in {"what", "who", "when", "where", "why", "how",
-                                         "which", "did", "does", "do", "was", "were",
-                                         "are", "is", "would", "could", "the", "and",
-                                         "for", "with", "from", "about", "her", "his"}}
+                           and w not in _AUX and w not in _SCAFFOLD}
+                _best = None          # (score, speaker, pred, obj, sentence)
                 for _sp in _matched_spks:
-                    _best_pf = None
-                    _best_ov = 0
                     for _pred, _obj, _sent in _pf_map.get(_sp, []):
-                        _stoks = set(re.findall(r"[a-z]{3,}", f"{_pred} {_obj} {_sent}".lower()))
-                        _ov = len(_q_toks & _stoks)
-                        if _ov > _best_ov:
-                            _best_ov = _ov
-                            _best_pf = _sent
-                    if _best_pf and _best_ov >= 1:
-                        return _best_pf
+                        _ftoks = set(re.findall(r"[a-z]{3,}",
+                                                f"{_pred} {_obj}".lower()))
+                        _f_ov = len(_q_toks & _ftoks)
+                        if _f_ov:
+                            # A cue in the fact's OWN predicate/object is real
+                            # evidence: this is the attribute the question asks
+                            # about.
+                            _score = _f_ov * 10
+                        else:
+                            # A cue only in the sentence body is weaker: it needs
+                            # two content tokens before it may speak at all
+                            # (one shared token is what produced the echoes).
+                            _s_ov = len(_q_toks & set(re.findall(
+                                r"[a-z]{3,}", (_sent or "").lower())))
+                            _score = _s_ov if _s_ov >= 2 else 0
+                        if _score and (_best is None or _score > _best[0]):
+                            _best = (_score, _sp, _pred, _obj, _sent)
+                if _best is not None:
+                    _score, _sp, _pred, _obj, _sent = _best
+                    # Re-parse the stored sentence so the clause carries the
+                    # particle the fact tuple does not hold ("go" + "to"), and
+                    # so agreement/progressive come from one renderer.
+                    if _sent:
+                        _span = self._extract_answer_span(
+                            t, f"{_sp.title()}: {_sent}")
+                        if _span:
+                            return _span
+                    if _obj:
+                        return self._third_person_clause(_sp, _pred, _obj)
+                    return _sent
                 _ep_3p = self._retrieve_episodic(user_input)
                 if _ep_3p is not None:
                     return _ep_3p

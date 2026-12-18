@@ -337,6 +337,17 @@ class EpisodicIndex:
     def add(self, ep: Episode) -> None:
         self._eps.append(ep)
 
+    def all(self) -> List[Episode]:
+        """Every indexed episode, oldest first.
+
+        `_retrieve_episodic` merges these in so turns evicted from the 100-record
+        ring buffer stay searchable. That caller wrapped the call in
+        `except Exception: pass`, and this method did not exist, so the merge
+        never ran — a silent no-op that made "multi-session recall beyond the
+        buffer" unreachable.
+        """
+        return list(self._eps)
+
     def first(self) -> Optional[Episode]:
         return min(self._eps, key=lambda e: e.turn_index) if self._eps else None
 
@@ -619,6 +630,21 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
     print(f"  [consult_internal] subject={s!r}")
     if not s:
         return None
+    # A CONVERSATION PARTICIPANT IS NOT A DICTIONARY ENTRY.
+    # Measured on a multi-speaker history: "What did Caroline research?"
+    # grounded to the subject "caroline", and this function returned a stored
+    # TURN as the "definition" — "Caroline: The mentoring is going great! ..." —
+    # which then ended the turn, before any episodic recall ran. A name learned
+    # from the dialogue is an ENTITY to query, not a word to define (source
+    # monitoring: the lexical store is not the speaker store).
+    try:
+        _spks = getattr(engine, "_dialogue_speakers", None) or set()
+        _head = s.split()[0] if s.split() else ""
+        if _head in _spks:
+            print(f"  [consult_internal] participant {s!r}: deferring to memory")
+            return None
+    except Exception:
+        pass
     # A DEFINITION KEYED ON A CLAUSE IS NOT A DEFINITION OF ANYTHING.
     # Measured: "why does ice melt?" was answered "what i do know: Ice melt is
     # ice shelves, feedbacks, and regional differences." -- a stored row keyed

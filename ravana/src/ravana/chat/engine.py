@@ -11233,6 +11233,28 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             elif _head.endswith("s") and not _head.endswith(("ss", "us", "is")):
                 _head = _head[:-1]
             _verb = f"{_head} {_tail}".strip()
+        else:
+            # SINGULAR SUBJECT, BASE-FORM RELATION. The same agreement rule runs
+            # the other way: a stored "love" rendered "Melanie love painting
+            # landscapes." Morphology, not knowledge — no verb list beyond the
+            # engine's own learned past->base lemmas (which mark a form as
+            # already inflected, so "went"/"had" are never turned into
+            # "wents"/"hads").
+            _head, _, _tail = _verb.partition(" ")
+            if _head in ("be", "been", "being"):
+                _head = "is"          # copula lemma, not a verb to inflect
+            _past = getattr(self, "_learned_lemmas", None) or {}
+            _is_inflected = (_head.endswith(("s", "ed")) or _head in _past
+                             or not _head.isalpha())
+            if _head and not _is_inflected:
+                if _head.endswith(("sh", "ch", "x", "z", "o", "ss")):
+                    _head = _head + "es"
+                elif (_head.endswith("y") and len(_head) > 2
+                      and _head[-2] not in "aeiou"):
+                    _head = _head[:-1] + "ies"
+                else:
+                    _head = _head + "s"
+                _verb = f"{_head} {_tail}".strip()
         _answer = f"{_s} {_verb} {_t}".strip() + "."
         self._last_response_strategy = "learned_relation"
         return _answer[0].upper() + _answer[1:]
@@ -12171,6 +12193,17 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 and not user_input.strip().endswith("?")):
             try:
                 self._ingest_episodic(user_input)
+                # A transcript turn is a FACT-BEARING utterance and must reach
+                # the store that recall reads. Measured: this path returned
+                # 421 lines before `_record_episode` (:12599), so 9 of 37
+                # ingested LoCoMo turns were stored and none of them carried a
+                # fact -- `_retrieve_episodic` reads `_episodic_transcript` /
+                # `_episodic_indexer`, which only `_record_episode` writes.
+                # mine_facts=False: a third-person body ("Caroline: i love X")
+                # would otherwise mine first-person slots and attribute another
+                # speaker's disclosures to the user. `_person_facts` already
+                # holds (speaker, predicate, object) for these turns.
+                self._record_episode(user_input, mine_facts=False)
                 self.hippocampal_buffer.advance_turn()
             except Exception:
                 pass
