@@ -6670,6 +6670,102 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         _lead = "here's what i've picked up about you so far"
         return _lead + ": " + "; ".join(parts) + "."
 
+    def _stance_word(self, polarity: float) -> str:
+        """Polarity -> a polarity WORD (vocabulary, not authored prose)."""
+        try:
+            _p = float(polarity)
+        except Exception:
+            _p = 0.0
+        if _p >= 0.6:
+            return "strongly for"
+        if _p > 0.1:
+            return "for"
+        if _p <= -0.6:
+            return "strongly against"
+        if _p < -0.1:
+            return "against"
+        return "uncertain about"
+
+    def _agent_self_stance_reply(self, opinions, beliefs,
+                                 topic: str) -> Optional[str]:
+        """RAVANA's OWN one-sided stance on `topic`, or None if ungrounded.
+
+        Called for EACH side of a contrastive self-stance question ("your take
+        on the sea versus the mountains", "do you prefer the countryside or the
+        cities"). This method was CALLED but never defined: any contrastive
+        stance query raised AttributeError, the top user-fact guard
+        (`_structured_recall`, engine.py:11827) swallowed it, and the turn fell
+        through. Measured live: `[structured_recall] guard failed:
+        AttributeError("'CognitiveChatEngine' object has no attribute
+        '_agent_self_stance_reply'")`.
+
+        Store-driven, in this order — the same order the single-topic stance path
+        uses, so the two cannot disagree:
+          1. RECALL the agent's own recorded stance (`_agent_stances`).
+          2. FORM a grounded lean from the user's real learned stance,
+             attenuated (the agent leans, it does not copy), and record it.
+          3. A belief-level polarity, if one is held.
+          4. None — the caller names the side honestly as ungrounded.
+
+        Nothing here is per-topic: no answer table, no authored sentence. The
+        topic and polarity both come from live state, so the agent can revise
+        either through ordinary conversation.
+        """
+        _t = (topic or "").strip()
+        if not _t:
+            return None
+        try:
+            _key = (self._agent_stance_key(_t)
+                    if hasattr(self, "_agent_stance_key") else _t.lower())
+        except Exception:
+            _key = _t.lower()
+        if not _key:
+            return None
+        _store = getattr(self, "_agent_stances", None)
+        if not isinstance(_store, dict):
+            _store = {}
+            self._agent_stances = _store
+
+        _own = _store.get(_key)
+        if _own is not None and getattr(_own, "confidence", 0.0) >= 0.35:
+            return (f"i'm {self._stance_word(getattr(_own, 'polarity', 0.0))} "
+                    f"{_key}.")
+
+        _user_stance = None
+        try:
+            if opinions is not None:
+                _user_stance = opinions.query_stance(_t)
+        except Exception:
+            _user_stance = None
+        if (_user_stance is not None
+                and getattr(_user_stance, "confidence", 0.0) >= 0.35):
+            _pol = float(getattr(_user_stance, "polarity", 0.0)) * 0.7
+            try:
+                from ravana.chat.personal_fact_store import Stance
+                _store[_key] = Stance(
+                    topic=_key, polarity=_pol,
+                    confidence=max(0.35, min(
+                        0.85, float(getattr(_user_stance, "confidence", 0.35)) * 0.8)),
+                    valence=getattr(_user_stance, "valence", 0.0),
+                    arousal=getattr(_user_stance, "arousal", 0.0),
+                    turn_number=getattr(self, "turn_count", 0) or 0,
+                    rehearsal_count=1)
+            except Exception:
+                pass
+            return f"i'm {self._stance_word(_pol)} {_key}."
+
+        try:
+            if isinstance(beliefs, dict):
+                _b = beliefs.get(_key)
+                if _b is not None:
+                    _pol = float(getattr(_b, "polarity",
+                                         getattr(_b, "confidence", 0.0)) or 0.0)
+                    if abs(_pol) > 0.1:
+                        return f"i'm {self._stance_word(_pol)} {_key}."
+        except Exception:
+            pass
+        return None
+
     def _user_stance_reply(self, user_input: str) -> Optional[str]:
         """USER-STANCE recall (Limitation H, feature t_d6e10e53, round 2026-08-17T0622Z).
 
