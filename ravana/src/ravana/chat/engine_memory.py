@@ -806,10 +806,20 @@ class MemoryMixin:
             if not _t:
                 return None
             _cand = []
+            try:
+                from nltk.stem import PorterStemmer as _PS2
+                _st2 = _PS2().stem
+            except Exception:
+                _st2 = (lambda w: w)
             for f, d in dated:
                 txt = (f"{getattr(f, 'subject', '')} "
                        f"{getattr(f, 'object', '')}").lower()
-                h = sum(1 for t in _t if re.search(rf"\b{t}\b", txt))
+                # Morphology, not vocabulary: "starting" and "started" are the same
+                # predicate for anchor purposes, and a literal match made every
+                # inflected option/fact pair tie. Measured: "between starting guitar
+                # lessons and buying the guitar" matched neither side literally.
+                _txt_stems = {_st2(w) for w in re.findall(r"[a-z]+", txt)}
+                h = sum(1 for t in _t if _st2(t) in _txt_stems)
                 if h >= min_hits:
                     _cand.append((h, d, f))
             if not _cand:
