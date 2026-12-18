@@ -630,6 +630,38 @@ class MemoryMixin:
         # occurrence of one episode to a single count (measured: 3 fence mentions
         # in one frame reported "1 time").
         occ = [((_e, _t), _t) for (_e, _t) in occ]
+        # DATE SCOPE: "how many X before 2023" asks for a count over a bounded
+        # window, not over everything ever stored. Measured on LongMemEval: gold 4,
+        # answered 3, because every occurrence in the store was counted regardless
+        # of when it happened. The bound is grammatical — a numeral inside a
+        # temporal prepositional phrase — not topical vocabulary.
+        _bound = re.search(
+            r"\b(before|after|in|during|since)\s+((?:19|20)\d{2})\b",
+            user_input or "", re.I)
+        if _bound:
+            _rel, _yr = _bound.group(1).lower(), int(_bound.group(2))
+            _date_of = {}
+            for _f in (getattr(buf, "_all_facts", None) or []):
+                _d = (getattr(_f, "absolute_date", None)
+                      or getattr(_f, "session_date", None))
+                if _d is None:
+                    continue
+                _date_of[(getattr(_f, "engram_id", None),
+                          (getattr(_f, "object", "") or "").lower().strip())] = _d
+
+            def _in_scope(_item) -> bool:
+                _d = _date_of.get(_item[0])
+                if _d is None:
+                    return False
+                if _rel == "before":
+                    return _d.year < _yr
+                if _rel == "after":
+                    return _d.year > _yr
+                return _d.year == _yr
+
+            occ = [o for o in occ if _in_scope(o)]
+            if not occ:
+                return None
         # Restrictor: the object NP of the COMPLEMENT, because the whole-question
         # parse stops at the wh-phrase ("how many times" -> agent 'times',
         # predicate 'do'), which counts the word "times" instead of the thing
@@ -648,6 +680,19 @@ class MemoryMixin:
             except Exception:
                 _head = ""
         _is_fn = getattr(self, "_is_function_word", None)
+        # The wh-phrase carries its own restrictor: "how many CHARITY EVENTS did I
+        # …". That NP sits BEFORE the auxiliary, so the complement-parse below looks
+        # at the wrong span ("participate in before 2023") and matches nothing.
+        # Measured: a store holding three charity events answered "not totally sure".
+        _head_tok_pre = ""
+        _hm = re.search(
+            r"\bhow\s+many\s+([a-z' ]{2,40}?)\s+(?:did|do|does|have|has|had|can|"
+            r"could|would|will|are|is|were|was)\b", user_input or "", re.I)
+        if _hm:
+            _np = [w for w in re.findall(r"[a-z]{3,}", _hm.group(1).lower())
+                   if not (callable(_is_fn) and _is_fn(w))]
+            if _np:
+                _head_tok_pre = _np[-1]
         if not _head:
             _cands = [w for w in re.findall(r"[a-z]{3,}", (_residue or "").lower())
                       if not (callable(_is_fn) and _is_fn(w))]
@@ -669,10 +714,19 @@ class MemoryMixin:
         # "fix the gate" -> "gate"). Matching the whole phrase fails on morphology
         # ("fix fence" vs "fixed the fence"), and falling through to earlier tokens
         # would match the VERB — which counts the wrong set.
-        _head_tok = (_head.split() or [""])[-1].strip(".,;:!?")
+        _head_tok = (_head_tok_pre
+                     or ((_head.split() or [""])[-1].strip(".,;:!?")))
         if not _head_tok:
             return None
         out = evaluate_cardinality(plan, occ, match=_head_tok)
+        if not (out.bound and out.value.n >= 2) and len(_head_tok) > 3:
+            # A count phrase is usually plural in the question and singular in the
+            # record ("charity events" vs "a charity event"): try the other number
+            # before giving up. Morphology, not a vocabulary list.
+            _alt = _head_tok[:-1] if _head_tok.endswith("s") else _head_tok + "s"
+            _alt_out = evaluate_cardinality(plan, occ, match=_alt)
+            if _alt_out.bound and _alt_out.value.n >= 2:
+                out = _alt_out
         if out.bound and out.value.n >= 2:
             self._last_strategy = "typed_count"
             return realize(out)
@@ -5366,6 +5420,13 @@ class MemoryMixin:
                     and _strat_now not in _ack_strats
                     and "sources disagree" not in low):
                 tracker.mark_asked(gap.concept, turn)
+                return response
+            # A COMPUTED value is a finished answer. Appending "curious about
+            # participate — what is it?" to "3 times" turns a fact into a question
+            # and breaks the reply-style contract for computed answers (terse and
+            # factual). Measured: the scoped-count probe returned
+            # "3 times. curious about participate — what is it?".
+            if str(getattr(self, "_last_strategy", "") or "").startswith("typed_"):
                 return response
             statement = not (user_input or "").strip().endswith("?")
             q = tracker.ask_text(gap, statement=statement)
