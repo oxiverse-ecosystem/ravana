@@ -1405,6 +1405,22 @@ class MemoryMixin:
         # stays empty for raw records (no quotation as a *gist*), while the
         # recall entry points render the stored turn through _recall_gist.
         _rec = eligible[_winner]
+        # SOURCE MATCH AT THE RETRIEVAL SITE (applies to the echo fallback too).
+        # Measured: with extraction blocked for a wrong speaker, Melanie's
+        # question still came back as an echo of a Caroline turn. Quoting another
+        # participant's words as the answer is the same false attribution one
+        # layer down, so it fails closed here as well.
+        try:
+            _spks = getattr(self, "_dialogue_speakers", None) or set()
+            _asked = [sp for sp in _spks
+                      if re.search(rf"\b{re.escape(sp)}\b", q)]
+            _rtxt = str(_rec.get("text") or "")
+            _rm = re.match(r"^\s*([A-Z][a-z]{1,20}):", _rtxt)
+            _rspk = _rm.group(1).lower() if _rm else ""
+            if _asked and _rspk and _rspk not in _asked:
+                return None
+        except Exception:
+            pass
         # EXTRACTIVE ANSWER before gist/echo. Measured (docs/ROOT_CAUSE_
         # INVESTIGATION_2026-12-18.md §2): the recall that fires returned the
         # whole utterance, so a gold PHRASE could never match (LoCoMo Cat-1
@@ -2695,12 +2711,37 @@ class MemoryMixin:
         _m = re.match(r"^\s*([A-Z][a-z]{1,20}):\s+(.+)$", t, re.DOTALL)
         speaker = _m.group(1) if _m else ""
         body = _m.group(2).strip() if _m else t
+        # SOURCE MATCH: an answer about Melanie must come from Melanie.
+        # Measured (scratch/rc_after_s2.json): "What activities does Melanie
+        # partake in?" was answered `Caroline: colors blend nicely.` because the
+        # retriever picked a Caroline turn and this renderer spoke it. Speaking
+        # one participant's record as another's fact is a source-monitoring
+        # failure, not a recall miss, so it fails closed here.
+        try:
+            _spks = getattr(self, "_dialogue_speakers", None) or set()
+            _asked = [sp for sp in _spks
+                      if re.search(rf"\b{re.escape(sp)}\b", q)]
+            if speaker and _asked and speaker.lower() not in _asked:
+                return None
+        except Exception:
+            pass
         comp = getattr(self, "comprehender", None)
         if comp is None:
             return None
-        _QWORDS = {"what", "which", "who", "whom", "whose", "when", "where",
-                   "why", "how", "that", "this", "these", "those", "there",
-                   "then", "than", "and", "but", "for", "with", "from", "about"}
+        # Content-word test uses the engine's closed-class table, not a local
+        # list (AGENTS.md §1: closed-class vocabulary is allowed, per-query word
+        # lists are not).
+        _is_fn = getattr(self, "_is_function_word", None)
+
+        def _is_content(_w: str) -> bool:
+            if len(_w) <= 2:
+                return False
+            if _is_fn is not None:
+                try:
+                    return not _is_fn(_w)
+                except Exception:
+                    return True
+            return True
         obj = ""
         pred = ""
         prep = ""
@@ -2720,7 +2761,7 @@ class MemoryMixin:
             cand = re.sub(r"^(?:a|an|the|some|my|his|her|their|our)\s+", "",
                           cand, flags=re.I).strip(" .,;:!?").strip()
             _ct = [w for w in re.findall(r"[a-z0-9']+", cand.lower())
-                   if w not in _QWORDS and len(w) > 2]
+                   if _is_content(w)]
             if len(_ct) >= 2:
                 obj = cand
                 pred = (getattr(p, "predicate", "") or "").strip()
@@ -3996,24 +4037,28 @@ class MemoryMixin:
             _matched_spks = [sp for sp in _spks if re.search(rf"\b{re.escape(sp)}\b", t)]
             if _matched_spks:
                 _pf_map = getattr(self, "_person_facts", None) or {}
-                # CONTENT TOKENS ONLY. Measured: "What career path HAS Caroline
-                # decided to pursue?" matched the auxiliary *has* and returned
-                # "The support group HAS made me feel accepted..."; the gold
-                # evidence was in the store at the same moment. Function words
-                # carry no cue about WHICH fact is being asked for.
-                _AUX = {"has", "have", "had", "having", "is", "are", "was", "were",
-                        "be", "been", "being", "do", "does", "did", "done", "can",
-                        "could", "would", "should", "will", "shall", "may", "might",
-                        "must", "not", "ever", "just", "also", "any", "some", "all"}
-                _SCAFFOLD = {"what", "who", "when", "where", "why", "how", "which",
-                             "tell", "said", "says", "think", "the", "and", "for",
-                             "with", "from", "about", "her", "his", "him", "she",
-                             "he", "they", "their", "them", "that", "this", "kind",
-                             "sort", "thing", "things", "event", "events", "much",
-                             "many", "get", "got", "one", "down", "over"}
+                # CONTENT TOKENS ONLY — filtered by the ENGINE'S OWN closed-class
+                # table (`_is_function_word` -> `_GRAMMATICAL_CONCEPTS` / learned
+                # POS), not by a word list compiled at this call site. AGENTS.md
+                # §1 allows closed-class vocabulary and forbids per-query word
+                # lists; a hand list here would also drift from the table the
+                # rest of the engine uses. Measured defect this fixes: "What
+                # career path HAS Caroline decided?" matched the auxiliary *has*
+                # and answered "The support group HAS made me feel accepted".
+                _is_fn = getattr(self, "_is_function_word", None)
+
+                def _is_content_tok(_w: str) -> bool:
+                    if _w in _matched_spks:
+                        return False
+                    if _is_fn is not None:
+                        try:
+                            return not _is_fn(_w)
+                        except Exception:
+                            return len(_w) > 2
+                    return len(_w) > 2
+
                 _q_toks = {w for w in re.findall(r"[a-z]{3,}", t)
-                           if w not in set(_matched_spks)
-                           and w not in _AUX and w not in _SCAFFOLD}
+                           if _is_content_tok(w)}
                 _best = None          # (score, speaker, pred, obj, sentence)
                 for _sp in _matched_spks:
                     for _pred, _obj, _sent in _pf_map.get(_sp, []):
