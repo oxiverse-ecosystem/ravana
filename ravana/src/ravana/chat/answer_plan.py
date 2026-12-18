@@ -158,6 +158,12 @@ def dispatch(question: str, *, head_class: str = "") -> AnswerPlan:
     """
     q = (question or "").strip()
     ql = q.lower()
+    # A quantity of a MEASURE noun ("how many weeks/months/days") is a span, not a
+    # count of events. Without this rule "how many weeks did it take between A and
+    # B" dispatched as CARDINALITY and answered with a number of occurrences.
+    if _HOW_MANY.search(ql) and re.search(
+            r"\bhow\s+many\s+(?:day|week|month|year|hour|minute|second)s?\b", ql):
+        return AnswerPlan(DURATION, {"head_class": head_class, "unit": "time"})
     if _HOW_MANY.search(ql):
         return AnswerPlan(CARDINALITY, {"head_class": head_class})
     if _HOW_LONG.search(ql):

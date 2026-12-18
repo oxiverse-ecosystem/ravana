@@ -610,11 +610,13 @@ class MemoryMixin:
         bound: an absent value must never become a guessed number.
         """
         try:
-            from .answer_plan import (CARDINALITY, UNBOUND, dispatch,
-                                      evaluate_cardinality, realize)
+            from .answer_plan import (CARDINALITY, DURATION, INTERVAL, UNBOUND,
+                                      dispatch, evaluate_cardinality, realize)
         except Exception:
             return None
         plan = dispatch(user_input)
+        if plan.target_type in (DURATION, INTERVAL):
+            return self._answer_typed_time(user_input, plan)
         if plan.target_type != CARDINALITY:
             return None
         buf = getattr(self, "hippocampal_buffer", None)
@@ -675,6 +677,156 @@ class MemoryMixin:
             self._last_strategy = "typed_count"
             return realize(out)
         return None
+
+    def _answer_typed_time(self, user_input: str, plan) -> Optional[str]:
+        """Compute a TIME value from dated evidence — the outbound direction.
+
+        The engine could ground "last Sunday" INTO a date at encoding but could not
+        PRODUCE a relation as an answer, which is why 15 LongMemEval items answered
+        "about 0 days (you mentioned it around May 2023)". Three computations here,
+        in order of how much evidence they need:
+
+          (a) weekday + relation  -> "the sunday before 25 may 2023"
+              (calendar arithmetic over a 7-day week; a public invariant, not a
+              phrase table — docs/RESEARCH_TEMPORAL_ORDER.md § 6)
+          (b) two dated anchors   -> a span, in the unit asked plus its equivalents
+          (c) one dated anchor    -> the date itself, at its own granularity
+
+        Fails closed: no dated evidence means no value, never a zero.
+        """
+        try:
+            from .answer_plan import (DURATION, INTERVAL, evaluate_duration,
+                                      evaluate_interval_relation, realize,
+                                      weekday_index)
+        except Exception:
+            return None
+        buf = getattr(self, "hippocampal_buffer", None)
+        if buf is None:
+            return None
+        dated = []
+        for f in (getattr(buf, "_all_facts", None) or []):
+            d = getattr(f, "absolute_date", None) or getattr(f, "session_date", None)
+            if d is not None:
+                dated.append((f, d))
+        if not dated:
+            return None
+        q = (user_input or "").lower()
+
+        # Unit asked (measure words are closed-class grammar, not topic vocabulary).
+        _UNIT = {"day": "day", "week": "week", "month": "month", "year": "year",
+                 "fortnight": "week"}
+        unit = ""
+        for word, u in _UNIT.items():
+            if re.search(rf"\b{word}s?\b", q):
+                unit = u
+                break
+
+        # Weekday + relation: calendar invariants.
+        wd = ""
+        for name in ("monday", "tuesday", "wednesday", "thursday", "friday",
+                     "saturday", "sunday"):
+            if re.search(rf"\b{name}\b", q):
+                wd = name
+                break
+        rel = ("before" if re.search(r"\bbefore\b", q)
+               else "after" if re.search(r"\bafter\b", q) else "")
+
+        # Anchor terms: the question's content words, minus closed-class words, the
+        # unit words, weekday names and the speakers.
+        _is_fn = getattr(self, "_is_function_word", None)
+        _spks = getattr(self, "_dialogue_speakers", None) or set()
+        _skip = set(_UNIT) | set(_UNIT.values()) | {
+            "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+            "sunday", "before", "after", "between", "passed", "pass", "since",
+            "took", "take", "long", "ago"}
+        terms = [w for w in re.findall(r"[a-z]{3,}", q)
+                 if w not in _skip and w not in _spks
+                 and not (callable(_is_fn) and _is_fn(w))]
+        if not terms:
+            return None
+
+        # Score each dated fact by how many anchor terms it carries. The SECOND
+        # anchor is allowed one hit: "buying the guitar" and "bought a new acoustic
+        # guitar" share only the head noun once morphology diverges, and demanding
+        # two there made every two-anchor duration unbound.
+        scored = []
+        for f, d in dated:
+            txt = f"{getattr(f, 'subject', '')} {getattr(f, 'object', '')}".lower()
+            hits = sum(1 for t in terms if re.search(rf"\b{t}\b", txt))
+            if hits >= 1:
+                scored.append((hits, d, f))
+        scored.sort(key=lambda r: (r[0], r[1]), reverse=True)
+        if not scored or scored[0][0] < 2:
+            # One shared word is not an anchor unless a weekday relation is being
+            # computed against it, where the anchor is only a reference point.
+            if not (wd and rel and scored and scored[0][0] >= 1):
+                return None
+        distinct = []
+        for _hits, d, f in scored:
+            if all(d != d2 for d2, _ in distinct):
+                distinct.append((d, f))
+        if not distinct:
+            return None
+        # UNIQUE SUPPORT: an anchor may only be used when no other dated fact ties
+        # it. Measured: "the sunday before the guitar purchase" matched a purchase
+        # and a recital equally and produced the recital's date; "how many weeks
+        # between lessons and the guitar" produced 45 days instead of 24. Ambiguity
+        # about WHICH event is the reference is a reason to abstain, not to pick.
+        _top = scored[0][0]
+        _n_top = sum(1 for r in scored if r[0] == _top)
+        if _n_top > 1:
+            return None
+        _used = [distinct[0]]
+        if plan.target_type == DURATION and len(distinct) >= 2:
+            for _d, _f in distinct[1:]:
+                _hits2 = next((h for h, dd, _ff in scored if dd == _d), 0)
+                if _hits2 and sum(1 for h, dd, _ in scored if h == _hits2) == 1:
+                    _used.append((_d, _f))
+                    break
+
+        # (a) weekday relation against the uniquely-supported anchor.
+        if wd and rel:
+            out = evaluate_interval_relation(plan, anchor=_used[0][0],
+                                             weekday=wd, relation=rel)
+            if out.bound:
+                self._last_strategy = "typed_interval"
+                return realize(out)
+
+        # (b) span between two uniquely-supported anchors.
+        if plan.target_type == DURATION and len(_used) >= 2:
+            out = evaluate_duration(plan, start=_used[0][0], end=_used[1][0])
+            if out.bound:
+                days = int(out.value.value)
+                self._last_strategy = "typed_duration"
+                return self._realize_span(days, unit)
+
+        # (c) a single dated anchor: state the date at its granularity.
+        if plan.target_type == INTERVAL:
+            d = _used[0][0]
+            self._last_strategy = "typed_interval"
+            return (d.date().isoformat() if hasattr(d, "date") else str(d))
+
+        return None
+
+    @staticmethod
+    def _realize_span(days: int, unit: str) -> str:
+        """Say a span in the unit asked, with the equivalent in parentheses.
+
+        A computed value stated in the wrong unit is a defect, not politeness: the
+        question asks "how many weeks", so weeks lead; the exact day count follows
+        because it is the value actually computed and a reader may need it.
+        """
+        def _fmt(n: float, u: str) -> str:
+            n = int(round(n))
+            return f"{n} {u}{'' if n == 1 else 's'}"
+
+        if unit == "week":
+            return f"{_fmt(days / 7.0, 'week')} ({_fmt(days, 'day')})"
+        if unit == "month":
+            return f"{_fmt(days / 30.44, 'month')} ({_fmt(days, 'day')})"
+        if unit == "year":
+            return f"{_fmt(days / 365.25, 'year')} ({_fmt(days, 'day')})"
+        return _fmt(days, "day")
 
     def _record_episode(self, user_input: str, mine_facts: bool = True) -> None:
         """Append a structured turn record to the gist-based episodic transcript.
