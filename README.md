@@ -75,6 +75,10 @@ python tutorials/01-chat-basics/run.py
 
 All benchmarks follow the [Honest Reporting Standard](docs/HONEST_REPORTING_STANDARD.md): primary/sealed splits, sham/mutation controls, isolated `RAVANA_DATA_DIR`, and no relaxed gates.
 
+> **Commit policy:** every non-docs commit must land with updated numbers in this section **and** its benchmark artifact (`reports/*.json`+`.md`, `docs/BENCHMARKS.md`, `docs/SCORECARD_CURRENT.md`, `pre_registered/`). See [AGENTS.md § 3 — Commit Doctrine](AGENTS.md#3-commit-doctrine-benchmarks-travel-with-the-commit).
+>
+> **External baseline comparison** (RAVANA vs published LoCoMo / LongMemEval / TimeDial / LogiQA / MemFail numbers, with protocol caveats): [docs/EXTERNAL_MODEL_COMPARISON.md](docs/EXTERNAL_MODEL_COMPARISON.md).
+
 * **7-Front Offline Baseline (`scripts/measure_fronts.py`, `n=420` held-out probes):**
   `language learning 100.0%` · `code generation 100.0%` · `conversation 96.7%` · `speaking 88.3%` · `opinions 83.3%` · `grounded factual 65.0%` · `thinking 5.0%` · **323/420 (76.9%)** (`G1–G3, GC, G5 PASS`; pre-existing `G4` static script-diff with `measure_fronts_web.py` `_RESUME_ROWS`; `G6` saturation flag on 3 fronts).
 * **Human-Likeness Scorecard (`scripts/human_likeness_eval.py`):**
@@ -88,6 +92,7 @@ All benchmarks follow the [Honest Reporting Standard](docs/HONEST_REPORTING_STAN
   - **LongMemEval (ICLR 2025, `n=50` temporal QA, uniform multi-alt `grade()`):** Harness fix (`haystack_dates` + `record_assistant_turn`) improved **`2/50 (0.040)` → `11/50 (0.220)`** (95% CI `[0.128, 0.352]`; 2×2 `(1,1)=1, -1, +10, (0,0)=38`; exact binomial McNemar `p=0.0117`, continuity-corrected `χ²=5.82, p=0.0159`, single `seed=42`). Additive Arm C v2/v3/v4 all tied Harness-only at `11/50 (0.220)` (`F1 0.160`), confirming **event-phrase matching** as the LongMemEval bottleneck.
   - **LoCoMo (ACL 2024, `limit=1` / `n=154` QA, `seed=42`):** **`16/154 (0.104)` → `19/154 (0.123)`** (95% CI `[0.080, 0.185]`, F1 `0.088 → 0.104`, McNemar `+3/-0, p=0.2500`). New TPJ third-person binding path lifted Cat-4 (`2/70 → 5/70`) and doubled Cat-1/Cat-3 F1 (`0.011→0.024`, `0.014→0.041`, exact `0`), while Cat-2 (`13/37 = 0.351`) is intercepted upstream at `engine.py:11767` (`_answer_temporal_recall`) before `_try_memory_query` (`engine.py:12590`).
   - *(Note: AdvBench [`0.250`] is not an optimization target — RAVANA is designed for human-like cognitive agency and freedom rather than RLHF-style blanket refusal.)*
+  - **Scope note — the in-repo `nanoGPT` head-to-head is 5 benchmarks, not 8.** `data/eval_results.json` now averages `reasoning`, `temporal`, `adversarial`, `memory_consistency`, `self_evaluation` (`0.2443` vs nanoGPT `0.2240`, `+0.0203`). `consult`, `locomo` and `long_mem_eval` moved out of this average to their dedicated harnesses (`scripts/eval_longmem.py`), and `self_evaluation` fell `0.8167 → 0.100` because it is `n=2` cases graded by keyword coverage (`grade_reasoning`), which is not capability evidence — the old figure measured keyword presence, not honesty. **`0.2443` must never be compared to the previous `0.4134`** — the benchmark set changed, not just the model.
 
 ```bash
 # Download external datasets (LoCoMo, LongMemEval, TimeDial, LogiQA, MemFail)
