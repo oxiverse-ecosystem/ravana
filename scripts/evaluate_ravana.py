@@ -1136,6 +1136,24 @@ def run_benchmark_category(engine, category_key: str, category: dict) -> dict:
     
     case_scores = []
     details = []
+    # PER-CASE EVIDENCE. Every category run writes its own trace directory
+    # (cases.jsonl + summary.json) so the next investigation reads the replies
+    # instead of paying for another full benchmark run.
+    trace = None
+    try:
+        import importlib.util as _ilu
+        import os as _os
+        _bt_path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
+                                 "bench_trace.py")
+        _spec = _ilu.spec_from_file_location("bench_trace", _bt_path)
+        if _spec is None or _spec.loader is None:
+            raise ImportError("bench_trace spec unavailable")
+        _bt = _ilu.module_from_spec(_spec)
+        _spec.loader.exec_module(_bt)
+        trace = _bt.RunTrace(category_key,
+                             config={"benchmark": category.get("name")})
+    except Exception as _tr_err:
+        print(f"    (trace disabled: {_tr_err!r})")
     
     for i, case in enumerate(category["cases"]):
         query = case["question"]
@@ -1232,9 +1250,24 @@ def run_benchmark_category(engine, category_key: str, category: dict) -> dict:
         print(f"    A: {resp_preview}")
         if elapsed > 1.0:
             print(f"    ⏱ {elapsed:.1f}s")
+        if trace is not None:
+            trace.add_case(
+                case_id=i + 1, category=category_key, question=query,
+                gold=case.get("expected"), response=response or "",
+                exact=1.0 if score >= 1.0 else 0.0, f1=float(score),
+                strategy=str(getattr(engine, "_last_strategy", "") or ""),
+                latency_s=elapsed,
+                extra={"score": round(score, 3),
+                       "primer_turns": len(case.get("primer") or [])})
     
     avg = np.mean(case_scores) if case_scores else 0.0
     print(f"\n    → Score: {avg:.3f}")
+    if trace is not None:
+        try:
+            _s = trace.close()
+            print(f"    trace -> {_s.get('dir')}  shapes={_s.get('shapes')}")
+        except Exception:
+            pass
     return {
         "benchmark": category_key,
         "name": category["name"],

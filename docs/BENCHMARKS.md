@@ -8,6 +8,32 @@ graph latency.
 All commands are run from the repo root. `scripts/` is on the path for
 `scripts.X` imports; the `src` dirs are auto-prepended.
 
+## Per-case traces — investigating a miss never needs a re-run
+
+Every harness run writes evidence to `reports/traces/<UTC>_<bench>_<sha8>/`:
+
+| file | contents |
+|---|---|
+| `meta.json` | benchmark, git sha, argv, `RAVANA_*` env, python, run config |
+| `cases.jsonl` | one line per case, **flushed and fsynced as it happens** (crash-safe), carrying question, gold, reply, exact/F1, graded score, the handler that answered (`_last_strategy`), latency, and the reply SHAPE |
+| `summary.json` | totals, per-category rollup, reply-shape taxonomy, strategy histogram |
+
+The shape taxonomy is applied at write time
+(`ECHO_OF_USER_TURN` / `PARTIAL_GROUND` / `FRAGMENT` / `REFUSAL` / `EMPTY` / `ERROR` /
+`OTHER`), so a finished run already answers "how many misses were echoes vs refusals vs
+wrong-speaker answers" without any further compute.
+
+```bash
+# read a finished run (dir or cases.jsonl); also accepts older JSON-array outputs
+uv run python scripts/bench_trace.py reports/traces/20261218T090000Z_locomo_cd19ad10
+
+# tracing is on by default for the memory harness; opt out per run
+uv run python scripts/eval_longmem.py --bench both --limit 5 --no-trace
+```
+
+Wired into `scripts/eval_longmem.py` (LoCoMo + LongMemEval) and
+`scripts/evaluate_ravana.py` (one trace directory per benchmark category).
+
 ## Comprehensive evaluation harness (vs nanoGPT)
 
 `scripts/evaluate_ravana.py` is the primary end-to-end harness. It trains

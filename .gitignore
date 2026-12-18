@@ -96,6 +96,11 @@ _agent_work/
 _agent_work_intentforge/
 
 # ── Audit artifacts (one-off reports/scripts, never source) ──
+# Per-run benchmark evidence (scripts/bench_trace.py): question/reply/handler for
+# every case of every run. Kept on disk so investigating a miss never needs a
+# re-run; excluded from git because each run writes a new timestamped directory.
+# Curated, cited artifacts still live in reports/*.json and are committed.
+reports/traces/
 audit_msg_*.txt
 audit_report_*.md
 audit_run_*.sh
