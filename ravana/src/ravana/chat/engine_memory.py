@@ -2301,13 +2301,15 @@ class MemoryMixin:
                 _match_text = (_best_cue.get("text", "") or "").lower()
                 _match_stems = {_stem(w) for w in re.findall(r"[a-z']+", _match_text)}
                 _speakers_set = getattr(self, "_dialogue_speakers", None) or set()
+                # A cue must be CONTENT, not the person's name. Measured: with the
+                # speaker admitted as a cue, "what activities does Melanie partake
+                # in" retrieved `Caroline: Glad it helped ya, Melanie!` — a Caroline
+                # turn that merely addresses Melanie. Entity overlap is not evidence
+                # about the predicate.
                 _real_cue = [c for c in _cue_tokens
                              if c not in _GENERIC_CUE
                              and c not in _speakers_set
                              and _stem(c) in _match_stems]
-                if not _real_cue:
-                    _real_cue = [c for c in _cue_tokens
-                                 if c not in _GENERIC_CUE and _stem(c) in _match_stems]
                 if _real_cue:
                     # RECALL EVIDENCE (see _retrieve_episodic): which cue text
                     # won and on what score — the trace needs the mechanism,
@@ -3050,9 +3052,26 @@ class MemoryMixin:
                      if re.search(rf"\b{re.escape(sp)}\b", q, re.I)]
             if not asked:
                 return False
-            if any(re.search(rf"\b{re.escape(sp)}\b", txt, re.I)
-                   for sp in asked):
-                return False                       # record names the asked person
+            # NAMING is not being about. A record may mention the asked person and
+            # still be someone else's statement about them ("Caroline: Glad it
+            # helped ya, Melanie!" answers nothing about Melanie). So the exemption
+            # requires the asked person to be the record's AGENT, or to be the
+            # record's speaker — a mere mention only counts when the record has no
+            # other participant in play.
+            _body = re.sub(r"^\s*[A-Za-z][a-z]{2,15}\s*:\s*", "", txt)
+            _agent = ""
+            try:
+                _pp = self.comprehender.parse(_body)
+                _agent = (getattr(_pp, "agent", "") or "").strip().lower()
+            except Exception:
+                _agent = ""
+            _spk = (speaker or "").strip().lower()
+            if any(re.search(rf"\b{re.escape(sp)}\b", txt, re.I) for sp in asked):
+                if not _agent and not _spk:
+                    return False                       # no parse at all: leave it
+                if _agent in asked or _spk in asked:
+                    return False                       # asked person IS the subject
+                # named but not the subject: fall through to the other-party test
             others = [sp for sp in spks if sp not in asked]
             if any(re.search(rf"\b{re.escape(sp)}\b", txt, re.I)
                    for sp in others):
