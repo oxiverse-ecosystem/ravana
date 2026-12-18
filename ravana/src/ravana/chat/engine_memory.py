@@ -2419,19 +2419,27 @@ class MemoryMixin:
             }
             _ranked = self._bm25_rank(q, _eligible)
             if _ranked:
-                _best_cue, _bm25_score = _ranked[0]
-                _match_text = (_best_cue.get("text", "") or "").lower()
-                _match_stems = {_stem(w) for w in re.findall(r"[a-z']+", _match_text)}
+                # SELECT the best record that CARRIES the cue, instead of ranking
+                # once and then verifying the top hit. Measured (LoCoMo Cat-1,
+                # "what did Caroline research"): BM25's top-1 was
+                # `Caroline: Totally agree, mel.` — a turn with no mention of
+                # research — so the coverage check failed and the whole cue path
+                # abstained, even though a turn containing "research" was further
+                # down the ranking. Retrieval that discards its own candidate list
+                # after one step cannot answer a question about a predicate.
                 _speakers_set = getattr(self, "_dialogue_speakers", None) or set()
-                # A cue must be CONTENT, not the person's name. Measured: with the
-                # speaker admitted as a cue, "what activities does Melanie partake
-                # in" retrieved `Caroline: Glad it helped ya, Melanie!` — a Caroline
-                # turn that merely addresses Melanie. Entity overlap is not evidence
-                # about the predicate.
-                _real_cue = [c for c in _cue_tokens
-                             if c not in _GENERIC_CUE
-                             and c not in _speakers_set
-                             and _stem(c) in _match_stems]
+                _best_cue, _bm25_score, _real_cue = None, 0.0, []
+                for _cand, _cscore in _ranked[:20]:
+                    _match_text = (_cand.get("text", "") or "").lower()
+                    _match_stems = {_stem(w) for w in
+                                    re.findall(r"[a-z']+", _match_text)}
+                    _cues_here = [c for c in _cue_tokens
+                                  if c not in _GENERIC_CUE
+                                  and c not in _speakers_set
+                                  and _stem(c) in _match_stems]
+                    if _cues_here:
+                        _best_cue, _bm25_score, _real_cue = _cand, _cscore, _cues_here
+                        break
                 if _real_cue:
                     # RECALL EVIDENCE (see _retrieve_episodic): which cue text
                     # won and on what score — the trace needs the mechanism,
