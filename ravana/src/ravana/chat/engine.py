@@ -10421,14 +10421,42 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             comp = getattr(self, "comprehender", None)
             if comp is not None and body:
                 try:
-                    for sent in re.split(r"[.!?]+", body):
+                    # Split on sentence BOUNDARIES, keeping the terminator, because
+                    # the terminator is what tells an assertion from a question.
+                    # The old split on `[.!?]+` deleted it, so
+                    # "What kind of books you got in your library?" was stored as a
+                    # fact about Melanie and later rendered as
+                    # "Melanie ofs books you got in your library."
+                    for sent in re.split(r"(?<=[.!?])\s+", body):
                         sent = sent.strip()
+                        if not sent:
+                            continue
+                        # A QUESTION IS NOT AN ASSERTION. Closed-class interrogative
+                        # markers only (§1 allows wh-operators and auxiliaries): a
+                        # sentence that asks is not evidence about the speaker.
+                        _low = sent.lower().rstrip()
+                        if _low.endswith("?"):
+                            continue
+                        _first = (re.findall(r"[a-z']+", _low) or [""])[0]
+                        if _first in {
+                            "what", "where", "when", "why", "who", "whom",
+                            "whose", "which", "how",
+                            "do", "does", "did", "is", "are", "was", "were",
+                            "can", "could", "would", "should", "shall", "will",
+                            "have", "has", "had", "may", "might", "must",
+                        }:
+                            continue
                         if len(sent.split()) < 3:
                             continue
                         p = comp.parse(sent)
                         pred = getattr(p, "predicate", "") or ""
                         obj = (getattr(p, "theme", "") or getattr(p, "focus", "") or "").strip()
-                        if pred and obj and obj.lower() != spk:
+                        # An empty theme is not a reason to discard the record:
+                        # the sentence itself is the evidence, and retrieval can
+                        # score it by overlap. Measured: the parser returns no theme
+                        # for "I read Nothing is Impossible twice last winter." and
+                        # requiring one dropped the only fact Melanie stated.
+                        if pred and obj.lower() != spk:
                             self._person_facts.setdefault(spk, []).append((pred, obj, sent))
                 except Exception:
                     pass

@@ -4636,6 +4636,11 @@ class MemoryMixin:
                             return _span
                     if _obj:
                         return self._third_person_clause(_sp, _pred, _obj)
+                    # No theme from the parser: attribute the sentence rather than
+                    # leaking first person ("i read nothing is impossible…") into a
+                    # reply about someone else. Source attribution is structural.
+                    if _sent:
+                        return f"{_sp.title()}: {_sent}".rstrip()
                     return _sent
                 _ep_3p = self._retrieve_episodic(user_input)
                 if _ep_3p is not None:
