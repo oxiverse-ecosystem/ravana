@@ -12,6 +12,7 @@ from __future__ import annotations
 # import -- ahead of `import numpy as np` below.
 import ravana._numpy_threading  # noqa: F401  (side-effect: thread + faulthandler setup)
 import sys, os, time, random, json, re, threading, hashlib, operator
+import math
 import urllib.request
 import socket
 socket.setdefaulttimeout(4.0)
@@ -1937,6 +1938,170 @@ class ReasoningMixin:
         else:  # last / later / latest / after
             _win_disp = _b_disp if _a_before else _a_disp
             return f"the {_win_disp} came last."
+
+    # ── Temporal-order judgement from STATE, not from literal matches ───────
+    def _answer_ordering_episodic(self, user_input: str) -> Optional[str]:
+        """Order two remembered events using the mechanisms in
+        docs/RESEARCH_TEMPORAL_ORDER.md, instead of requiring a literal match
+        per option.
+
+        Why the old path fails (measured, LongMemEval n=50, 2026-12-18): the
+        question offers two options, the store holds a fact for one of them and
+        only a description for the other ("congratulations on your new laptop"
+        for "the Dell XPS 13"). `_answer_sequence_recall` demands a dated fact
+        per option, so it returns None and the turn ends in abstention.
+
+        What the brain does instead (sources in the research doc):
+          * binds a label to an episode only if it was present at encoding
+            (hippocampal indexing; Teyler & DiScenna 1986) — so an unknown
+            brand cannot be bound, and must not be named;
+          * separates RECOLLECTION (item-context bound, may assert) from
+            FAMILIARITY (category-level, may not) — Diana, Yonelinas &
+            Ranganath 2007;
+          * orders what it did bind by reconstructing temporal context (TCM) and
+            log-compressed age, graded by separation — Howard & Kahana 2002,
+            Howard et al. 2015;
+          * reports the gist plus an explicit gap when detail is missing
+            (Winocur & Moscovitch 2011).
+
+        Returns None when nothing is bound (normal pipeline continues).
+        """
+        try:
+            from .temporal_context import (EpisodeRef, LogTimeBank,
+                                           OrderJudge, TwoChannelMatch)
+        except Exception:
+            return None
+        ql = (user_input or "").lower()
+        if " or " not in ql:
+            return None
+        _om = re.search(
+            r"\b(first|last|earliest|latest|earlier|later|before|after|"
+            r"most recently|more recently)\b", ql)
+        if _om is None:
+            return None
+        _order = _om.group(1)
+        buf = getattr(self, "hippocampal_buffer", None)
+        facts = list(getattr(buf, "_all_facts", None) or [])
+        if not facts:
+            return None
+
+        _lo = ql.rfind(" or ")
+        _left, _right = ql[:_lo], ql[_lo + 4:]
+
+        def _tail(s: str) -> str:
+            """The option phrase WITHOUT the question's wh-clause."""
+            s = s.strip().rstrip("?")
+            cut = re.search(
+                r"\b(?:first|last|earliest|latest|earlier|later|before|after|"
+                r"most recently|more recently)\b[,:]?\s*", s)
+            if cut and cut.end() < len(s):
+                s = s[cut.end():]
+            return s.strip().rstrip("?").strip()
+
+        def _content(s: str) -> str:
+            """The option phrase without a leading determiner, for MATCHING only.
+
+            Rendering keeps the determiner: the measured regression was
+            "i have meeting with rachel on record" against gold "The meeting with
+            Rachel" — the surface form is part of the reference (Levelt's lemma
+            carries definiteness), and stripping it costs the match.
+            """
+            m = re.search(r"\b(?:the|my|your|a|an)\s+(.+)$", s)
+            return (m.group(1) if m else s).strip().rstrip("?").strip()
+
+        a_disp, b_disp = _tail(_left), _tail(_right)     # rendered, determiner kept
+        a_key, b_key = _content(a_disp), _content(b_disp)  # matched, stripped
+        if not a_key or not b_key:
+            return None
+
+        # IDF over THIS store, so "rare" means rare here (no authored weights).
+        _tok = lambda t: re.findall(r"[a-z0-9]{3,}", (t or "").lower())
+        docs = [_tok(f"{f.subject} {f.predicate} {f.object}") for f in facts]
+        df: Dict[str, int] = {}
+        for d in docs:
+            for w in set(d):
+                df[w] = df.get(w, 0) + 1
+        n = len(docs)
+        idf = {w: math.log((1.0 + n) / (1.0 + c)) + 1.0 for w, c in df.items()}
+        matcher = TwoChannelMatch(idf=idf)
+        now = time.time()
+        bank = LogTimeBank()
+        judge = OrderJudge(bank=bank,
+                           axis=getattr(self, "_chrono", None),
+                           drift=getattr(self, "_tcm", None))
+
+        def _ref(opt_key: str, opt_disp: str) -> "EpisodeRef":
+            terms = _tok(opt_key)
+            if not terms:
+                return EpisodeRef(text=opt_disp, bound=False)
+            best = None
+            for f, d in zip(facts, docs):
+                rec, fam = matcher.score(terms, d)
+                if best is None or rec > best[0]:
+                    best = (rec, fam, f)
+            if best is None:
+                return EpisodeRef(text=opt_disp, bound=False)
+            rec, fam, f = best
+            when = (getattr(f, "absolute_date", None)
+                    or getattr(f, "session_date", None))
+            age = max(0.0, now - when.timestamp()) if when else None
+            has_source = when is not None or getattr(
+                f, "encoding_context", None) is not None
+            bound = matcher.assertable(rec, fam, has_source=has_source)
+            return EpisodeRef(
+                text=opt_disp, age_s=age,
+                code=getattr(f, "encoding_context", None),
+                source=(when.isoformat() if when else ""),
+                bound=bound, familiarity=fam, recollection=rec)
+
+        ra, rb = _ref(a_key, a_disp), _ref(b_key, b_disp)
+        if not ra.bound and not rb.bound:
+            return None                      # nothing to reason from
+        verdict = judge.judge(ra, rb)
+        if verdict.order == "unknown":
+            if verdict.partial:
+                return verdict.partial.rstrip(".") + "."
+            return None
+
+        _first = a_disp if verdict.order == "a_first" else b_disp
+        _second = b_disp if verdict.order == "a_first" else a_disp
+
+        # CONFABULATION GUARD (docs/RESEARCH_TEMPORAL_ORDER.md § 6): when only
+        # ONE option is bound, the missing one is a retrieval/encoding failure,
+        # not evidence that it never happened. Asserting "X came first" then is
+        # exactly the false recognition the literature warns about
+        # (Koutstaal & Schacter 1997; Johnson et al. 1993). Measured case:
+        # "dog bed for Max or the training pads for Luna" — the dog bed was
+        # bound and dated, the pads were not, and the gold answer was the pads.
+        # So state the bound EVENT and the gap; never state the order.
+        if verdict.channel == "single_binding":
+            _bound = a_disp if ra.bound else b_disp
+            _when = ra.source or rb.source
+            reply = f"i have {_bound}"
+            if _when:
+                reply += f" on record from {_when}"
+            if verdict.partial:
+                reply += f" — {verdict.partial}, so i can't put those in order"
+            self._last_strategy = "ordering_episodic"
+            return reply.rstrip(".") + "."
+
+        if _order in ("last", "later", "latest", "after", "most recently",
+                      "more recently"):
+            _win, _lose = _second, _first
+            _tail_word = "came last"
+        else:
+            _win, _lose = _first, _second
+            _tail_word = "came first"
+
+        _DET = ("the ", "my ", "your ", "a ", "an ")
+        _win_phrase = _win if _win.lower().startswith(_DET) else f"the {_win}"
+        reply = f"{_win_phrase} {_tail_word}"
+        if verdict.partial:
+            reply += f" — {verdict.partial}"
+        elif verdict.confidence < 0.2:
+            reply += " (that's from my own record of what you said, so i'm only moderately sure)"
+        self._last_strategy = "ordering_episodic"
+        return reply.rstrip(".") + "."
 
     # ── Phase 3: multi-hop relational reasoning ─────────────────────────────
     def _hop_retrieve(self, entity: str, attribute: str) -> Optional[str]:

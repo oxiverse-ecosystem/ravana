@@ -162,6 +162,7 @@ def run_locomo(path, limit, max_q=None, trace=None):
             if gold is None or q is None:
                 continue  # some adversarial cat-5 have no answer
             try:
+                engine._last_recall = None      # fresh evidence per case
                 resp = engine.process_turn(q) or ""
             except Exception as e:
                 resp = f"<error: {e}>"
@@ -176,7 +177,8 @@ def run_locomo(path, limit, max_q=None, trace=None):
                     response=resp, exact=ex, f1=f1,
                     strategy=str(getattr(engine, "_last_strategy", "") or ""),
                     extra={"sessions": max(0, n - 1),
-                           "turns_ingested": len(utter)})
+                           "turns_ingested": len(utter),
+                           "recall": getattr(engine, "_last_recall", None)})
     return results
 
 
@@ -199,6 +201,7 @@ def run_longmem(path, limit, trace=None):
                 if content:
                     utter.append(f"{role}: {content}" if raw_harness else (role, content))
         engine = make_engine(f"_lme_{i}")
+        engine._last_recall = None          # fresh evidence per case
         resp = feed_and_ask(engine, utter, q)
         e_, f1 = grade(resp, gold)
         results.append({"type": ex.get("question_type"), "exact": e_,
@@ -210,7 +213,8 @@ def run_longmem(path, limit, trace=None):
                 response=resp, exact=e_, f1=f1,
                 strategy=str(getattr(engine, "_last_strategy", "") or ""),
                 extra={"sessions": len(ex.get("haystack_sessions") or []),
-                       "turns_ingested": len(utter)})
+                       "turns_ingested": len(utter),
+                       "recall": getattr(engine, "_last_recall", None)})
     return results
 
 

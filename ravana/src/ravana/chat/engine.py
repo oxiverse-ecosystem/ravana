@@ -3365,6 +3365,32 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 r"\b(?:my|our)\s+[a-z]|\bi\s+(?:am|'m|was|live|work|have|had|"
                 r"like|love|hate|enjoy|prefer|think|believe|went|moved|got)\b",
                 user_input.lower()))
+            # TEMPORAL CONTEXT DRIFT (TCM; docs/RESEARCH_TEMPORAL_ORDER.md § 2):
+            # advance the context toward this event and store the code WITH the
+            # fact, so recency and order are recoverable from state when dates
+            # are coarse or missing (Fortin et al. 2002: order survives
+            # hippocampal-dependent reconstruction, not a timestamp read-off).
+            _enc_ctx = None
+            try:
+                from .temporal_context import (ChronoAxis, DriftContext,
+                                               text_context_vector)
+                _tcm = getattr(self, "_tcm", None)
+                if _tcm is None:
+                    _dim = int(os.environ.get("RAVANA_TCM_DIM", "64") or 64)
+                    _tcm = DriftContext(
+                        dim=_dim,
+                        beta=float(os.environ.get("RAVANA_TCM_BETA", "0.35") or 0.35))
+                    self._tcm = _tcm
+                    self._chrono = ChronoAxis(dim=_dim, eta=0.02, seed=0)
+                _cin = text_context_vector(
+                    user_input, getattr(self, "_glove_vector", None), _tcm.dim,
+                    getattr(self, "_is_function_word", None))
+                _enc_ctx = _tcm.update(_cin)
+                _chrono = getattr(self, "_chrono", None)
+                if _chrono is not None and _enc_ctx is not None:
+                    _chrono.observe(_enc_ctx)
+            except Exception:
+                _enc_ctx = None
             self.hippocampal_buffer.store(
                 subject=subj,
                 predicate="is_about",
@@ -3374,6 +3400,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 session_date=_sess_date,
                 absolute_date=_abs_date,
                 user_fact=_is_user_fact,
+                encoding_context=_enc_ctx,
             )
             # CA3-style pair binding: bind consecutive content-word pairs
             # from the utterance. One exposure creates a retrievable trace.
@@ -12365,14 +12392,26 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # normal pipeline) so non-ordering queries are completely unaffected.
         _ql_ord = (user_input or "").lower()
         if (" or " in _ql_ord and re.search(
-                r"\b(first|last|earliest|latest|earlier|later|before|after)\b",
-                _ql_ord)):
+                r"\b(first|last|earliest|latest|earlier|later|before|after|"
+                r"most recently|more recently)\b", _ql_ord)):
             try:
                 _sord = self._answer_sequence_recall(user_input)
             except Exception:
                 _sord = None
+            if not _sord:
+                # FALLBACK: order from reconstructABLE STATE rather than from a
+                # literal match per option (TCM/log-time/chronotopic; see
+                # docs/RESEARCH_TEMPORAL_ORDER.md). Measured need: of 14
+                # LongMemEval ordering failures, the literal-match handler
+                # fired for exactly 1; the rest abstained or were hijacked by a
+                # seed definition.
+                try:
+                    _sord = self._answer_ordering_episodic(user_input)
+                except Exception:
+                    _sord = None
             if _sord:
-                self._last_strategy = "sequence_recall"
+                if getattr(self, "_last_strategy", "") != "ordering_episodic":
+                    self._last_strategy = "sequence_recall"
                 self._last_responses.append(_sord)
                 if len(self._last_responses) > 10:
                     self._last_responses = self._last_responses[-10:]

@@ -274,6 +274,27 @@ currently scores *below its own dead fallback* (plausibility_choice 0.250, longe
    (`evaluate_ravana.py:258`), so LogiQA measures option selection rather than luck.
 7. **Fallback chain in `_structured_recall`** on its own miss; **filter
    `Construction("cur_1")`** out of recall replies; **define or delete
-   `_agent_self_stance_reply`**.
+   `_agent_self_stance_reply`** — done: defined as a store-driven method
+   (`engine.py`, commit `bbef651f`); the AttributeError no longer fires.
+8. **Wrong-record selection is now the dominant Cat-1 defect** (measured from the
+   first full LoCoMo trace, `reports/traces/20261218T104419Z_locomo_3e14cead`).
+   With the correct evidence in the store and speaker matching enforced, the
+   retriever still returns a *different* record:
+   `What did Caroline research?` (gold "Adoption agencies") →
+   `Caroline: totally agree mel.` This is a retrieval-ranking failure, not a
+   storage failure — the fix belongs in the cue/scoring step, not the stores.
+9. **Two rendering defects visible only in the trace**:
+   - `Caroline embracs identity.` — the stored predicate is the **stem**
+     `embrac`, so the agreement rule (`+s`) yields `embracs`. The morphology
+     step must restore the base form (`-e`) before applying `-s`, or take the
+     base from `_learned_lemmas` instead of trusting the surface stem.
+   - A colon-form label still leaks from one path (`Caroline: totally agree
+     mel.`) — `_third_person_clause` avoids it, so this reply comes from a
+     call site that still composes `f"{spk}: {text}"`.
+10. **Cat-2 grading is partially a grader artifact**, not a capability gap:
+    `When did Melanie run a charity race?` answered `around 20 May 2023 — the
+    weekend before 25 May 2023` against gold `The sunday before 25 May 2023`.
+    The answer is semantically correct and scores 0 exact. Before tuning Cat-2
+    further, decide whether to normalise relative date expressions in `grade()`.
 
 Items 1–3 are the ones that would move LoCoMo/LongMemEval; 5 and 6 are separate fronts.

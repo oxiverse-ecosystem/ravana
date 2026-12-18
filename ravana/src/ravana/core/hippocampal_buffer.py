@@ -16,7 +16,7 @@ Design:
 - Reinforcement: facts referenced in user queries get strengthened
 - Recall triggers route to this buffer instead of the graph
 """
-from typing import Dict, List, Optional, Tuple, Set
+from typing import Any, Dict, List, Optional, Tuple, Set
 from dataclasses import dataclass, field
 from collections import defaultdict
 from datetime import datetime
@@ -48,6 +48,11 @@ class FactTriple:
     # would conflate "this user's cat" with "cats in general". They graduate
     # through UserModel.personal_facts instead.
     user_fact: bool = False
+    # Temporal context (TCM; docs/RESEARCH_TEMPORAL_ORDER.md § 2): the drifting
+    # context vector that was active when this fact was encoded. Order/recency
+    # are read out as cos(c_now, encoding_context), so they survive missing or
+    # coarse timestamps — exactly where a date read-off fails.
+    encoding_context: Optional[Any] = None
 
 
 @dataclass
@@ -81,7 +86,8 @@ class HippocampalBuffer:
               confidence: float = 0.8, aliases: Optional[List[str]] = None,
               session_date: Optional["datetime"] = None,
               absolute_date: Optional["datetime"] = None,
-              user_fact: bool = False):
+              user_fact: bool = False,
+              encoding_context: Optional[Any] = None):
         """Store a factual assertion in the hippocampal buffer.
 
         If the same (subject, predicate, object) triple already exists,
@@ -126,6 +132,10 @@ class HippocampalBuffer:
             existing.turn_number = self._turn_counter
             existing.timestamp = time.time()
             existing.user_fact = existing.user_fact or user_fact
+            # A rehearsal strengthens the trace but must not overwrite the
+            # context it was ENCODED in (encoding specificity).
+            if encoding_context is not None and existing.encoding_context is None:
+                existing.encoding_context = encoding_context
             # Encoding specificity (Tulving): the episodic trace keeps the
             # date of FIRST encoding. A later-session rehearsal must never
             # retroactively shift the event onto the rehearsal's session
@@ -150,6 +160,7 @@ class HippocampalBuffer:
                 session_date=session_date,
                 absolute_date=absolute_date,
                 user_fact=user_fact,
+                encoding_context=encoding_context,
             )
             # Index under all keys for multi-alias lookup
             for key in all_keys:

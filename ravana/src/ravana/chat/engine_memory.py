@@ -1405,19 +1405,31 @@ class MemoryMixin:
         # stays empty for raw records (no quotation as a *gist*), while the
         # recall entry points render the stored turn through _recall_gist.
         _rec = eligible[_winner]
+        # RECALL EVIDENCE for the benchmark trace — WHY this record won.
+        # A trace that says "memory_recall answered X" is an anecdote; the
+        # root cause needs the winner's coverage, the qualifying count, and the
+        # runners-up it beat. Cheap (bounded slices), never raises.
+        try:
+            self._last_recall = {
+                "cues": [str(c)[:32] for c in list(cues)[:8]],
+                "need": _need,
+                "top_coverage": _top,
+                "n_qualified": len(_cand),
+                "winner_text": str(_rec.get("text") or "")[:160],
+                "runner_up": [
+                    {"cov": _cov,
+                     "text": str(eligible[_i].get("text") or "")[:120]}
+                    for _cov, _i in _cand[:5] if _i != _winner],
+            }
+        except Exception:
+            pass
         # SOURCE MATCH AT THE RETRIEVAL SITE (applies to the echo fallback too).
         # Measured: with extraction blocked for a wrong speaker, Melanie's
         # question still came back as an echo of a Caroline turn. Quoting another
         # participant's words as the answer is the same false attribution one
         # layer down, so it fails closed here as well.
         try:
-            _spks = getattr(self, "_dialogue_speakers", None) or set()
-            _asked = [sp for sp in _spks
-                      if re.search(rf"\b{re.escape(sp)}\b", q)]
-            _rtxt = str(_rec.get("text") or "")
-            _rm = re.match(r"^\s*([A-Z][a-z]{1,20}):", _rtxt)
-            _rspk = _rm.group(1).lower() if _rm else ""
-            if _asked and _rspk and _rspk not in _asked:
+            if self._attribution_mismatch(q, str(_rec.get("text") or "")):
                 return None
         except Exception:
             pass
@@ -1426,9 +1438,15 @@ class MemoryMixin:
         # whole utterance, so a gold PHRASE could never match (LoCoMo Cat-1
         # 0/32, Cat-3 0/13). The record is already selected by coverage+rarity,
         # so its own parsed object is the answer to a "what/which" question.
-        _span = self._extract_answer_span(q, str(_rec.get("text") or ""))
-        if _span:
-            return _span
+        # DIAGNOSTIC TOGGLE (not a gate): RAVANA_RECALL_EXTRACT_FIRST=0 restores
+        # the pre-change ordering so the two can be compared on the same
+        # ingested dialogue. Measured cost of extraction-first, full LoCoMo
+        # (n=154): Cat-4 fell 5/70 -> 1/70 and did not recover when the
+        # attribution guard was loosened, so the reordering is the suspect.
+        if os.environ.get("RAVANA_RECALL_EXTRACT_FIRST", "1") != "0":
+            _span = self._extract_answer_span(q, str(_rec.get("text") or ""))
+            if _span:
+                return _span
         return self._recall_gist(_rec) or None
 
     def _cue_semantic_ranks(self, cues: List[str],
@@ -2027,6 +2045,18 @@ class MemoryMixin:
                     _real_cue = [c for c in _cue_tokens
                                  if c not in _GENERIC_CUE and _stem(c) in _match_stems]
                 if _real_cue:
+                    # RECALL EVIDENCE (see _retrieve_episodic): which cue text
+                    # won and on what score — the trace needs the mechanism,
+                    # not just the strategy label.
+                    try:
+                        self._last_recall = {
+                            "path": "cue",
+                            "cues": [str(c)[:32] for c in _real_cue[:8]],
+                            "bm25": round(float(_bm25_score), 3),
+                            "winner_text": str(_best_cue.get("text") or "")[:160],
+                        }
+                    except Exception:
+                        pass
                     # EXTRACTIVE FIRST (see _extract_answer_span): quoting the
                     # whole turn can never produce a gold PHRASE answer.
                     _span = self._extract_answer_span(
@@ -2667,7 +2697,58 @@ class MemoryMixin:
         _head, _, _tail = _p.partition(" ")
         _inflected = (_head.endswith(("s", "ed")) or _head in _past
                       or not _head.isalpha())
-        if _head and not _inflected:
+        # AUXILIARIES take their own paradigm, never the -s rule. Measured:
+        # "Caroline have researching adoption agencies" rendered as
+        # "Caroline haves researching adoption agencies." English wants
+        # "has been researching" (have/has), "does" (do), "is" (be). The set is
+        # closed-class morphology, so it belongs here rather than in a
+        # per-verb table.
+        _AUX_FORM = {"have": "has", "has": "has", "had": "had",
+                     "do": "does", "does": "does", "did": "did",
+                     "be": "is", "is": "is"}
+        if _head in _AUX_FORM:
+            _h = _AUX_FORM[_head]
+            _g = (gerund or "").strip()
+            # The gerund may arrive INSIDE the object rather than in `referents`
+            # ("I've been researching adoption agencies" parses as
+            # predicate "have" + theme "researching adoption agencies"), which
+            # rendered "Caroline has researching adoption agencies." Perfect
+            # wants "has been <gerund> ...".
+            _o_first = (_o.split() or [""])[0].lower()
+            _o_gerund = (_o_first.endswith("ing") and len(_o_first) > 4
+                         and _o_first.isalpha())
+            # The object may already carry the gerund AND the particle
+            # ("looking into adoption"); prepending them again produced
+            # "Caroline is looking into looking into adoption."
+            _dup = bool(_g) and _o.lower().startswith(_g.lower())
+            if _dup:
+                _p = _h
+            elif _g and _head in ("have", "has", "had"):
+                _p = f"{_h} been {_g}".strip()
+                if prep:
+                    _p = f"{_p} {prep}"
+            elif _g:
+                _p = f"{_h} {_g}".strip()
+                if prep:
+                    _p = f"{_p} {prep}"
+            elif _o_gerund and _head in ("have", "has", "had"):
+                _p = f"{_h} been"
+            elif _tail:
+                _p = f"{_h} {_tail}".strip()
+            else:
+                _p = _h
+        elif _head and not _inflected:
+            # A stem that lost its final -e before a suffix ("embrace" ->
+            # "embrac") cannot be inflected by the spelling rules below: they
+            # produced "Caroline embracs identity." Ask the embedding table
+            # which surface form is a real word instead of adding a word list.
+            try:
+                if (len(_head) > 3 and _head.endswith("c")
+                        and self._glove_vector(_head) is None
+                        and self._glove_vector(_head + "e") is not None):
+                    _head = _head + "e"
+            except Exception:
+                pass
             if _head.endswith(("sh", "ch", "x", "z", "o", "ss")):
                 _head = _head + "es"
             elif _head.endswith("y") and len(_head) > 2 and _head[-2] not in "aeiou":
@@ -2677,6 +2758,47 @@ class MemoryMixin:
             _p = f"{_head} {_tail}".strip()
         _clause = f"{spk.title()} {_p} {_o}".strip() if spk else f"{_p} {_o}"
         return _clause[0].upper() + _clause[1:] + "."
+
+    def _attribution_mismatch(self, question: str, record_text: str,
+                              speaker: str = "") -> bool:
+        """True only if `record_text` CANNOT be about the participant asked about.
+
+        Speaker LABELS are a bad attribution cue. In a two-person dialogue,
+        "Caroline loves painting" said by Melanie is Melanie's *turn* but
+        Caroline's *fact*; blocking on label mismatch threw that evidence away.
+        Measured cost of the label-only rule (full LoCoMo, n=154): Cat-4 fell
+        5/70 -> 1/70 (0.071 -> 0.014) while Cat-1 stayed at 0/32 — the guard was
+        discarding correct multi-hop evidence and fixing nothing.
+
+        So attribution is decided by CONTENT:
+          1. if the record names the asked participant anywhere -> eligible.
+          2. else if it names a different participant -> ineligible.
+          3. else fall back to the speaker label (record has no names at all).
+        Structural, no per-topic lists: the names come from `_dialogue_speakers`.
+        """
+        q = question or ""
+        txt = record_text or ""
+        spks = getattr(self, "_dialogue_speakers", None) or set()
+        if not q or not txt or not spks:
+            return False
+        try:
+            asked = [sp for sp in spks
+                     if re.search(rf"\b{re.escape(sp)}\b", q, re.I)]
+            if not asked:
+                return False
+            if any(re.search(rf"\b{re.escape(sp)}\b", txt, re.I)
+                   for sp in asked):
+                return False                       # record names the asked person
+            others = [sp for sp in spks if sp not in asked]
+            if any(re.search(rf"\b{re.escape(sp)}\b", txt, re.I)
+                   for sp in others):
+                return True                        # record is about someone else
+        except Exception:
+            return False
+        _spk = (speaker or "").strip().lower()
+        if _spk and _spk not in asked:
+            return True
+        return False
 
     def _extract_answer_span(self, question: str, text: str) -> Optional[str]:
         """Return the ANSWER PHRASE for a wh-question from one stored turn.
@@ -2711,17 +2833,15 @@ class MemoryMixin:
         _m = re.match(r"^\s*([A-Z][a-z]{1,20}):\s+(.+)$", t, re.DOTALL)
         speaker = _m.group(1) if _m else ""
         body = _m.group(2).strip() if _m else t
-        # SOURCE MATCH: an answer about Melanie must come from Melanie.
+        # ATTRIBUTION GUARD (content-based, see `_attribution_mismatch`).
         # Measured (scratch/rc_after_s2.json): "What activities does Melanie
-        # partake in?" was answered `Caroline: colors blend nicely.` because the
-        # retriever picked a Caroline turn and this renderer spoke it. Speaking
+        # partake in?" was answered `Caroline: colors blend nicely.` Speaking
         # one participant's record as another's fact is a source-monitoring
-        # failure, not a recall miss, so it fails closed here.
+        # failure, not a recall miss. A first version compared the speaker
+        # LABEL and cost Cat-4 5/70 -> 1/70, because "Caroline loves painting"
+        # said by Melanie is still Caroline's fact.
         try:
-            _spks = getattr(self, "_dialogue_speakers", None) or set()
-            _asked = [sp for sp in _spks
-                      if re.search(rf"\b{re.escape(sp)}\b", q)]
-            if speaker and _asked and speaker.lower() not in _asked:
+            if self._attribution_mismatch(q, text, speaker):
                 return None
         except Exception:
             pass
@@ -4081,6 +4201,18 @@ class MemoryMixin:
                             _best = (_score, _sp, _pred, _obj, _sent)
                 if _best is not None:
                     _score, _sp, _pred, _obj, _sent = _best
+                    # RECALL EVIDENCE: the person-fact tuple that answered.
+                    try:
+                        self._last_recall = {
+                            "path": "person_facts",
+                            "subject": _sp,
+                            "score": _score,
+                            "predicate": _pred,
+                            "object": _obj,
+                            "winner_text": (_sent or "")[:160],
+                        }
+                    except Exception:
+                        pass
                     # Re-parse the stored sentence so the clause carries the
                     # particle the fact tuple does not hold ("go" + "to"), and
                     # so agreement/progressive come from one renderer.

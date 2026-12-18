@@ -295,6 +295,15 @@ def _main(argv: list) -> int:
             print(f"    Q  {str(c.get('question'))[:90]}")
             print(f"    G  {str(c.get('gold'))[:70]}")
             print(f"    A  {str(c.get('response'))[:90]}")
+            _r = c.get("recall") or {}
+            if isinstance(_r, dict) and _r.get("winner_text"):
+                print(f"    R  cov={_r.get('top_coverage')} "
+                      f"qualified={_r.get('n_qualified')} "
+                      f"cues={','.join(_r.get('cues') or [])[:60]}")
+                print(f"       won: {str(_r.get('winner_text'))[:90]}")
+                for _ru in (_r.get("runner_up") or [])[:2]:
+                    print(f"       alt({_ru.get('cov')}): "
+                          f"{str(_ru.get('text'))[:90]}")
     return 0
 
 
