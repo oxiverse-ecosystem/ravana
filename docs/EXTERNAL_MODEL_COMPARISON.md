@@ -183,6 +183,52 @@ label every external number "subset, self-graded, single seed".
 
 ---
 
+## 5. Why RAVANA's LoCoMo number looks 5× smaller — measured, not argued
+
+Complaint: `16/154 (0.104)` against gpt-4-turbo's published `51.6` F1. Two excuses are
+usually offered ("different metric", "different scale") and neither is a measurement.
+Two baselines settle it, both scored by **RAVANA's own grader** on the same 154
+questions (`scripts/baseline_lexical.py`, no engine, no LLM):
+
+| System on this harness | whole-turn | best-sentence | F1 |
+|---|---|---|---|
+| **ORACLE** — grader handed the gold evidence turn itself | **0.185** | 0.079 | 0.106 |
+| RAVANA (`eval_longmem.py`, full run) | — | — | 0.100 |
+| **BM25** top-1 over the same turns | 0.065 | 0.026 | 0.033 |
+| BM25 top-5 | 0.065 | 0.026 | 0.033 |
+
+**The ceiling of any retrieve-and-quote system on this harness is 0.185.** That is not a
+tuning artefact: only **31/151 (20.5 %)** of LoCoMo gold answers appear *verbatim inside
+their own gold evidence turn* (Cat-2 `1/37 = 2.7 %`, Cat-3 `0/11 = 0 %`, Cat-1
+`5/31 = 16.1 %`, Cat-4 `25/70 = 35.7 %`). LoCoMo answers are **derived** — a date
+computed from session metadata, a count, an inference — so quoting can never produce
+them.
+
+What that means, stated plainly:
+
+1. RAVANA at `0.104` is **51 % of the extraction ceiling** and **1.6× BM25**. Its memory
+   is doing work; it is not at the ceiling and it is not below lexical retrieval.
+2. Published `51.6` is a *generation* score — an LLM reads retrieved context and writes
+   an abstracted answer, graded with partial-credit F1. RAVANA has no generator by
+   design (no LLM), so **`0.104` vs `0.516` is a category error, not a 5× deficit**.
+3. The honest statement of the missing capability is therefore **answer formulation**
+   (composition/abstraction from grounded evidence), not "memory is 5× worse". That is
+   the gap to attack, and it is the same one named in
+   `ROOT_CAUSE_INVESTIGATION_2026-12-18.md` § 5 for the `thinking` front.
+
+The same logic applies to LongMemEval (`0.260` vs GPT-4o's `0.606`): the published
+figure is LLM-judge accuracy that credits paraphrase, our `grade()` is uniform
+multi-alternative containment on the oracle-50 split.
+
+Reproduce:
+
+```bash
+uv run python scripts/baseline_lexical.py --convs 1 --oracle   # ceiling 0.185
+uv run python scripts/baseline_lexical.py --convs 1 --topk 1   # BM25    0.065
+```
+
+---
+
 ## Sources
 
 - Maharana et al., *Evaluating Very Long-Term Conversational Memory of LLM Agents*, ACL 2024 —
