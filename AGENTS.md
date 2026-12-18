@@ -59,6 +59,15 @@ without new benchmark evidence in `README.md` and in the benchmark files.**
      metric, and pass/fail bar must be committed *before* the run.
 
 ### Benchmark rules
+- **Every run leaves inspectable evidence.** Harness runs write a per-case
+  trace to `reports/traces/<UTC>_<bench>_<sha8>/`: `meta.json` (bench, git sha,
+  argv, `RAVANA_*` env, config), `cases.jsonl` (question, gold, reply, exact,
+  F1, the handler that answered, latency, reply shape — flushed per case), and
+  `summary.json` (totals, per-category rollup, shape taxonomy). Investigating a
+  miss must never require re-running the benchmark: read the trace, or run
+  `uv run python scripts/bench_trace.py reports/traces/<run_dir>`. A commit that
+  cites a score cites the trace directory too. Traces are local evidence and are
+  gitignored; curated artifacts still go in `reports/*.json`.
 - **Same-command reproducibility:** the committed number must come with the
   exact invocation (`RAVANA_OFFLINE=1`, `seed=42`, isolated `RAVANA_DATA_DIR`)
   so anyone can re-derive it. Benchmarks run through `scripts/measure_fronts.py`,
