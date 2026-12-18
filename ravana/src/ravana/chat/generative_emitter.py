@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import random
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 
@@ -32,17 +33,45 @@ class GenerativeEmitter:
         self._rng = random.Random(seed)
         self.learned: List[List[str]] = []
 
+    def _select_candidate(self, candidates: List[Any], state: Dict[str, Any],
+                          text_of=None) -> Optional[Any]:
+        """Choose the candidate the QUERY IS ABOUT, not the one a hash lands on.
+
+        Selection was `hash(query) % len(pool)` — a determinism hack, not a
+        mechanism: it returns a different slot value for a different question and
+        the SAME value regardless of what the user asked about, so "what about my
+        job" and "what about my cat" could both surface the job. Selection now
+        scores candidates by overlap with the query's content tokens (evidence),
+        and breaks ties by the sorted key so the output is reproducible for a
+        given state (Tulving encoding specificity: the cue is part of retrieval,
+        not a random index into the store).
+        """
+        if not candidates:
+            return None
+        q_toks = set(re.findall(r"[a-z]{3,}", str(state.get("query", "")).lower()))
+
+        def _score(c: Any) -> Tuple[int, str]:
+            if text_of is not None:
+                txt = str(text_of(c))
+            elif isinstance(c, tuple):
+                txt = " ".join(str(p) for p in c)
+            else:
+                txt = str(c)
+            toks = set(re.findall(r"[a-z]{3,}", txt.lower()))
+            return (len(q_toks & toks), txt.lower())
+
+        ordered = sorted(candidates, key=_score, reverse=True)
+        return ordered[0]
+
     def _realize_slot(self, slot: str, state: Dict[str, Any]) -> Optional[str]:
         if slot == "stance_topic":
             stances = state.get("stances") or {}
             if not stances:
                 return None
-            # pick by hash of query for determinism-per-state, not per-question table
             topics = sorted(stances.keys())
             if not topics:
                 return None
-            idx = hash(state.get("query", "")) % len(topics)
-            return str(topics[idx])
+            return str(self._select_candidate(topics, state))
         if slot == "stance_lean":
             stances = state.get("stances") or {}
             topic = self._last_slot_value("stance_topic", state)
@@ -68,8 +97,14 @@ class GenerativeEmitter:
             if not facts:
                 return None
             keys = sorted(facts.keys(), key=lambda k: str(k))
-            idx = hash(state.get("query", "")) % len(keys)
-            f = facts[keys[idx]]
+            k = self._select_candidate(
+                keys, state,
+                text_of=lambda kk: " ".join(
+                    [str(kk),
+                     str((facts[kk].get("value")
+                          if isinstance(facts[kk], dict)
+                          else getattr(facts[kk], "value", "")) or "")]))
+            f = facts[k]
             val = f.get("value") if isinstance(f, dict) else getattr(f, "value", None)
             return str(val) if val is not None else None
         if slot == "fact_attr":
@@ -77,8 +112,13 @@ class GenerativeEmitter:
             if not facts:
                 return None
             keys = sorted(facts.keys(), key=lambda k: str(k))
-            idx = hash(state.get("query", "")) % len(keys)
-            k = keys[idx]
+            k = self._select_candidate(
+                keys, state,
+                text_of=lambda kk: " ".join(
+                    [str(kk),
+                     str((facts[kk].get("value")
+                          if isinstance(facts[kk], dict)
+                          else getattr(facts[kk], "value", "")) or "")]))
             # derive attr from key tuple if possible
             if isinstance(k, tuple) and len(k) >= 2:
                 return str(k[1])
@@ -88,8 +128,13 @@ class GenerativeEmitter:
             if not beliefs:
                 return None
             keys = sorted(beliefs.keys(), key=lambda k: str(k))
-            idx = hash(state.get("query", "")) % len(keys)
-            b = beliefs[keys[idx]]
+            k = self._select_candidate(
+                keys, state,
+                text_of=lambda kk: " ".join(
+                    [str(kk),
+                     str((beliefs[kk].get("text")
+                          if isinstance(beliefs[kk], dict) else beliefs[kk]) or "")]))
+            b = beliefs[k]
             txt = b[0] if isinstance(b, tuple) else (b.get("text") if isinstance(b, dict) else str(b))
             return str(txt) if txt is not None else None
         return None
