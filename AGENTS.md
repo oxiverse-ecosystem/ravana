@@ -11,6 +11,7 @@ Every change must pass the deciding test:
 - **Never** hardcode slang, idioms, per-topic/per-entity reply dictionaries, Q→A lookup tables, or canned multi-sentence essays.
 - **Never** patch a single failing phrase (e.g. `"catch you later"`, `"not bad"`) with a one-off regex or word-ban list. Language evolves continuously (new slang, new words, new constructions).
 - **Never** bypass a failing mechanism with a string heuristic when a structural or learning mechanism is missing.
+- **Never present token matching as a mechanism.** A fix whose rule is "match these tokens / take the token subset / strip the hypernym" is a heuristic even when it improves a benchmark. Example of a rejected proposal: linking a question's option (`"the Dell XPS 13"`) to an episode that only said `"my new laptop"` by token-subset scoring. If the brain does it, name the mechanism and the computation (pattern completion, temporal context drift, relational binding — with citations), implement THAT, and say what would falsify it. If researched evidence says the brain *cannot* do it either (a brand name it never heard), then the correct behaviour is to infer only what is inferable and otherwise abstain — never to guess with a heuristic.
 
 ### Allowed (Seed Knowledge & Mechanisms)
 - Closed-class structural/grammatical vocabulary (pronouns, prepositions, auxiliaries, wh-operators, determiners).
@@ -28,6 +29,8 @@ Every change must pass the deciding test:
 1. **Chat with RAVANA first** (or run `scripts/chat_probe.py`) and read the transcript for unnatural, robotic, or wrong-source replies.
 2. **Find the root cause** in the cognitive pipeline — ask *why* the mechanism failed rather than patching the surface string.
 3. **Research how the human brain solves that problem** (psycholinguistics, cognitive neuroscience, memory/affect literature) before designing the code fix.
+   - **Hard gate:** the research is written down first — `docs/RESEARCH_<topic>.md` with real citations (author, year, venue) — naming the mechanism, its computation (equations/update rules), and its falsifier. Code that cannot point at that document does not land.
+   - **No benchmark-driven heuristics.** Improving a score with a string rule that has no mechanism behind it is a rejection, not a win (see §1). If the literature says the brain cannot do it either, RAVANA abstains honestly.
 4. **Verify after your final edit:**
    - Run `uv run python -m pytest tests/unit/test_no_silent_dead_code.py -q` and targeted unit tests **serially** (never run pytest concurrently — SQLite stores will lock).
    - Re-run `scripts/chat_probe.py` and `scripts/template_audit.py` to confirm templates did not regress.
