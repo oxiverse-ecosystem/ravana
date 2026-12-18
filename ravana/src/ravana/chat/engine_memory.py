@@ -640,6 +640,7 @@ class MemoryMixin:
             "facts": self._mine_episodic_facts(t),
             "turn_index": self.turn_count,   # monotonic temporal index
             "content_hash": _hash,
+            "session_date": getattr(self, "_current_session_date", None),
         }
         self._episodic_transcript.append(rec)
         if len(self._episodic_transcript) > 100:
@@ -652,7 +653,8 @@ class MemoryMixin:
                 self._episodic_indexer = EpisodicIndex()
             self._episodic_indexer.add(Episode(
                 text=t, turn_index=self.turn_count, ts=rec["ts"],
-                content_hash=_hash, facts=rec["facts"], topic=_topic))
+                content_hash=_hash, facts=rec["facts"], topic=_topic,
+                session_date=rec["session_date"]))
         except Exception:
             pass
 
@@ -1482,7 +1484,32 @@ class MemoryMixin:
         `transcript` lets the caller pass a restricted set (e.g. all-but-current
         turn for a "remember what I told you" query) instead of the live store.
         """
-        store = transcript if transcript is not None else self._episodic_transcript
+        store = list(transcript) if transcript is not None else list(self._episodic_transcript)
+        if transcript is None and os.environ.get("RAVANA_EPISODIC_FULL_INDEX", "1") != "0":
+            # Merge older episodes from _episodic_indexer so turns beyond the
+            # 100-turn ring buffer remain searchable in multi-session dialogues.
+            try:
+                _idxr = getattr(self, "_episodic_indexer", None)
+                if _idxr is not None:
+                    _seen_h = {r.get("content_hash") or r.get("text") for r in store}
+                    _older = []
+                    for ep in _idxr.all():
+                        _key = getattr(ep, "content_hash", None) or getattr(ep, "text", "")
+                        if _key and _key not in _seen_h:
+                            _seen_h.add(_key)
+                            _older.append({
+                                "text": getattr(ep, "text", ""),
+                                "ts": getattr(ep, "ts", 0.0),
+                                "topic": getattr(ep, "topic", ""),
+                                "facts": getattr(ep, "facts", {}) or {},
+                                "turn_index": getattr(ep, "turn_index", 0),
+                                "content_hash": getattr(ep, "content_hash", ""),
+                                "session_date": getattr(ep, "session_date", None),
+                            })
+                    if _older:
+                        store = _older + store
+            except Exception:
+                pass
         # ── DIRECT-QUESTION GUARD ────────────────────────────────────────────
         # A wh-question about a TOPIC is a request for an answer, not a request
         # to replay a past turn. This path matches on shared content words, so
@@ -1506,7 +1533,10 @@ class MemoryMixin:
                      r"\blet\s+me\s+(?:rephrase|clarify)\b|"
                      r"\brather[,\s]|\bwhat\s+i\s+meant\b", _q):
             return None
-        if _q and not re.search(r"\b(i|me|my|mine|we|our)\b", _q):
+        _speakers = getattr(self, "_dialogue_speakers", None) or set()
+        _mentions_speaker = bool(_speakers and any(
+            re.search(rf"\b{re.escape(sp)}\b", _q) for sp in _speakers))
+        if _q and not _mentions_speaker and not re.search(r"\b(i|me|my|mine|we|our)\b", _q):
             if _is_definitional_question(_q):
                 return None
             if self._world_subject_has_semantic_content(_q):
@@ -1842,8 +1872,20 @@ class MemoryMixin:
                 if _facts:
                     _bits = _reconstruct_entity(_ent_hit, _facts)
                     if _bits:
-                        return "you told me " + "; ".join(
-                            dict.fromkeys(_bits)) + "."
+                        _bits_txt = " ".join(_bits).lower()
+                        _extra_q = [
+                            w for w in re.findall(r"[a-z]{3,}", q)
+                            if w != _ent_hit and w not in {
+                                "what", "who", "when", "where", "why", "how", "which",
+                                "did", "does", "do", "was", "were", "are", "is",
+                                "the", "and", "for", "with", "from", "about",
+                                "tell", "told", "said", "say", "remember", "recall",
+                                "mention", "mentioned", "your", "her", "his", "their",
+                            }
+                        ]
+                        if not _extra_q or any(w in _bits_txt for w in _extra_q):
+                            return "you told me " + "; ".join(
+                                dict.fromkeys(_bits)) + "."
         # (a0) LITERAL-CONTENT CUE PASS (B-fix, round v-aug04). The previous
         # semantic cosine matcher returned the highest-scoring UNRELATED
         # episode because GloVe similarity is loosely positive across many
@@ -1929,8 +1971,14 @@ class MemoryMixin:
                 _best_cue, _bm25_score = _ranked[0]
                 _match_text = (_best_cue.get("text", "") or "").lower()
                 _match_stems = {_stem(w) for w in re.findall(r"[a-z']+", _match_text)}
+                _speakers_set = getattr(self, "_dialogue_speakers", None) or set()
                 _real_cue = [c for c in _cue_tokens
-                             if c not in _GENERIC_CUE and _stem(c) in _match_stems]
+                             if c not in _GENERIC_CUE
+                             and c not in _speakers_set
+                             and _stem(c) in _match_stems]
+                if not _real_cue:
+                    _real_cue = [c for c in _cue_tokens
+                                 if c not in _GENERIC_CUE and _stem(c) in _match_stems]
                 if _real_cue:
                     _g = self._recall_gist(_best_cue)
                     if _g:
@@ -2952,6 +3000,151 @@ class MemoryMixin:
                 elif visits >= 2:
                     existing.weight = min(0.30, existing.weight + 0.10)
 
+    def _all_episodic_records(self) -> List[Dict[str, Any]]:
+        """Return all stored user episodes (indexer + live ring buffer), oldest first."""
+        by_key: Dict[str, Dict[str, Any]] = {}
+        _idxr = getattr(self, "_episodic_indexer", None)
+        if _idxr is not None:
+            for ep in _idxr.all():
+                _k = getattr(ep, "content_hash", None) or getattr(ep, "text", "")
+                if _k:
+                    by_key[_k] = {
+                        "text": getattr(ep, "text", ""),
+                        "ts": getattr(ep, "ts", 0.0),
+                        "topic": getattr(ep, "topic", ""),
+                        "facts": getattr(ep, "facts", {}) or {},
+                        "turn_index": getattr(ep, "turn_index", 0),
+                        "content_hash": getattr(ep, "content_hash", ""),
+                        "session_date": getattr(ep, "session_date", None),
+                    }
+        for rec in getattr(self, "_episodic_transcript", []) or []:
+            _k = rec.get("content_hash") or rec.get("text", "")
+            if _k and _k not in by_key:
+                by_key[_k] = rec
+        recs = list(by_key.values())
+        recs.sort(key=lambda r: (r.get("turn_index", 0), r.get("ts", 0.0)))
+        return recs
+
+    def _solve_temporal_memory_query(self, user_input: str) -> Optional[str]:
+        """Answer temporal ordering and day-delta questions
+        from stored episodes + session timestamps."""
+        q = (user_input or "").strip()
+        ql = q.lower()
+        is_order = bool(re.search(
+            r"\b(?:which|who)\b.*\b(first|earlier|before|last|later|more recently)\b", ql))
+        is_delta = bool(re.search(
+            r"\bhow many\s+(days|weeks|months)\s+(before|after|between)\b", ql))
+        is_extrema = bool(re.search(
+            r"\bwhat\s+(?:was|is)\s+the\s+(first|earliest|last|latest|most recent)\b", ql))
+        if not (is_order or is_delta or is_extrema):
+            return None
+        # Require either first-person reference, a known speaker, or explicit
+        # two-option event comparison ("which event happened first, A or B?")
+        _speakers = getattr(self, "_dialogue_speakers", None) or set()
+        _has_ref = bool(re.search(r"\b(i|my|me|we|our)\b", ql)
+                        or any(re.search(rf"\b{re.escape(sp)}\b", ql) for sp in _speakers)
+                        or (is_order and " or " in ql)
+                        or is_delta)
+        if not _has_ref:
+            return None
+        recs = [r for r in self._all_episodic_records()
+                if not self._is_question((r.get("text") or "").lower())
+                and not self._record_is_retracted(r)]
+        if not recs:
+            return None
+
+        def _time_key(r):
+            sd = r.get("session_date")
+            return (sd.timestamp() if sd is not None else float(r.get("ts", 0.0)),
+                    r.get("turn_index", 0))
+
+        def _best_for(phrase: str) -> Optional[Dict[str, Any]]:
+            ranked = self._bm25_rank(phrase, recs)
+            if not ranked:
+                return None
+            return ranked[0][0]
+
+        _OPT_STOP = {
+            "the", "and", "for", "with", "from", "that", "this", "new",
+            "purchase", "event", "malfunction", "meeting", "workshop",
+            "webinar", "league", "charity", "raise", "money", "local",
+        }
+
+        def _distinctive_toks(a: str, b: str) -> List[str]:
+            ta = [w for w in re.findall(r"[a-z0-9']+", a.lower())
+                  if len(w) >= 2 and w not in _OPT_STOP]
+            tb = set(re.findall(r"[a-z0-9']+", b.lower()))
+            diff = [w for w in ta if w not in tb]
+            return diff or ta
+
+        def _earliest_exclusive(toks_self: List[str], toks_other: List[str],
+                                want_last: bool = False) -> Optional[Dict[str, Any]]:
+            if not toks_self:
+                return None
+            excl, mixed = [], []
+            for r in recs:
+                rt = set(re.findall(r"[a-z0-9']+", (r.get("text") or "").lower()))
+                hs = sum(1 for w in toks_self if w in rt)
+                if hs == 0:
+                    continue
+                ho = sum(1 for w in toks_other if w in rt)
+                if hs >= max(1, len(toks_self) // 2 + (len(toks_self) % 2)):
+                    if ho == 0:
+                        excl.append((hs, r))
+                    elif hs > ho:
+                        mixed.append((hs - ho, r))
+            cands = excl or mixed
+            if not cands:
+                return None
+            max_h = max(h for h, _ in cands)
+            top = [r for h, r in cands if h == max_h]
+            top.sort(key=_time_key, reverse=want_last)
+            return top[0]
+
+        if is_order and " or " in ql:
+            # Extract "A or B" options from the tail of the question.
+            _m_or = re.search(r"(?:,\s*|:\s*|\bfirst\b\s+|\bearlier\b\s+|\blater\b\s+|\brecently\b\s+)(.+?)\s+or\s+(.+?)\??$", q, re.IGNORECASE)
+            if _m_or:
+                opt_a = _m_or.group(1).strip(" ,'\"?.")
+                opt_b = _m_or.group(2).strip(" ,'\"?.")
+                want_last = bool(re.search(r"\b(last|later|more recently)\b", ql))
+                ta = _distinctive_toks(opt_a, opt_b)
+                tb = _distinctive_toks(opt_b, opt_a)
+                ra = _earliest_exclusive(ta, tb, want_last=want_last) or _best_for(opt_a)
+                rb = _earliest_exclusive(tb, ta, want_last=want_last) or _best_for(opt_b)
+                if ra and rb and ra is not rb:
+                    pick_a = (_time_key(ra) > _time_key(rb)) if want_last else (_time_key(ra) < _time_key(rb))
+                    winner = opt_a if pick_a else opt_b
+                    wrec = ra if pick_a else rb
+                    sd = wrec.get("session_date")
+                    if sd is not None:
+                        return f"you mentioned {winner} first (around {sd.strftime('%d %B %Y')})." if not want_last else f"you mentioned {winner} more recently (around {sd.strftime('%d %B %Y')})."
+                    return f"you mentioned {winner} {'more recently' if want_last else 'first'}."
+
+        if is_delta:
+            _m_d = re.search(
+                r"\bhow many\s+days\s+(?:before|after)\s+(.+?)\s+(?:did|was|were)\s+i\s+(.+?)\??$",
+                q, re.IGNORECASE)
+            if _m_d:
+                ra = _best_for(_m_d.group(1))
+                rb = _best_for(_m_d.group(2))
+                if ra and rb and ra.get("session_date") and rb.get("session_date"):
+                    days = abs((rb["session_date"].date() - ra["session_date"].date()).days)
+                    return f"that was {days} days apart."
+
+        if is_extrema:
+            want_last = bool(re.search(r"\b(last|latest|most recent)\b", ql))
+            ranked = self._bm25_rank(q, recs)
+            if ranked:
+                top_score = ranked[0][1]
+                pool = [r for r, sc in ranked[:5] if sc >= 0.5 * top_score]
+                pool.sort(key=_time_key, reverse=want_last)
+                best = pool[0]
+                g = self._recall_gist(best)
+                if g:
+                    return g
+        return None
+
     def _try_memory_query(self, user_input: str) -> Optional[str]:
         """Fix 4 (Q12): answer episodic meta-queries about the conversation.
 
@@ -3031,6 +3224,16 @@ class MemoryMixin:
                 _pa = None
             if _pa:
                 return _pa
+        # First-person temporal ordering & day-delta recall (Hippocampal time
+        # cells / Eichenbaum 2014): "which X did I ... first, A or B?",
+        # "how many days before/after A did I B?", "what was the first X I ...?"
+        if os.environ.get("RAVANA_TEMPORAL_SOLVER", "1") != "0":
+            try:
+                _t_ans = self._solve_temporal_memory_query(user_input)
+                if _t_ans:
+                    return _t_ans
+            except Exception:
+                pass
         # D-fix (round 2026-08-08b): the agent-claim recall below must fire ONLY
         # when the user is asking about RAVANA's OWN self-description ("what did
         # you say about who you are", "earlier you described yourself"). It must
@@ -3598,6 +3801,11 @@ class MemoryMixin:
             r"\bour (?:first|last) (?:conversation|chat|talk)\b",
         ]
         if not any(re.search(p, t) for p in _patterns):
+            _spks = getattr(self, "_dialogue_speakers", None) or set()
+            if _spks and any(re.search(rf"\b{re.escape(sp)}\b", t) for sp in _spks):
+                _ep_3p = self._retrieve_episodic(user_input)
+                if _ep_3p is not None:
+                    return _ep_3p
             return None
         prior = self._recent_user_turns
         if not prior:

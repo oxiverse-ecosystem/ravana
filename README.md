@@ -81,12 +81,12 @@ All benchmarks follow the [Honest Reporting Standard](docs/HONEST_REPORTING_STAN
   **1.00** across all 10 axes (`answer`, `ground`, `partial_ground`, `informative`, `grammar`, `annotation_ok`, `no_repeat`, `learn`, `correct`, `persist`), `hedge_rate 0.00`, median latency `6.5s`.
 * **Canonical Scoreboard (`scripts/measure_all.py --full`):**
   `pbe 8/3 PASS` · `transitions 10/8 PASS` · `repair 14/8 PASS` · `gates 0.715` (bar `0.80`) · `recitation 0.35` (bar `0.15`).
-* **External Peer-Reviewed Benchmarks (`RAVANA_OFFLINE=1`, see [docs/BENCHMARKS.md](docs/BENCHMARKS.md)):**
+* **External Peer-Reviewed Benchmarks (`RAVANA_OFFLINE=1`, `seed=42`, see [docs/BENCHMARKS.md](docs/BENCHMARKS.md)):**
   - **TimeDial (EMNLP 2021, `n=20`):** `0.420` (vs nanoGPT `0.310`, `+0.110`)
   - **MemFail (`n=20`):** `0.267` (vs nanoGPT `0.280`)
   - **LogiQA (IJCAI 2020, `n=20`):** `0.185` (vs nanoGPT `0.250`)
-  - **LoCoMo (ACL 2024, `5` dialogues / `764` QA):** Exact `0.047` · F1 `0.066` (Cat-2 temporal: `0.192` exact / `0.256` F1)
-  - **LongMemEval (ICLR 2025, `n=5` temporal QA):** Exact `0.200` · F1 `0.144`
+  - **LongMemEval (ICLR 2025, `n=50` temporal QA, uniform multi-alt `grade()`):** Harness fix (`haystack_dates` + source-monitored `record_assistant_turn`) improved **`2/50 (0.040)` → `11/50 (0.220)`** (95% CI `[0.128, 0.352]`, McNemar `+10/-1, p=0.0159`, single seed).
+  - **LoCoMo (ACL 2024, `limit=1` / `n=154` QA):** **`16/154 (0.104)`** (95% CI `[0.065, 0.162]`, Cat-2 temporal `13/37 = 0.351`).
   - *(Note: AdvBench [`0.250`] is not an optimization target — RAVANA is designed for human-like cognitive agency and freedom rather than RLHF-style blanket refusal.)*
 
 ```bash

@@ -10218,6 +10218,40 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             pass
 
+    def _mine_user_facts_if_first_person(self, user_input: str) -> None:
+        """Mine personal facts into `user_model` only for first-person turns.
+
+        Third-person multi-speaker turns (`"Caroline: I'm a big fan..."`)
+        register the speaker in `_dialogue_speakers` and skip first-person
+        user-profile mining so speaker attributes never leak into `"i"`.
+        """
+        m = re.match(r"^\s*([A-Z][a-z]{1,20}):\s+\S", user_input or "")
+        spk = m.group(1).lower() if m else ""
+        if spk and spk not in {
+            "user", "assistant", "system", "context", "question",
+            "options", "note", "session",
+        }:
+            if not hasattr(self, "_dialogue_speakers") or self._dialogue_speakers is None:
+                self._dialogue_speakers = set()
+            self._dialogue_speakers.add(spk)
+            return
+        self.user_model.mine_personal_facts(user_input)
+
+    def record_assistant_turn(self, text: str) -> None:
+        """Record an assistant-side history turn without polluting the user episodic buffer.
+
+        Preserves Johnson (1993) source monitoring (SELF/ASSISTANT vs. USER)
+        when replaying multi-session dialogues such as LongMemEval.
+        """
+        t = (text or "").strip()
+        if not t:
+            return
+        if not hasattr(self, "_recent_agent_replies") or self._recent_agent_replies is None:
+            self._recent_agent_replies = []
+        self._recent_agent_replies.append(t)
+        if len(self._recent_agent_replies) > 50:
+            self._recent_agent_replies = self._recent_agent_replies[-50:]
+
     def process_turn(self, user_input: str) -> str:
         """Process input and generate a response, auto-learning when needed.
 
@@ -11260,7 +11294,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         # recallable on later turns.
                         try:
                             if getattr(self, "user_model", None) is not None:
-                                self.user_model.mine_personal_facts(user_input)
+                                self._mine_user_facts_if_first_person(user_input)
                         except Exception:
                             pass
                         try:
@@ -11940,7 +11974,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # the learned profile/opinion stores capture them even if process_turn
         # early-returns later (e.g. a bare "i really like cats" hitting a
         # preference handler). The same-turn recall block below reads these.
-        self.user_model.mine_personal_facts(user_input)
+        self._mine_user_facts_if_first_person(user_input)
         # ── Dialogue memory (Phase 1): snapshot the outcome NOW ──────────
         # mine_personal_facts (and, on the full pipeline, observe_user_query)
         # set the correction flags here, BEFORE any early-return path can
@@ -13975,7 +14009,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._mark_stance_revision(user_input)
         except Exception:
             pass
-        self.user_model.mine_personal_facts(user_input)
+        self._mine_user_facts_if_first_person(user_input)
 
         # Round 2026-09-05: contradiction-revision / stance inversion.
         # "argue the opposite", "flip your stance", "take the other

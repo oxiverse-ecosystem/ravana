@@ -55,13 +55,29 @@ def _tokens(s):
     return [w for w in _norm(s).split() if w and w not in _STOP and len(w) > 1]
 
 
+def _gold_alternatives(gold):
+    """Split LongMemEval multi-alternative gold answers such as
+    '7 days. 8 days (including the last day) is also acceptable.'"""
+    s = str(gold or "").strip()
+    if not s:
+        return []
+    alts = [s]
+    if "acceptable" in s.lower() or ";" in s or ". " in s:
+        parts = re.split(r"[.;]\s*|\bis\s+also\s+acceptable\b", s, flags=re.I)
+        for p in parts:
+            p = re.sub(r"\([^)]*\)", "", p).strip(" .,;:")
+            if p and len(p) >= 3 and not re.match(r"^(?:is|also|acceptable|or)$", p, re.I):
+                alts.append(p)
+    return alts
+
+
 def grade(response, gold):
-    """Return (exact_hit, token_f1). Lenient recall grading."""
+    """Return (exact_hit, token_f1). Lenient recall grading with multi-alt gold support."""
     r = _norm(response)
     g = _norm(gold)
     if not g:
         return 0.0, 0.0
-    exact = 1.0 if g in r else 0.0
+    exact = 1.0 if any(_norm(a) and _norm(a) in r for a in _gold_alternatives(gold)) else 0.0
     gt = set(_tokens(gold))
     rt = set(_tokens(response))
     if not gt:
@@ -90,7 +106,14 @@ def feed_and_ask(engine, utterances, question):
         if not u:
             continue
         try:
-            engine.process_turn(u)
+            if isinstance(u, tuple) and len(u) == 2:
+                role, txt = u
+                if role == "assistant" and hasattr(engine, "record_assistant_turn"):
+                    engine.record_assistant_turn(txt)
+                else:
+                    engine.process_turn(txt)
+            else:
+                engine.process_turn(u)
         except Exception:
             pass
     try:
@@ -157,12 +180,16 @@ def run_longmem(path, limit):
         q = ex.get("question")
         gold = ex.get("answer")
         utter = []
-        for sess in ex.get("haystack_sessions", []):
+        dates = ex.get("haystack_dates", [])
+        raw_harness = os.environ.get("RAVANA_LME_RAW_HARNESS", "0") == "1"
+        for si, sess in enumerate(ex.get("haystack_sessions", []), 1):
+            if not raw_harness and si - 1 < len(dates) and dates[si - 1]:
+                utter.append(("user", f"(Session {si}, dated {dates[si - 1]})"))
             for turn in sess:
                 role = turn.get("role", "")
                 content = turn.get("content", "")
                 if content:
-                    utter.append(f"{role}: {content}")
+                    utter.append(f"{role}: {content}" if raw_harness else (role, content))
         engine = make_engine(f"_lme_{i}")
         resp = feed_and_ask(engine, utter, q)
         e_, f1 = grade(resp, gold)

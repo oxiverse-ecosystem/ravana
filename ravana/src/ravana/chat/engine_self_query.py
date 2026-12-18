@@ -3209,6 +3209,24 @@ class SelfQueryMixin:
         # from unverified chat testimony (not yet consolidated in the graph),
         # surface it tentatively and queue web verification when online.
         if _is_chat_unverified:
+            if os.environ.get("RAVANA_MULTICUE_GUARD", "1") != "0":
+                # Multi-cue guard for third-person/chat-learned snippets: if the
+                # query asks about a specific event/attribute beyond the subject
+                # (e.g. "what did Caroline research?"), do not return an unrelated
+                # 1-line chat snippet for "caroline" alone — let episodic BM25
+                # search all turns for the full cue set.
+                _q_other = [
+                    w for w in re.findall(r"[a-z]{3,}", t)
+                    if w not in set(re.findall(r"[a-z]{3,}", (_coherence_subj or "").lower()))
+                    and w not in {"what", "who", "when", "where", "why", "how", "which",
+                                  "did", "does", "do", "was", "were", "are", "is",
+                                  "would", "could", "should", "will", "the", "and", "for",
+                                  "with", "from", "about", "that", "this", "have", "has",
+                                  "had", "likely", "her", "his", "their", "she", "him"}
+                ]
+                _ans_low = (ans_text or "").lower()
+                if _q_other and not any(w in _ans_low for w in _q_other):
+                    return None
             if getattr(self, "baby_mode", False) and hasattr(self, "_pending_learning_queue"):
                 try:
                     with self._bg_lock:

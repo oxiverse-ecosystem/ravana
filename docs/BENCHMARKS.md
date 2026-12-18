@@ -72,9 +72,9 @@ Results (resource efficiency, language modeling performance, and head-to-head co
      - **MemFail (`n=20`):** `0.267` (vs nanoGPT `0.280`)
      - **LogiQA (IJCAI 2020, `n=20`):** `0.185` (vs nanoGPT `0.250`)
      - **Self-Evaluation (`n=2`):** `0.100` (vs nanoGPT `0.200`)
-     - **LoCoMo (ACL 2024, `5` dialogues / `764` QA via `scripts/eval_longmem.py`):** Exact `0.047`, F1 `0.066` (Cat-2 temporal: `0.192` exact, `0.256` F1)
-     - **LongMemEval (ICLR 2025, `n=5` temporal QA via `scripts/eval_longmem.py`):** Exact `0.200`, F1 `0.144`
-   - **7-Front Offline Baseline (`scripts/measure_fronts.py`, `n=420`):** `327/420 (77.9%)` (`language learning 100%`, `code generation 100%`, `conversation 98.3%`, `speaking 93.3%`, `opinions 83.3%`, `grounded factual 63.3%`, `thinking 6.7%`).
+     - **LoCoMo (ACL 2024, `limit=1` / `n=154` QA via `scripts/eval_longmem.py`):** `16/154 (0.104, 95% CI [0.065, 0.162])`, F1 `0.088` (Cat-2 temporal `13/37 = 0.351`). Diagnostic on Dialogue 1: Cat 1/3/4 (`n=115`) gold in BM25 top-5 = `14/115` (`12.2%`), `_mine_episodic_facts` = `0/115`; Cat-2 (`n=37`) `session_date` in BM25 top-1 = `29/37` (`78.4%`), `gold` literal in text = `0/37`.
+     - **LongMemEval (ICLR 2025, `n=50` temporal QA via `scripts/eval_longmem.py`, uniform multi-alt `grade()`):** Baseline `2/50 (0.040, 95% CI [0.011, 0.135])` → Harness-only (`haystack_dates` + `record_assistant_turn`) `11/50 (0.220, 95% CI [0.128, 0.352])`, McNemar `+10/-1, p=0.0159` (single seed `42`). Full engine ablation tied Harness-only at `11/50`, isolating event-phrase matching as the next bottleneck.
+   - **7-Front Offline Baseline (`scripts/measure_fronts.py`, `n=420`):** `323/420 (76.9%)` (`language learning 100%`, `code generation 100%`, `conversation 96.7%`, `speaking 88.3%`, `opinions 83.3%`, `grounded factual 65.0%`, `thinking 5.0%`).
    - **Human-Likeness Scorecard (`scripts/human_likeness_eval.py`):** `1.00` across all 10 axes (`answer`, `ground`, `partial_ground`, `informative`, `grammar`, `annotation_ok`, `no_repeat`, `learn`, `correct`, `persist`), `hedge_rate=0.00`.
 
 ## Chat / end-to-end
