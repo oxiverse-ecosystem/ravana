@@ -229,8 +229,10 @@ class HippocampalBuffer:
                 self.facts[key].append(fact)
             self._all_facts.append(fact)
 
-        # Enforce capacity limit (LRU-like)
-        if len(self._all_facts) > self.config.max_facts * 2:
+        # Enforce the capacity policy. Previously this ran only at 2x cap, so the
+        # buffer silently overshot its own limit and trimmed in bursts — which made
+        # the eviction key apply to a different set depending on arrival order.
+        if len(self._all_facts) > self.config.max_facts:
             self._trim_oldest()
 
     def retrieve(self, subject: str) -> Optional[List[FactTriple]]:
@@ -410,17 +412,70 @@ class HippocampalBuffer:
             self._all_facts.pop(idx)
 
     def _trim_oldest(self):
-        """Remove oldest facts when capacity is exceeded."""
-        if len(self._all_facts) <= self.config.max_facts:
+        """Evict by INFORMATION, not by age.
+
+        The old rule sorted by (turn_number, confidence) and deleted the oldest —
+        recency-as-deletion, which no cited theory supports (CLS: recency effects
+        are a retrieval phenomenon, McClelland et al. 1995; survival is driven by
+        tagging and replay, Frey & Morris 1997; Rasch & Born 2013). Measured cost:
+        LoCoMo conversation 0 is 419 turns, so with `max_facts=50` session 1 was
+        gone before the questions arrived.
+
+        Lexicographic policy (the literature gives an ORDER, not weights, so no
+        invented coefficients):
+          1. a fact redundant with another (>=2 shared informative words) goes first
+          2. then a low-salience fact (not a user self-disclosure)
+          3. then the least distinctive (highest overlap with its nearest neighbour)
+          4. then the oldest — recency is the LAST resort, as the plan requires
+        """
+        cap = self.config.max_facts
+        if len(self._all_facts) <= cap:
             return
-        # Sort by turn_number (oldest first) and confidence (lowest first)
-        self._all_facts.sort(key=lambda f: (f.turn_number, f.confidence))
-        to_remove = self._all_facts[:len(self._all_facts) - self.config.max_facts]
-        for fact in to_remove:
+        facts = list(self._all_facts)
+        words = [self._info_words(getattr(f, "object", "")) for f in facts]
+
+        def _overlap(i: int) -> int:
+            best = 0
+            wi = words[i]
+            if not wi:
+                return 0
+            for j in range(len(facts)):
+                if i == j:
+                    continue
+                shared = len(wi & words[j])
+                if shared > best:
+                    best = shared
+            return best
+
+        overlaps = [_overlap(i) for i in range(len(facts))]
+
+        def _key(i: int):
+            f = facts[i]
+            redundant = 0 if overlaps[i] >= 2 else 1      # redundant dropped first
+            salience = 1 if getattr(f, "user_fact", False) else 0
+            distinct = overlaps[i]                        # less distinct dropped first
+            return (redundant, salience, distinct, f.turn_number)
+
+        order = sorted(range(len(facts)), key=_key)
+        drop = set(order[:len(facts) - cap])
+        if not drop:
+            return
+        for idx in sorted(drop, reverse=True):
+            fact = facts[idx]
             subj_facts = self.facts.get(fact.subject, [])
             if fact in subj_facts:
                 subj_facts.remove(fact)
             self._all_facts.remove(fact)
+
+    @staticmethod
+    def _info_words(text: str) -> Set[str]:
+        """Informative words of a fact: length >= 4, no closed-class baggage.
+
+        A crude but sufficient distinctiveness estimate — it never decides what is
+        TRUE, only what is redundant with what.
+        """
+        import re as _re
+        return {w for w in _re.findall(r"[a-z]{4,}", (text or "").lower())}
 
     def get_state(self) -> Dict:
         """Serialize state for saving/loading."""
@@ -440,6 +495,10 @@ class HippocampalBuffer:
                                       if f.absolute_date else None),
                     'superseded': f.superseded,
                     'user_fact': f.user_fact,
+                    # Stage 0 addressing must survive a reload, or every engram
+                    # id and speaker is lost on the next session.
+                    'engram_id': getattr(f, 'engram_id', None),
+                    'said_by': getattr(f, 'said_by', ''),
                 }
                 for f in self._all_facts
             ],
@@ -464,7 +523,12 @@ class HippocampalBuffer:
                 absolute_date=self._parse_iso(fd.get('absolute_date')),
                 superseded=fd.get('superseded', False),
                 user_fact=fd.get('user_fact', False),
+                engram_id=fd.get('engram_id'),
+                said_by=fd.get('said_by', ''),
             )
+            if fact.engram_id is not None:
+                self.occurrences.setdefault(int(fact.engram_id), set()).add(
+                    fact.object.lower().strip())
             self._all_facts.append(fact)
             self.facts[fact.subject].append(fact)
         self._turn_counter = state.get('turn_counter', 0)
