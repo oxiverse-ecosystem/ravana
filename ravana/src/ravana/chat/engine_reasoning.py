@@ -1813,6 +1813,18 @@ class ReasoningMixin:
                       or getattr(self, "_current_session_date", None))
             target = facts[0].absolute_date
             if anchor is not None and target is not None:
+                # A zero-length span is not an answer. Measured on LongMemEval
+                # n=50: 10 of 44 graded cases returned the literal string
+                # "about 0 days (you mentioned it around <Month Year>)" — the
+                # recalled event and the question date coincide, which says the
+                # retrieval picked an event that cannot be the one asked about.
+                # Reporting a number there is a confident lie about a failure.
+                try:
+                    _days = abs((anchor.date() - target.date()).days)
+                except Exception:
+                    _days = None
+                if _days is None or _days < 1:
+                    return None
                 return (f"about {grounder.describe_interval(anchor, target)} "
                         f"(you mentioned it around "
                         f"{target.strftime('%B %Y')}).")
