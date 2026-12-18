@@ -745,6 +745,64 @@ class MemoryMixin:
         if not terms:
             return None
 
+        def _pick(phrase: str, min_hits: int):
+            _t = [w for w in re.findall(r"[a-z]{3,}", phrase)
+                  if w not in _skip and w not in _spks
+                  and not (callable(_is_fn) and _is_fn(w))]
+            if not _t:
+                return None
+            _cand = []
+            for f, d in dated:
+                txt = (f"{getattr(f, 'subject', '')} "
+                       f"{getattr(f, 'object', '')}").lower()
+                h = sum(1 for t in _t if re.search(rf"\b{t}\b", txt))
+                if h >= min_hits:
+                    _cand.append((h, d, f))
+            if not _cand:
+                return None
+            _cand.sort(key=lambda r: (r[0], r[1]), reverse=True)
+            if len(_cand) > 1 and _cand[1][0] == _cand[0][0]:
+                # A tie between two events means the phrase does not identify one of
+                # them; refuse rather than pick.
+                return None
+            return _cand[0]
+
+        def _try_span(left: str, right: str):
+            _a = _pick(left, 2)
+            _b = _pick(right, 1)
+            if not (_a and _b and _a[1] != _b[1]):
+                return None
+            _out = evaluate_duration(plan, start=_a[1], end=_b[1])
+            if not _out.bound:
+                return None
+            _days = int(_out.value.value)
+            # With no unit in the question ("how long had I been …") the granularity
+            # has to come from the magnitude: humans answer a three-week span in
+            # weeks and a three-year span in years.
+            _u = unit or ("day" if _days < 7 else "week" if _days < 60
+                          else "month" if _days < 365 else "year")
+            self._last_strategy = "typed_duration"
+            return self._realize_span(_days, _u)
+
+        # "between A and B" — the same two-event shape, marked by a preposition.
+        _btw = re.search(r"\bbetween\s+(.+?)\s+and\s+(.+?)(?:[?.!,]|$)", q)
+        if _btw:
+            _span = _try_span(_btw.group(1), _btw.group(2))
+            if _span:
+                return _span
+
+        # CLAUSE SPLIT, before any scoring: "how long had I been A when I B" names
+        # TWO events, one per clause. Scoring the whole question against every fact
+        # merges them into a single bag — "guitar" then matches both the lessons and
+        # the purchase — and the anchors tie even though the sentence separates them
+        # syntactically. Structure, not vocabulary, does the separating here.
+        _split = re.split(r"\s+(?:when|before|after|until)\s+(?:i|we|you)\b", q,
+                          maxsplit=1)
+        if len(_split) == 2:
+            _span = _try_span(_split[0], _split[1])
+            if _span:
+                return _span
+
         # Score each dated fact by how many anchor terms it carries. The SECOND
         # anchor is allowed one hit: "buying the guitar" and "bought a new acoustic
         # guitar" share only the head noun once morphology diverges, and demanding
