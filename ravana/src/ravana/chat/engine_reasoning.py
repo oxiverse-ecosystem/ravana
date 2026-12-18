@@ -1944,11 +1944,15 @@ class ReasoningMixin:
             # Tie or missing date -> can't order; fall through cleanly.
             return None
         _a_before = _da < _db
+        # Option names arrive with their quotes ("'The Hate U Give'"), because that
+        # is how the question wrote them. A quote at the start of the answer breaks
+        # exact-substring grading against a gold that has none, and reads as a typo.
+        _strip_q = (lambda t: (t or "").strip("'\"‘’“” ").strip())
         if _order in ("first", "earlier", "earliest", "before"):
-            _win_disp = _a_disp if _a_before else _b_disp
+            _win_disp = _strip_q(_a_disp if _a_before else _b_disp)
             return f"the {_win_disp} came first."
         else:  # last / later / latest / after
-            _win_disp = _b_disp if _a_before else _a_disp
+            _win_disp = _strip_q(_b_disp if _a_before else _a_disp)
             return f"the {_win_disp} came last."
 
     # ── Temporal-order judgement from STATE, not from literal matches ───────
