@@ -136,8 +136,16 @@ discriminates between systems at all.
   `13/37 = 0.351` and BM25 puts `session_date` at rank 1 on 78.4% of those — the loss is a
   routing intercept (`_answer_temporal_recall`, `engine.py:11767`) returning
   `PersonalFactStore.session_date` instead of `Episode.event_date`. Cat-1/Cat-3 have exact
-  recall `0`: retrieval works, generation does not. Cat-4 (TPJ binding) moved `2/70 → 5/70`.
-  So the LoCoMo gap is ~1/3 routing, ~2/3 answer-generation, not memory storage.
+  recall `0`. Cat-4 (TPJ binding) moved `2/70 → 5/70`.
+  **Correction (2026-12-18):** the earlier reading of this row ("retrieval works, generation
+  does not") is refuted — the evidence never reaches the store recall reads
+  (`engine.py:12174-12178` returns before `_record_episode`), and even when forced into it the
+  retriever returns an unrelated episode on one shared token (`engine_memory.py:3884`).
+  See [ROOT_CAUSE_INVESTIGATION_2026-12-18.md](ROOT_CAUSE_INVESTIGATION_2026-12-18.md) §2.
+  ~~So the LoCoMo gap is ~1/3 routing, ~2/3 answer-generation, not memory storage.~~
+  Superseded: the gap is mostly **storage routing** (facts never enter the retrievable
+  store) plus **retrieval selection** (one-token sentence match), with the echo realizer as
+  the visible symptom. See the correction above and ROOT_CAUSE_INVESTIGATION §2.
 - **LongMemEval (0.36× of GPT-4o long-context).** Harness fix gave `0.040 → 0.220`
   (`+10/−1`, McNemar `p=0.0117`); three additive arms tied it exactly. The paper's own
   upper bound for a perfect retriever + GPT-4o reader is `0.918`, so `0.606` is the
