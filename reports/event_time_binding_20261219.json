@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-19",
+  "research_doc": "docs/RESEARCH_EVENT_TIME_BINDING.md",
+  "seed": 42,
+  "offline": true,
+  "benchmarks": {
+    "longmemeval_ordering_subset_n22": {
+      "old_correct": 11,
+      "old_n": 22,
+      "old_exact": 0.5000,
+      "new_correct": 17,
+      "new_n": 22,
+      "new_exact": 0.7727,
+      "new_f1": 0.4754,
+      "delta_exact": 0.2727,
+      "baseline_trace": "reports/traces/20261219T080050Z_longmem_67d1ab92",
+      "trace": "reports/traces/20261219T134735Z_longmem_order_subset_67d1ab92",
+      "note": "Baseline subset cases filtered from the prior full trace by the 22 question IDs; subset runner was scratch/run_lme_subset.py (gitignored)."
+    },
+    "longmemeval_n50": {
+      "old_correct": 17,
+      "new_correct": 23,
+      "old_exact": 0.340,
+      "new_exact": 0.460,
+      "old_f1": 0.257,
+      "new_f1": 0.3119,
+      "delta_exact": 0.120,
+      "delta_f1": 0.0549,
+      "ci95_wilson_new": [0.330, 0.596],
+      "ci95_wilson_old": [0.224, 0.478],
+      "baseline_trace": "reports/traces/20261219T080050Z_longmem_67d1ab92",
+      "trace": "reports/traces/20261219T141730Z_longmem_67d1ab92"
+    },
+    "locomo_conv0_n154": {
+      "old_correct": 25,
+      "new_correct": 25,
+      "old_exact": 0.1623,
+      "new_exact": 0.1623,
+      "old_f1": 0.1260,
+      "new_f1": 0.1260,
+      "delta_exact": 0.0,
+      "delta_f1": 0.0,
+      "baseline_trace": "reports/traces/20261219T120213Z_locomo_67d1ab92",
+      "trace": "reports/traces/20261219T152243Z_locomo_67d1ab92"
+    }
+  },
+  "verification": {
+    "pytest": "30 passed (test_no_silent_dead_code, test_event_time_binding, test_brain_memory_reasoning_2026, test_temporal_context)",
+    "chat_probe": "20 turns | template 3 | repeat_shape 0 (0.000) | speech_rep_avg 0.000 | thread_cont 0.950 | empty 0 | leak 0",
+    "template_audit": "authored prose 616/55463 literals = 1.1%"
+  },
+  "repro": {
+    "longmemeval_n50": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 RAVANA_DATA_DIR=<isolated-temp> uv run python scripts/eval_longmem.py --bench longmem --limit 50",
+    "locomo_conv0": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 RAVANA_DATA_DIR=<isolated-temp> uv run python scripts/eval_longmem.py --bench locomo --limit 1",
+    "ordering_subset_n22": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 RAVANA_DATA_DIR=<isolated-temp> uv run python scratch/run_lme_subset.py"
+  }
+}

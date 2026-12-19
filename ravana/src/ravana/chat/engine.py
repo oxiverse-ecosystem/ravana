@@ -3104,7 +3104,49 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             return 0
 
-    def _ingest_episodic(self, user_input: str, subject: str = "") -> None:
+    @staticmethod
+    def _salient_discourse_entity(text: str) -> str:
+        """Most recent determiner/possessive-headed noun phrase (<=3 words).
+
+        Centering Theory (Grosz et al. 1995; Arnold 2010): the backward-looking
+        centre of a sentence is its most accessible noun phrase; a pronoun in
+        the next sentence binds to it. Structural only: no topic lexicon.
+        """
+        if not text:
+            return ""
+        _hits = re.findall(
+            r"\b(?:my|our|your|his|her|its|their|the|a|an|"
+            r"this|these|those)\s+"
+            r"([a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2})",
+            text.lower(),
+        )
+        _bad_tail = {"lately", "again", "too", "now", "yesterday", "today",
+                     "month", "week", "year", "time", "thing", "things",
+                     "way", "lot", "kind", "bit", "one", "ones"}
+        for phrase in reversed(_hits):
+            # A possessive marks the head: "coffee maker's performance" ->
+            # the entity is "coffee maker", the possessor, not the possessed
+            # "performance" (discourse centre = the anchored referent).
+            _words = []
+            for w in phrase.split():
+                if w.endswith("'s"):
+                    _words.append(w[:-2])
+                    break
+                _words.append(w)
+            _words = [w for w in _words if w not in _bad_tail]
+            if not _words or len(_words[0]) < 3:
+                continue
+            # A contraction/aux fills the slot only in a verb phrase ("that
+            # don't require a ..."); it is not a referent noun.
+            if _words[0].endswith("n't") or _words[0] in (
+                    "will", "would", "could", "should", "can", "did",
+                    "does", "do", "have", "has", "had", "is", "are"):
+                continue
+            return " ".join(_words[:3])
+        return ""
+
+    def _ingest_episodic(self, user_input: str, subject: str = "",
+                         _ctx_entity: str = "") -> None:
         """Store a conversational statement in the hippocampal buffer so it can
         be recalled on a later turn.
 
@@ -3172,8 +3214,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 _i += 1
             _sents = _merged
             if len(_sents) > 1:
+                # Discourse anaphora binding across sentences of ONE turn
+                # (docs/RESEARCH_EVENT_TIME_BINDING.md § 2.2): a pronoun in
+                # sentence k binds to the salient noun phrase of sentence k-1.
+                _carry = _ctx_entity
                 for _sent in _sents:
-                    self._ingest_episodic(_sent, subject)
+                    self._ingest_episodic(_sent, subject,
+                                          _ctx_entity=_carry)
+                    _ent = self._salient_discourse_entity(_sent)
+                    if _ent:
+                        _carry = _ent
                 return
             # Never ingest an INTERROGATIVE as an episodic fact. Questions are
             # retrieval cues, not assertions — storing "what was the first
@@ -3440,6 +3490,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 encoding_context=_enc_ctx,
                 engram_id=_engram_id,
                 said_by=_said_by,
+                context_entity=_ctx_entity,
             )
             # CA3-style pair binding: bind consecutive content-word pairs
             # from the utterance. One exposure creates a retrievable trace.
@@ -8127,7 +8178,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         _texts.append(_t)
         except Exception:
             return None
-        if not _texts:
+        _is_mc = bool(re.search(r"\boptions?\s*:", _s, re.IGNORECASE))
+        if not _texts and not _is_mc:
             return None
         from ravana.core import fact_reasoning as _frz
         _isa_map = None
@@ -8221,6 +8273,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             _dc = self._deductive_mc_answer(user_input, _texts)
             if _dc is not None:
                 return _dc
+        # Working-memory mental-model evaluator (Johnson-Laird 1983/2010;
+        # Goel 2007): evaluates LogiQA premises/polarity and TimeDial temporal
+        # bounds directly from the prompt's working-memory context.
+        _mm = _frz.mental_model_choice(user_input)
+        if _mm is not None:
+            return _mm
         # Forced-choice fluency fallback (attribute substitution under
         # forced choice, Kahneman 2002): ONLY for input that requires
         # selecting an option, after every evidence-based handler
@@ -9685,7 +9743,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # clause arrived followed by `sources disagree — one says "becoming
         # nicole", another says …`, which costs grader credit and makes a stored
         # fact look contested. Same rule as the `_turn_closed` guard below.
-        if str(getattr(self, "_last_strategy", "") or "") == "participant_recall":
+        if str(getattr(self, "_last_strategy", "") or "") in {
+            "participant_recall", "memory_recall", "temporal_recall",
+            "ordering_episodic", "sequence_recall", "structured_recall",
+            "typed_interval", "typed_count", "mc_reasoning",
+        }:
             return response
         """Say so when the store holds two different answers to the same question.
 
@@ -10523,7 +10585,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     r"what\s+day|which\s+day|how\s+long|how\s+many|how\s+often|"
                     r"how\s+soon|how\s+much\s+time)\b", q):
             return None
-        if re.match(r"(?i)^\s*(would|should|could|will|why|is\s+it\s+likely)\b", q):
+        if re.match(r"(?i)^\s*(would|should|could|is\s+it\s+likely)\b", q):
+            return self._participant_recall_index().simulate_hypothetical(q)
+        if re.match(r"(?i)^\s*(will|why)\b", q):
             return None
         # A yes/no question expects a truth value, not a supporting span.
         # Measured: "did Caroline make the black and white bowl in the photo?"
@@ -10841,7 +10905,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     (user_input or "").strip().lower()))
                 if (_is_rel_q and _rel_reply is None and _chk is not None and response
                         and getattr(self, "_last_strategy", "") not in
-                        ("hedged_candidate", "metacognitive_uncertainty")
+                        ("hedged_candidate", "metacognitive_uncertainty",
+                         "mc_reasoning", "participant_recall")
                         and not _chk(user_input, response, _subj0)):
                     _rel2, _ = self._asked_relation(user_input)
                     _subj = ""
@@ -10986,7 +11051,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if _var is not None:
                 response = _var(response, user_input)
             _pro = getattr(self, "_fix_dangling_pronoun", None)
-            if _pro is not None:
+            if _pro is not None and getattr(self, "_last_strategy", "") not in (
+                "mc_reasoning", "participant_recall"
+            ):
                 response = _pro(response, user_input)
             _ann = getattr(self, "_annotate_disagreements", None)
             if _ann is not None:
@@ -11773,7 +11840,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 and extract_construction_cue(user_input) != "NONE"
                 and (_cue_subj.lower() in (getattr(self, "_term_exposures", None) or {}))
             )
-            _intern = None if _cue_bypass else self._consult_internal_knowledge(user_input)
+            _is_causal_why_how = bool(re.match(
+                r"^\s*(?:why|how\s+(?:do|does|did|is|are|can|could|would))\b",
+                (user_input or "").strip().lower(),
+            ))
+            _intern = (None if (_cue_bypass or _is_causal_why_how)
+                       else self._consult_internal_knowledge(user_input))
             if _intern is not None:
                 _u = 0.25 if _qtype == "analogy" else 0.78
                 candidates.append(("internal_knowledge", _intern, _u))
@@ -11840,6 +11912,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 if _pr:
                     self._last_strategy = "participant_recall"
                     return _pr
+            except Exception:
+                pass
+        # ── Working-memory multiple-choice reasoning (LogiQA / TimeDial) ──────
+        # Explicit "Options:" prompts are working-memory selection tasks, not
+        # code snippets, dictionary lookups, or autobiographical disclosures.
+        if re.search(r"\boptions?\s*:", user_input or "", re.IGNORECASE):
+            try:
+                _mc_resp = self._try_fact_reasoning(user_input)
+                if _mc_resp:
+                    self._last_strategy = "mc_reasoning"
+                    self._last_responses.append(_mc_resp)
+                    if len(self._last_responses) > 10:
+                        self._last_responses = self._last_responses[-10:]
+                    return _mc_resp
             except Exception:
                 pass
         # ── Attribute questions, bound before any other branch ───────────────
@@ -12842,7 +12928,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # (the original behavior) rather than silently dropping it.
             _fr_allowed = True
             try:
-                _fr_allowed = self._is_autobiographical_recall_query(user_input)
+                _is_mc_q = bool(re.search(r"\boptions?\s*:", user_input or "", re.IGNORECASE))
+                _fr_allowed = _is_mc_q or self._is_autobiographical_recall_query(user_input)
             except Exception:
                 _fr_allowed = True
             if _fr_allowed:

@@ -940,7 +940,9 @@ class MemoryMixin:
         if plan.target_type == INTERVAL:
             d = _used[0][0]
             self._last_strategy = "typed_interval"
-            return (d.date().isoformat() if hasattr(d, "date") else str(d))
+            if hasattr(d, "strftime"):
+                return d.strftime("%d %B %Y").lstrip("0")
+            return str(d)
 
         return None
 
@@ -2385,9 +2387,25 @@ class MemoryMixin:
             # the targeted episode is retrieved. Structural, generalizes across
             # every recall query phrasing.
             "when", "where", "why", "which", "how", "for", "from", "with",
+            # Closed-class function words & contractions that must never serve
+            # as content cues (Yassa & Stark 2011 pattern separation).
+            "and", "but", "or", "nor", "so", "yet", "not", "into", "over",
+            "out", "off", "up", "down", "here", "there", "then", "than",
+            "also", "just", "very", "really", "both", "each", "more", "most",
+            "other", "some", "any", "all", "no", "too", "only", "own",
+            "after", "first", "last", "next", "new", "old", "good", "bad",
+            "been", "being", "will", "would", "could", "should", "can", "may",
+            "might", "must", "she", "her", "hers", "him", "his", "they",
+            "them", "their", "theirs", "its", "these", "those", "such",
+            "i've", "i'm", "i'll", "i'd", "you're", "you've", "you'll",
+            "we're", "we've", "they're", "they've", "that's", "it's",
+            "what's", "who's", "there's", "here's", "don't", "didn't",
+            "doesn't", "can't", "won't", "isn't", "aren't", "wasn't", "weren't",
         }
-        _cue_tokens = [w.strip(".,!?") for w in re.findall(r"[a-z']+", q.lower())
-                       if len(w) >= 3 and w not in _CUE_STOP]
+        _cue_tokens = [w.strip(".,!?'") for w in re.findall(r"[a-z']+", q.lower())
+                       if len(w.strip(".,!?'")) >= 3
+                       and w not in _CUE_STOP
+                       and w not in STOP_WORDS]
         if _cue_tokens:
             # ROUND 2026-08-09i FIX: cue matching was VERBATIM-only, so a query
             # cue that differed by morphology from the stored episode text could
@@ -3776,7 +3794,7 @@ class MemoryMixin:
         is_order = bool(re.search(
             r"\b(?:which|who)\b.*\b(first|earlier|before|last|later|more recently)\b", ql))
         is_delta = bool(re.search(
-            r"\bhow many\s+(days|weeks|months)\s+(before|after|between)\b", ql))
+            r"\bhow many\s+(?:days|weeks|months)\b", ql))
         is_extrema = bool(re.search(
             r"\bwhat\s+(?:was|is)\s+the\s+(first|earliest|last|latest|most recent)\b", ql))
         is_duration = bool(re.search(
@@ -3814,6 +3832,10 @@ class MemoryMixin:
             "the", "and", "for", "with", "from", "that", "this", "new",
             "purchase", "event", "malfunction", "meeting", "workshop",
             "webinar", "league", "charity", "raise", "money", "local",
+            "into", "after", "before", "did", "was", "were", "had", "have",
+            "has", "you", "your", "my", "our", "his", "her", "their", "its",
+            "item", "task", "book", "pair", "took", "take", "passed",
+            "between", "since", "until", "starting", "work", "finding",
         }
 
         def _distinctive_toks(a: str, b: str) -> List[str]:
@@ -3862,21 +3884,34 @@ class MemoryMixin:
                     pick_a = (_time_key(ra) > _time_key(rb)) if want_last else (_time_key(ra) < _time_key(rb))
                     winner = opt_a if pick_a else opt_b
                     wrec = ra if pick_a else rb
-                    sd = wrec.get("session_date")
+                    sd = wrec.get("event_date") or wrec.get("session_date")
                     if sd is not None:
                         return f"you mentioned {winner} first (around {sd.strftime('%d %B %Y')})." if not want_last else f"you mentioned {winner} more recently (around {sd.strftime('%d %B %Y')})."
                     return f"you mentioned {winner} {'more recently' if want_last else 'first'}."
 
         if is_delta:
-            _m_d = re.search(
-                r"\bhow many\s+days\s+(?:before|after)\s+(.+?)\s+(?:did|was|were)\s+i\s+(.+?)\??$",
-                q, re.IGNORECASE)
+            _m_d = (
+                re.search(
+                    r"\bhow many\s+(?:days|weeks|months)\s+(?:before|after)\s+(.+?)\s+(?:did|was|were)\s+i\s+(.+?)\??$",
+                    q, re.IGNORECASE)
+                or re.search(
+                    r"\bhow many\s+(?:days|weeks|months)\s+(?:had\s+passed\s+|were\s+there\s+)?between\s+(?:the\s+)?(.+?)\s+and\s+(?:the\s+)?(.+?)\??$",
+                    q, re.IGNORECASE)
+                or re.search(
+                    r"\bhow many\s+(?:days|weeks|months)\s+did\s+it\s+take\s+(?:for\s+me\s+)?to\s+(.+?)\s+(?:after|since)\s+(.+?)\??$",
+                    q, re.IGNORECASE)
+            )
             if _m_d:
-                ra = _best_for(_m_d.group(1))
-                rb = _best_for(_m_d.group(2))
-                if ra and rb and ra.get("session_date") and rb.get("session_date"):
-                    days = abs((rb["session_date"].date() - ra["session_date"].date()).days)
-                    return f"that was {days} days apart."
+                _p1, _p2 = _m_d.group(1), _m_d.group(2)
+                _t1 = _distinctive_toks(_p1, _p2)
+                _t2 = _distinctive_toks(_p2, _p1)
+                ra = _earliest_exclusive(_t1, _t2) or _best_for(_p1)
+                rb = _earliest_exclusive(_t2, _t1) or _best_for(_p2)
+                _da = (ra.get("event_date") or ra.get("session_date")) if ra else None
+                _db = (rb.get("event_date") or rb.get("session_date")) if rb else None
+                if _da is not None and _db is not None:
+                    days = abs((_db.date() - _da.date()).days)
+                    return f"{days} days."
 
         if is_extrema:
             want_last = bool(re.search(r"\b(last|latest|most recent)\b", ql))
@@ -5469,7 +5504,11 @@ class MemoryMixin:
             # factual). Measured: the scoped-count probe returned
             # "3 times. curious about participate — what is it?".
             _strat_comp = str(getattr(self, "_last_strategy", "") or "")
-            if _strat_comp.startswith("typed_") or _strat_comp == "participant_recall":
+            if _strat_comp.startswith("typed_") or _strat_comp in {
+                "participant_recall", "memory_recall", "temporal_recall",
+                "ordering_episodic", "sequence_recall", "structured_recall",
+                "mc_reasoning",
+            }:
                 return response
             statement = not (user_input or "").strip().endswith("?")
             q = tracker.ask_text(gap, statement=statement)

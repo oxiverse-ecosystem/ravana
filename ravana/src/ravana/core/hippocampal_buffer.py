@@ -62,6 +62,11 @@ class FactTriple:
     # (Johnson, Hashtroudi & Lindsay 1993) instead of scanning content.
     engram_id: Optional[int] = None
     said_by: str = ""
+    # Discourse anaphora binding (docs/RESEARCH_EVENT_TIME_BINDING.md § 2.2):
+    # the salient noun phrase of the preceding sentence in the same turn, so a
+    # pronoun-only sentence ("I bought it about three weeks ago") stays reachable
+    # from the entity it refers to ("coffee maker"). Binding edge, not a rewrite.
+    context_entity: str = ""
 
 
 @dataclass
@@ -128,7 +133,8 @@ class HippocampalBuffer:
               user_fact: bool = False,
               encoding_context: Optional[Any] = None,
               engram_id: Optional[int] = None,
-              said_by: str = ""):
+              said_by: str = "",
+              context_entity: str = ""):
         """Store a factual assertion in the hippocampal buffer.
 
         If the same (subject, predicate, object) triple already exists,
@@ -186,6 +192,8 @@ class HippocampalBuffer:
                 existing.session_date = session_date
             if absolute_date is not None and existing.absolute_date is None:
                 existing.absolute_date = absolute_date
+            if context_entity and not getattr(existing, "context_entity", ""):
+                existing.context_entity = context_entity
             # A rehearsal inside a DIFFERENT event is still a second occurrence,
             # so the occurrence registry is updated on this branch too — putting it
             # only on the "new record" branch meant a repeat in a new engram
@@ -212,6 +220,7 @@ class HippocampalBuffer:
                 encoding_context=encoding_context,
                 engram_id=engram_id,
                 said_by=(said_by or "").strip().lower(),
+                context_entity=(context_entity or "").strip().lower(),
             )
             # OCCURRENCE REGISTRY (plan stage 0): the same function that mints a
             # record is the only increment site, so a count can never diverge from
@@ -499,6 +508,7 @@ class HippocampalBuffer:
                     # id and speaker is lost on the next session.
                     'engram_id': getattr(f, 'engram_id', None),
                     'said_by': getattr(f, 'said_by', ''),
+                    'context_entity': getattr(f, 'context_entity', ''),
                 }
                 for f in self._all_facts
             ],
@@ -525,6 +535,7 @@ class HippocampalBuffer:
                 user_fact=fd.get('user_fact', False),
                 engram_id=fd.get('engram_id'),
                 said_by=fd.get('said_by', ''),
+                context_entity=fd.get('context_entity', ''),
             )
             if fact.engram_id is not None:
                 self.occurrences.setdefault(int(fact.engram_id), set()).add(

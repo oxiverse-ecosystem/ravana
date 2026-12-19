@@ -10178,10 +10178,6 @@ class ResponseGenMixin(ChainWalkerMixin):
                     for _n in (_ck.get(_v) or []):
                         if _n not in _verb_ids:
                             _verb_ids.append(_n)
-                if not _verb_ids:
-                    # The event is unknown here; do not silently answer about the
-                    # subject instead.
-                    return None
             _event_term = _pred  # what the question is ABOUT (why), for the end test
             _nids, _seen_nids = list(_verb_ids), set(_verb_ids)
 

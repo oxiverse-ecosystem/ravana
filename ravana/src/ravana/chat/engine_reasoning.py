@@ -1905,8 +1905,21 @@ class ReasoningMixin:
         _left, _right = ql[:_lo], ql[_lo + 4:]
 
         def _after_article(s):
-            _m = re.search(r"\b(?:the|my|your|a|an)\s+(.+?)\s*$",
-                           s.strip().rstrip("?"))
+            # Quote-aware option parse (docs/RESEARCH_EVENT_TIME_BINDING.md
+            # § 2.4): drop the wh-clause ending in the order word, then strip
+            # ONLY a bare determiner outside a quotation. A quoted option is an
+            # atomic reference the speaker supplied ('The Hate U Give'); the
+            # learner must not delete the speaker's quotation marks.
+            s = s.strip().rstrip("?").strip()
+            _cut = list(re.finditer(
+                r"\b(first|last|earliest|latest|earlier|later|before|after)\b[,:]?\s*",
+                s))
+            if _cut and _cut[-1].end() < len(s):
+                s = s[_cut[-1].end():].strip()
+            s = s.rstrip("?").strip()
+            if s[:1] in ("'", '"'):
+                return s
+            _m = re.match(r"(?:the|my|your|a|an)\s+(.+)$", s)
             return (_m.group(1) if _m else s).strip().rstrip("?").strip()
         _a_disp, _b_disp = _after_article(_left), _after_article(_right)
         # Match keys: prefer quoted phrases (precise entity isolation).
@@ -1944,10 +1957,10 @@ class ReasoningMixin:
             # Tie or missing date -> can't order; fall through cleanly.
             return None
         _a_before = _da < _db
-        # Option names arrive with their quotes ("'The Hate U Give'"), because that
-        # is how the question wrote them. A quote at the start of the answer breaks
-        # exact-substring grading against a gold that has none, and reads as a typo.
-        _strip_q = (lambda t: (t or "").strip("'\"‘’“” ").strip())
+        # Surface-form fidelity: keep the option as the question phrased it
+        # (quotes included). Stripping quotes lost 4 exact hits whose gold was
+        # quoted; unquoted golds still match inside a quoted phrase.
+        _strip_q = (lambda t: (t or "").strip())
         if _order in ("first", "earlier", "earliest", "before"):
             _win_disp = _strip_q(_a_disp if _a_before else _b_disp)
             return f"the {_win_disp} came first."
@@ -2022,7 +2035,10 @@ class ReasoningMixin:
             Rachel" — the surface form is part of the reference (Levelt's lemma
             carries definiteness), and stripping it costs the match.
             """
-            m = re.search(r"\b(?:the|my|your|a|an)\s+(.+)$", s)
+            # Anchored: only a LEADING determiner is stripped. An unanchored
+            # search cut interior phrases ("fixing the fence" -> "fence"),
+            # losing the verb the event order is about.
+            m = re.match(r"\s*(?:the|my|your|a|an)\s+(.+)$", s)
             return (m.group(1) if m else s).strip().rstrip("?").strip()
 
         a_disp, b_disp = _tail(_left), _tail(_right)     # rendered, determiner kept
@@ -2031,8 +2047,46 @@ class ReasoningMixin:
             return None
 
         # IDF over THIS store, so "rare" means rare here (no authored weights).
-        _tok = lambda t: re.findall(r"[a-z0-9]{3,}", (t or "").lower())
-        docs = [_tok(f"{f.subject} {f.predicate} {f.object}") for f in facts]
+        # Lemma normalisation (bought -> buy) + discourse context entity
+        # (docs/RESEARCH_EVENT_TIME_BINDING.md § 2.2–2.3).
+        _IRREG = getattr(self, "_IRREGULAR_VERBS", {}) or {}
+        try:
+            from ravana.chat.constants import FUNCTION_POS as _FUNCTION_POS
+            _FUNC = set(_FUNCTION_POS)
+        except Exception:
+            _FUNC = set()
+        try:
+            from nltk.stem import WordNetLemmatizer as _WNLem
+            _lem = _WNLem()
+        except Exception:
+            _lem = None
+        _lemma_cache: Dict[str, str] = {}
+
+        def _canon(w):
+            """Morphological lemma shared by cue and store (buy/bought,
+            fix/fixed/fixing, pad/pads). Consistent on both sides."""
+            if w in _IRREG:
+                return _IRREG[w]
+            if _lem is None:
+                return w
+            c = _lemma_cache.get(w)
+            if c is None:
+                try:
+                    forms = [_lem.lemmatize(w, p) for p in ("n", "v", "a")]
+                    forms = [f for f in forms if f]
+                    c = min(forms, key=len)
+                except Exception:
+                    c = w
+                _lemma_cache[w] = c
+            return c
+
+        def _tok(t, content_only=False):
+            ws = re.findall(r"[a-z0-9]{3,}", (t or "").lower())
+            return [_canon(w) for w in ws
+                    if not (content_only and w in _FUNC)]
+
+        docs = [_tok(f"{f.subject} {f.predicate} {f.object} "
+                     f"{getattr(f, 'context_entity', '') or ''}") for f in facts]
         df: Dict[str, int] = {}
         for d in docs:
             for w in set(d):
@@ -2046,20 +2100,72 @@ class ReasoningMixin:
                            axis=getattr(self, "_chrono", None),
                            drift=getattr(self, "_tcm", None))
 
+        def _assoc(terms):
+            """WordNet associates per term (purchase -> buy): a lexical relation,
+            not a topic table. Used only for matching the stored verb."""
+            out = {}
+            try:
+                from nltk.corpus import wordnet as _wn
+            except Exception:
+                _wn = None
+            for t in terms:
+                s = set()
+                if _wn is not None:
+                    try:
+                        for syn in _wn.synsets(t)[:4]:
+                            for lem in syn.lemmas():
+                                nm = lem.name().lower().replace("_", " ")
+                                if (" " not in nm and len(nm) >= 3
+                                        and nm not in _FUNC):
+                                    s.add(_canon(nm))
+                    except Exception:
+                        pass
+                s.discard(t)
+                out[t] = s
+            return out
+
         def _ref(opt_key: str, opt_disp: str) -> "EpisodeRef":
-            terms = _tok(opt_key)
+            # Content words only: closed-class determiners/prepositions are
+            # grammatical glue, not item features; letting "the"/"for" count
+            # toward recollection creates spurious event bindings.
+            terms = list(dict.fromkeys(_tok(opt_key, content_only=True)))
             if not terms:
                 return EpisodeRef(text=opt_disp, bound=False)
+            assoc = _assoc(terms)
+            den = sum(idf.get(t, 1.0) for t in terms) or 1.0
+            bound_pool = []
             best = None
             for f, d in zip(facts, docs):
-                rec, fam = matcher.score(terms, d)
+                dset = set(d)
+                # Recollection on the cue's ROLE features: the event word may
+                # be matched through its lemma/WordNet associate (purchase ->
+                # buy), and the entity through the sentence's context binding.
+                matched = [t for t in terms
+                           if t in dset or bool(assoc.get(t, set()) & dset)]
+                fam = len(matched) / len(terms)
+                rec = sum(idf.get(t, 1.0) for t in matched) / den
+                when = (getattr(f, "absolute_date", None)
+                        or getattr(f, "session_date", None))
+                has_source = when is not None or getattr(
+                    f, "encoding_context", None) is not None
+                _bound = (has_source
+                          and rec >= matcher.min_recollection and rec >= fam)
                 if best is None or rec > best[0]:
-                    best = (rec, fam, f)
+                    best = (rec, fam, f, when)
+                if _bound and when is not None:
+                    bound_pool.append((when, rec, fam, f))
+            if bound_pool:
+                # Onset binding (§ 2.3): an event's time is its EARLIEST dated
+                # bound mention, not the latest report about it.
+                when, rec, fam, f = min(bound_pool, key=lambda x: x[0])
+                age = max(0.0, now - when.timestamp())
+                return EpisodeRef(text=opt_disp, age_s=age,
+                                  code=getattr(f, "encoding_context", None),
+                                  source=when.isoformat(), bound=True,
+                                  familiarity=fam, recollection=rec)
             if best is None:
                 return EpisodeRef(text=opt_disp, bound=False)
-            rec, fam, f = best
-            when = (getattr(f, "absolute_date", None)
-                    or getattr(f, "session_date", None))
+            rec, fam, f, when = best
             age = max(0.0, now - when.timestamp()) if when else None
             has_source = when is not None or getattr(
                 f, "encoding_context", None) is not None
