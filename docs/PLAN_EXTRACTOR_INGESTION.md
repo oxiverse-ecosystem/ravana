@@ -156,6 +156,41 @@ register** — the thing being measured. The next acquisition target should be d
 corpora (open subtitles, Switchboard-style transcripts, forum threads), not another
 encyclopedia, and S3 should be re-run on it before any wiring.
 
+## 4c. S3, second and third attempts: the objective is wrong, and I mis-reported the first result
+
+**Correction first.** The probe lines in §4b (`paint -> employment 0.56`,
+`have -> location 0.43`) were produced by a bug of mine: each frame's classes were
+sorted by probability and then written with `json.dump(..., sort_keys=True)`, which
+re-sorted them ALPHABETICALLY, and the printout took the first three entries. Those were
+not argmax values. The inventory now stores an explicit `frame_ranked` list so no
+serialiser can reorder evidence, and the true numbers are below.
+
+**The measured result, on three configurations:**
+
+| corpus | prior | paint | have | work | feel |
+|---|---|---|---|---|---|
+| SimpleWiki 50M | ConceptNet lexicon | location 0.38 | location 0.18 | location 0.29 | emotion 0.13 |
+| PersonaChat 2.2M | ConceptNet lexicon | location 0.38 | activity 0.18 | location 0.34 | location 0.47 |
+| PersonaChat 2.2M | WordNet (87.3% typer) | location 0.34 | location 0.18 | location 0.29 | identity 0.60 |
+
+`location` is the argmax for **519 of 1,558 frames**, and per-frame distributions are
+flat (max ≈ 0.13–0.18). So the failure is not register (§4b's hypothesis) and not the
+prior: **the objective is wrong.** `sum_f log P(f|class)` rewards whichever class covers
+the most frames. Adding the pointwise-mutual-information correction
+(`log P(f|c)/P(f)`) changed the output to six decimal places — the EM reaches a fixed
+point at the first iteration and never moves, so the correction had nothing to act on.
+
+**Stop rule applied.** Three attempts at the same objective is the point at which the
+plan says stop tuning and change the mechanism class. S3 is therefore recorded as
+NOT WORKING, with the diagnosis (class-popularity bias plus an EM that converges
+immediately), and the next attempt must redesign the estimator — e.g. estimate
+`P(class|frame)` with an explicit class prior and multiple restarts, or use the frame
+inventory only as a PREDICATE LIST and take classes from WordNet per filler.
+
+What survives from S3 and is worth keeping: the predicate inventory itself (14,659
+predicates from 1.79M clauses; the WordNet-based verb detector), which is the piece the
+extractor needs for `pursued`/`camped`, and does not depend on the broken class model.
+
 ## 5. Order and rough cost
 
 | stage | machine cost | notes |

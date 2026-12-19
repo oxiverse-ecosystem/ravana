@@ -104,11 +104,33 @@ def main():
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--min-frame", type=int, default=8)
     ap.add_argument("--iters", type=int, default=2)
+    ap.add_argument("--prior", choices=["lexicon", "wordnet"], default="lexicon",
+                    help="class prior for fillers: the lexicon file, or WordNet "
+                         "hypernym+gloss (measured 87.3%% agreement vs the lexicon's "
+                         "33.2%%)")
     args = ap.parse_args()
 
     from ravana.chat.type_lexicon import TypeLexicon
     lex = TypeLexicon.load(args.lexicon)
-    print(f"lexicon entries: {len(lex.members):,}")
+    print(f"lexicon entries: {len(lex.members):,}  prior={args.prior}")
+
+    _wn_prior = None
+    if args.prior == "wordnet":
+        # The EM cannot recover from a wrong prior: seeding it from the ConceptNet
+        # lexicon (33.2% agreement) produced `paint -> employment` on encyclopedic text
+        # AND `paint -> location` on conversational text. WordNet's hypernym+gloss typer
+        # is 2.6x more accurate, so it is used as the prior here.
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        from merge_type_lexicons import wordnet_type
+
+        class _WNPrior:
+            def distribution(self, word):
+                cls, score = wordnet_type(word)
+                return {cls: max(score, 0.5)} if cls else {}
+
+            members = {}
+
+        _wn_prior = _WNPrior()
 
     frames = defaultdict(Counter)          # predicate -> Counter(filler)
     filler_prior = defaultdict(Counter)    # filler -> Counter(class)
@@ -132,7 +154,8 @@ def main():
                 n_clause += 1
                 head = filler[0]
                 frames[pred][head] += 1
-                for cls, p in lex.distribution(head).items():
+                source_prior = _wn_prior if _wn_prior is not None else lex
+                for cls, p in source_prior.distribution(head).items():
                     filler_prior[head][cls] += p
     print(f"clauses with a predicate+filler: {n_clause:,}  predicates: {len(frames):,}")
 
@@ -161,6 +184,17 @@ def main():
         for cls in list(d):
             d[cls] = d[cls] / tot
 
+    # CLASS-PRIOR CORRECTION. `sum_f log P(f|class)` rewards whichever class covers the
+    # most frames -- measured: `location` was the argmax for 519 of 1558 frames on
+    # PersonaChat and for `paint`, `have`, `work` alike. Scoring the RATIO P(f|c)/P(f)
+    # (pointwise mutual information) removes that popularity advantage, so a class must
+    # be more likely than the base rate for THIS frame to earn the filler.
+    frame_totals = Counter()
+    for pred, d in p_frame_given_class.items():
+        frame_totals[pred] = sum(d.values())
+    grand = sum(frame_totals.values()) or 1.0
+    p_frame = {pred: v / grand for pred, v in frame_totals.items()}
+
     # INVERTED INDEX. The first version scanned every frame for every filler
     # (`for pred, p in frames.items(): if w in p`), i.e. fillers x frames per
     # iteration -- fine for the 4k-article smoke test, hopeless for the full corpus.
@@ -181,8 +215,9 @@ def main():
             for cls in cnt:
                 s = math.log(cnt[cls] + 1e-9)
                 for pred, _n in ffs:
-                    s += 1.5 * math.log(
-                        p_frame_given_class[pred].get(cls, 1e-4) + 1e-9)
+                    p_fc = p_frame_given_class[pred].get(cls, 1e-4) + 1e-9
+                    p_f = p_frame.get(pred, 1e-4) + 1e-9
+                    s += 1.5 * math.log(p_fc / p_f)      # PMI, not raw likelihood
                 if s > best_s:
                     best, best_s = cls, s
             if best:
@@ -200,28 +235,36 @@ def main():
             p_frame_given_class[pred] = {c: v / tot for c, v in d.items()}
         print(f"  em iter {it+1}: assigned {len(assign):,} fillers")
 
+    # ORDER MATTERS AND MUST SURVIVE SERIALISATION. The first version sorted each
+    # frame's classes by probability and then dumped with sort_keys=True, which
+    # re-sorted them ALPHABETICALLY; the probe printout took the first three entries and
+    # reported `paint -> employment 0.56` when the argmax was `identity 0.13`. Store the
+    # ranked list explicitly so no serialiser can reorder the evidence.
     inv = {
         "manifest_inputs": {"corpus": args.corpus, "lexicon": args.lexicon,
-                            "clauses": n_clause, "frames": len(frames)},
-        "frames": {p: {c: round(v, 6) for c, v in sorted(d.items(),
-                                                         key=lambda kv: -kv[1])[:6]}
-                   for p, d in p_frame_given_class.items()},
+                            "prior": args.prior, "clauses": n_clause,
+                            "frames": len(frames)},
+        "frame_ranked": {p: [[c, round(v, 6)] for c, v in
+                             sorted(d.items(), key=lambda kv: -kv[1])[:6]]
+                         for p, d in p_frame_given_class.items()},
         "filler_class": assign,
     }
     blob = json.dumps(inv, sort_keys=True)
     inv["manifest"] = hashlib.sha256(blob.encode("utf-8")).hexdigest()
     tmp = args.out + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(inv, fh, sort_keys=True)
+        json.dump(inv, fh)
         fh.flush()
         os.fsync(fh.fileno())
     os.replace(tmp, args.out)
-    print(f"frames written: {len(inv['frames']):,}  fillers typed: {len(assign):,}")
+    print(f"frames written: {len(inv['frame_ranked']):,}  "
+          f"fillers typed: {len(assign):,}")
     print(f"manifest sha256: {inv['manifest']}")
     print(f"written: {args.out}")
     for probe in ("have", "be", "paint", "work", "live", "feel"):
-        if probe in inv["frames"]:
-            print(f"  {probe:8s} -> {dict(list(inv['frames'][probe].items())[:3])}")
+        ranked = inv["frame_ranked"].get(probe)
+        if ranked:
+            print(f"  {probe:8s} -> {[(c, v) for c, v in ranked[:3]]}")
 
 
 if __name__ == "__main__":
