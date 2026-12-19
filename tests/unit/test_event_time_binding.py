@@ -122,3 +122,58 @@ def test_ordering_keeps_interior_determiners_and_content_lemmas():
         "or trimming the goats' hooves?")
     assert out is not None
     assert "fixing the fence came first" in out.lower()
+
+
+def test_speaker_turn_registered_once_before_early_router(monkeypatch, tmp_path):
+    """Participant-scoped utterance indexing happens in the wrapper, before
+    any router early return, and is not duplicated when _mine runs later."""
+    monkeypatch.setenv("RAVANA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("RAVANA_OFFLINE", "1")
+    from ravana.chat.engine import CognitiveChatEngine
+    eng = CognitiveChatEngine(dim=64, seed=42, baby_mode=True,
+                              user_suffix="et_participant_top",
+                              data_dir=str(tmp_path))
+    try:
+        eng.process_turn(
+            "Caroline: I'm thrilled to make a family for kids who need one. "
+            "It'll be tough as a single parent, but I'm up for the challenge!")
+        records = eng._participant_recall_index().records
+        hits = [r for r in records if "single parent" in r["text"].lower()]
+        assert len(hits) == 1
+        assert eng._participant_recall_index().answer(
+            "What is Caroline's relationship status?") is not None
+    finally:
+        try:
+            eng.stop_background_learning()
+        except Exception:
+            pass
+
+
+def test_statement_answered_by_early_router_is_still_encoded(monkeypatch, tmp_path):
+    """Early-return routers (e.g. typed_duration on 'three months in advance')
+    must not bypass episodic encoding (row19 Airbnb-advance frame)."""
+    monkeypatch.setenv("RAVANA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("RAVANA_OFFLINE", "1")
+    from ravana.chat.engine import CognitiveChatEngine
+    eng = CognitiveChatEngine(dim=64, seed=42, baby_mode=True,
+                              user_suffix="et_early_ingest")
+    try:
+        eng.process_turn("(Session 2, dated 2023/05/27 (Sat) 06:10)")
+        eng.process_turn(
+            "I'm planning a trip to San Francisco and was wondering if you "
+            "could recommend some good neighborhoods to stay in. By the way, "
+            "I've had a great experience with Airbnb in the past, like when I "
+            "stayed in Haight-Ashbury for my best friend's wedding and had to "
+            "book three months in advance.")
+        facts = list(getattr(eng.hippocampal_buffer, "_all_facts", []) or [])
+        assert any("book three months in advance" in
+                   str(getattr(f, "object", "")).lower() for f in facts)
+        from ravana.core.event_time import frames_for_facts
+        frs = frames_for_facts(facts)
+        assert any(getattr(f, "advance_duration", None) is not None
+                   and f.advance_duration.months == 3.0 for f in frs)
+    finally:
+        try:
+            eng.stop_background_learning()
+        except Exception:
+            pass

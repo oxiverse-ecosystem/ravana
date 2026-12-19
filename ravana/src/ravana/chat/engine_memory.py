@@ -594,6 +594,32 @@ class MemoryMixin:
                     return True
         return False
 
+    # ── Event-frame temporal computation (docs/RESEARCH_EVENT_TIME_BINDING.md) ─
+    def _answer_event_temporal(self, user_input: str) -> Optional[str]:
+        """Answer a temporal question by computing over encoding-time event frames.
+
+        Each episodic trace carries clause-local frames (time bound to the
+        predicate it scopes over, with source granularity).  The planner only
+        answers when frame retrieval clears its recollection threshold; any
+        unbound or ambiguous query returns None and falls through unchanged.
+        """
+        try:
+            from ravana.core.event_time import answer_event_temporal, frames_for_facts
+            buf = getattr(self, "hippocampal_buffer", None)
+            if buf is None:
+                return None
+            facts = list(getattr(buf, "_all_facts", []) or [])
+            frames = frames_for_facts(facts)
+            if not frames:
+                return None
+            ans, strategy = answer_event_temporal(user_input, frames, facts=facts)
+            if ans:
+                self._last_strategy = strategy or "event_time"
+                return ans
+        except Exception:
+            return None
+        return None
+
     # ── Typed answers (stage 1, docs/IMPLEMENTATION_PLAN_MEMORY.md barrier 1) ─
     def _answer_typed_question(self, user_input: str) -> Optional[str]:
         """Answer a COUNT question from the occurrence registry, terse and factual.

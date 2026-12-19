@@ -3145,8 +3145,186 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             return " ".join(_words[:3])
         return ""
 
+    @staticmethod
+    def _focus_trim_np(raw: str) -> str:
+        """Trim a determiner-headed NP to its descriptive core.
+
+        Structural boundary words (prepositions, complementizers, time/verb
+        function words) end the noun phrase; possessives head the phrase.
+        No topic vocabulary is used.
+        """
+        stop = {
+            "and", "or", "but", "so", "yet", "that", "which", "who", "whom",
+            "whose", "where", "when", "while", "because", "since", "although",
+            "though", "if", "unless", "as", "to", "for", "in", "on", "at",
+            "by", "with", "from", "of", "into", "onto", "over", "under",
+            "about", "after", "before", "during", "until", "through", "per",
+            "than", "then", "also", "just", "recently", "lately", "last",
+            "next", "ago", "yesterday", "today", "tomorrow", "now", "still",
+            "really", "very", "quite", "been", "being", "is", "are", "was",
+            "were", "am", "be", "has", "had", "have", "do", "does", "did",
+            "can", "could", "will", "would", "should", "may", "might", "must",
+            "got", "get", "getting", "bought", "buy", "purchased", "ordered",
+            "pre-ordered", "joined", "join", "set", "setup", "upgraded",
+            "upgrade", "replaced", "replace", "started", "start", "began",
+            "finished", "finish", "completed", "complete", "took", "take",
+            "made", "make", "went", "go", "came", "come", "arrived", "arrive",
+            "booked", "book", "stayed", "stay", "used", "use", "using",
+            "trying", "try", "thinking", "think", "planning", "plan",
+            "wanted", "want", "need", "needs", "love", "like", "enjoy",
+            "noticed", "helped", "improved", "working", "works", "found",
+            "find", "gave", "give", "sent", "send", "saw", "see", "met",
+            "meet", "kept", "keep", "left", "leave", "put", "took",
+        }
+        words: List[str] = []
+        for w in raw.strip().lower().split():
+            w = w.strip(" ,.;:!?()[]{}\"")
+            if not w:
+                continue
+            if re.fullmatch(r"\d+", w):
+                break
+            if w.endswith("'s"):
+                words.append(w[:-2])
+                break
+            if w in stop:
+                break
+            words.append(w)
+            if len(words) >= 5:
+                break
+        if not words or len(words[0]) < 2:
+            return ""
+        return " ".join(words)
+
+    @staticmethod
+    def _discourse_focus_phrases(text: str) -> List[str]:
+        """Extract referent NPs and their appositive/change-of-state bindings.
+
+        Centering: backward-looking centre may be an NP with an appositive
+        name ("my new laptop, Dell XPS 13") or an upgraded/replaced entity
+        ("upgraded my router to a new mesh network system"). Carrying the
+        bound descriptors lets a later elliptical/anaphoric sentence retrieve
+        the same referent. Structural extraction only.
+        """
+        if not text:
+            return []
+        out: List[str] = []
+        seen = set()
+
+        def _add(phrase: str) -> None:
+            ph = re.sub(r"\s+", " ", (phrase or "").strip(" ,.;:!?\"'")).lower()
+            if not ph or len(ph) > 90:
+                return
+            toks = [w for w in re.findall(r"[a-z][a-z0-9'-]*", ph)
+                    if len(w) >= 2 and w not in {
+                        "the", "a", "an", "my", "our", "your", "his", "her",
+                        "its", "their", "this", "that", "these", "those",
+                        "it", "they", "them", "we", "us", "you", "i", "he",
+                        "she", "thing", "things", "way", "lot", "one", "ones",
+                    }]
+            if not toks:
+                return
+            if ph not in seen:
+                seen.add(ph)
+                out.append(ph)
+
+        # 1) Change-of-state / upgrade bindings: old NP + new descriptor NP.
+        chg = re.compile(
+            r"\b(?:upgrade[ds]?|upgrading|replace[ds]?|replacing|"
+            r"switch(?:ed|ing)?|chang(?:ed|ing)?|convert(?:ed|ing)?|"
+            r"mov(?:ed|ing))\s+(?:my|our|the|a|an|this|that)?\s*"
+            r"([a-z0-9][a-z0-9'/.\-]*(?:\s+[a-z0-9][a-z0-9'/.\-]*){0,5})\s+"
+            r"(?:to|for|into)\s+(?:a|an|the|my|our)?\s*"
+            r"([a-z0-9][a-z0-9'/.\-]*(?:\s+[a-z0-9][a-z0-9'/.\-]*){0,5})",
+            re.IGNORECASE)
+        for m in chg.finditer(text):
+            old = CognitiveChatEngine._focus_trim_np(m.group(1))
+            new = CognitiveChatEngine._focus_trim_np(m.group(2))
+            if old and new:
+                _add(old + " " + new)
+
+        # 2) Appositive proper-name binding: "my new laptop, Dell XPS 13".
+        app = re.compile(
+            r"(?i:\b(?:my|our|the|a|an|this|that)\s+"
+            r"([a-z0-9][a-z0-9'/.\-]*(?:\s+[a-z0-9][a-z0-9'/.\-]*){0,4}))"
+            r"\s*,\s*"
+            r"([A-Z][A-Za-z0-9'&.\-]*(?:\s+[A-Z0-9][A-Za-z0-9'&.\-]*){0,4})")
+        for m in app.finditer(text):
+            base = CognitiveChatEngine._focus_trim_np(m.group(1))
+            proper = m.group(2).strip(" ,.;:!?")
+            if base and proper:
+                _add(base + " " + proper)
+
+        # 3) Determiner/possessive-headed NPs (all candidates, trimmed).
+        det = re.compile(
+            r"\b(?:my|our|your|his|her|its|their|the|a|an|"
+            r"this|that|these|those)\s+"
+            r"([A-Za-z0-9][A-Za-z0-9'/.\-]*(?:\s+[A-Za-z0-9][A-Za-z0-9'/.\-]*){0,5})",
+            re.IGNORECASE)
+        for m in det.finditer(text):
+            ph = CognitiveChatEngine._focus_trim_np(m.group(1))
+            if ph:
+                _add(ph)
+        return out
+
+    def _sync_discourse_focus_session(self) -> None:
+        sess = getattr(self, "_current_session_date", None)
+        key = sess.isoformat() if hasattr(sess, "isoformat") else str(sess)
+        if getattr(self, "_discourse_focus_session", None) != key:
+            self._discourse_focus_session = key
+            self._discourse_focus: List[str] = []
+
+    def _observe_discourse_focus(self, text: str) -> None:
+        self._sync_discourse_focus_session()
+        phrases = self._discourse_focus_phrases(text)
+        if not phrases:
+            return
+        lst = list(getattr(self, "_discourse_focus", []) or [])
+        for ph in phrases:
+            lst = [x for x in lst if x != ph]
+            lst.append(ph)
+        self._discourse_focus = lst[-24:]
+
+    def _resolve_discourse_context(self, text: str) -> str:
+        """Select focused referent descriptors that the current sentence
+        continues (lexical overlap), or the most recent focus for a pronoun."""
+        self._sync_discourse_focus_session()
+        lst = list(getattr(self, "_discourse_focus", []) or [])
+        try:
+            from ravana.core.event_time import content_lemmas
+        except Exception:
+            content_lemmas = None
+        if not text or not lst or content_lemmas is None:
+            return ""
+        # Incremental interpretation: a pronoun can only bind to material
+        # that preceded it, so post-pronoun nouns in the same sentence
+        # ("I started it ... finished the entire season") must not steal the
+        # antecedent from the backward-looking center ("The Crown").
+        pm = re.search(
+            r"\b(?:it|its|they|them|their|this|that|she|he|her|his|"
+            r"mine|ours|yours|hers|theirs)\b", text, re.I)
+        has_pron = pm is not None
+        focus_text = text[:pm.start()] if pm else text
+        toks = set(content_lemmas(focus_text))
+        scored = []
+        for idx, ph in enumerate(lst):
+            pt = set(content_lemmas(ph))
+            if not pt:
+                continue
+            ov = len(toks & pt)
+            if ov:
+                scored.append((ov, ov / max(1, len(pt)), idx, ph, pt))
+        if scored:
+            # Highest lexical overlap wins; on an overlap tie prefer the
+            # richer focused NP (it carries appositive/descriptor bindings).
+            scored.sort(key=lambda z: (z[0], len(z[4]), z[2]), reverse=True)
+            return scored[0][3]
+        if has_pron:
+            return lst[-1]
+        return ""
+
     def _ingest_episodic(self, user_input: str, subject: str = "",
-                         _ctx_entity: str = "") -> None:
+                         _ctx_entity: str = "",
+                         _ctx_onset=None, _ctx_granularity: str = "") -> None:
         """Store a conversational statement in the hippocampal buffer so it can
         be recalled on a later turn.
 
@@ -3164,6 +3342,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         try:
             if not user_input:
                 return
+            self._sync_discourse_focus_session()
+            _focus_ctx = ""
             # Speaker attribution FIRST (LoCoMo/LongMemEval dialog format
             # "Caroline: I went to X yesterday. It was great."): bind
             # first-person pronouns to the SPEAKER so every stored trace is
@@ -3218,12 +3398,38 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 # (docs/RESEARCH_EVENT_TIME_BINDING.md § 2.2): a pronoun in
                 # sentence k binds to the salient noun phrase of sentence k-1.
                 _carry = _ctx_entity
+                _carry_onset = _ctx_onset
+                _carry_gran = _ctx_granularity
+                _sd_tmp = getattr(self, "_current_session_date", None)
+                try:
+                    from ravana.core.event_time import extract_event_frames as _eef
+                except Exception:
+                    _eef = None
+                _shift_re = re.compile(
+                    r"^\s*(?:by the way|speaking of|anyway|on another note|"
+                    r"also|meanwhile|besides|incidentally)\b", re.I)
                 for _sent in _sents:
-                    self._ingest_episodic(_sent, subject,
-                                          _ctx_entity=_carry)
+                    if _shift_re.match(_sent):
+                        _carry_onset = None
+                        _carry_gran = ""
+                    self._ingest_episodic(
+                        _sent, subject, _ctx_entity=_carry,
+                        _ctx_onset=_carry_onset,
+                        _ctx_granularity=_carry_gran)
                     _ent = self._salient_discourse_entity(_sent)
                     if _ent:
                         _carry = _ent
+                    # Situation-model temporal continuity: carry the most
+                    # recent sentence's time anchor to a following sentence
+                    # that has no explicit time expression of its own.
+                    try:
+                        if _eef is not None and _sd_tmp is not None:
+                            _frs = _eef(_sent, _sd_tmp)
+                            if _frs and _frs[-1].onset is not None:
+                                _carry_onset = _frs[-1].onset
+                                _carry_gran = _frs[-1].granularity
+                    except Exception:
+                        pass
                 return
             # Never ingest an INTERROGATIVE as an episodic fact. Questions are
             # retrieval cues, not assertions — storing "what was the first
@@ -3232,6 +3438,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # remembered fact ("you told me earlier: what was the first
             # issue...") on every subsequent question (LongMemEval regression).
             # Hippocampus encodes experienced content; the PFC holds the query.
+            # Discourse focus is updated even when the sentence is a question
+            # or a recall directive: appositives and change-of-state phrases
+            # in questions ("my new laptop, Dell XPS 13") introduce referents
+            # that later assertive sentences anaphorically continue.
+            _focus_ctx = self._resolve_discourse_context(user_input)
+            self._observe_discourse_focus(user_input)
             _stripped = user_input.strip()
             if _stripped.endswith("?") or re.match(
                     r"^\s*(who|what|when|where|which|why|how|did|do|does|is|"
@@ -3478,6 +3690,19 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         _said_by = _toks[0]
             except Exception:
                 _said_by = ""
+            _ctx_for_frames = _focus_ctx or _ctx_entity
+            try:
+                from ravana.core.event_time import extract_event_frames
+                _event_frames = [
+                    _fr.to_dict() for _fr in extract_event_frames(
+                        user_input, _sess_date,
+                        fact_id=str(_engram_id if _engram_id is not None else ""),
+                        context_entity=_ctx_for_frames,
+                        context_onset=_ctx_onset,
+                        context_granularity=_ctx_granularity)
+                ]
+            except Exception:
+                _event_frames = []
             self.hippocampal_buffer.store(
                 subject=subj,
                 predicate="is_about",
@@ -3490,7 +3715,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 encoding_context=_enc_ctx,
                 engram_id=_engram_id,
                 said_by=_said_by,
-                context_entity=_ctx_entity,
+                context_entity=_ctx_for_frames,
+                event_frames=_event_frames,
             )
             # CA3-style pair binding: bind consecutive content-word pairs
             # from the utterance. One exposure creates a retrievable trace.
@@ -10486,16 +10712,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if not hasattr(self, "_person_facts") or self._person_facts is None:
                 self._person_facts = {}
             body = m.group(2).strip()
-            # Participant-scoped episodic index (see participant_recall.py).  A
+            # Participant-scoped episodic index (see participant_recall.py). A
             # turn that opens with `Name:` is a record about THAT speaker; the
             # loose (pred, obj, sent) triple below is kept for compatibility, but
             # retrieval uses this index, which does not depend on the parser
             # returning a subject (it never does — measured: subject='' for all
             # 13 probe sentences, and OpenIE returns 0 facts for first person).
-            try:
-                self._participant_recall_index().add_turn(spk, body)
-            except Exception:
-                pass
+            # The wrapper registers every speaker turn at the top of process_turn
+            # before any early return; only register here for direct callers.
+            if not getattr(self, "_participant_turn_recorded", False):
+                try:
+                    self._participant_recall_index().add_turn(spk, body)
+                except Exception:
+                    pass
+                self._participant_turn_recorded = True
             comp = getattr(self, "comprehender", None)
             if comp is not None and body:
                 try:
@@ -10540,6 +10770,30 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     pass
             return
         self.user_model.mine_personal_facts(user_input)
+
+    def _ingest_participant_turn(self, user_input: str) -> None:
+        """Register a `Speaker: text` turn in the participant-scoped index.
+
+        Called at the top of process_turn before any early return because a
+        transcript turn is evidence regardless of which router answers it.
+        """
+        m = re.match(r"^\s*([A-Z][a-z]{1,20}):\s+(.+)$", user_input or "", re.DOTALL)
+        if not m:
+            return
+        spk = m.group(1).lower()
+        if spk in {
+            "user", "assistant", "system", "context", "question",
+            "options", "note", "session",
+        }:
+            return
+        body = m.group(2).strip()
+        if not body:
+            return
+        try:
+            self._participant_recall_index().add_turn(spk, body)
+            self._participant_turn_recorded = True
+        except Exception:
+            pass
 
     def _participant_recall_index(self):
         """Lazily create this engine's participant scoped utterance index."""
@@ -10635,6 +10889,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         """
         # Clear any stale web-evidence payload from a prior early-return turn.
         self._pending_web_evidence = None
+        # Reset per-turn participant-record flag (set by wrapper ingestion).
+        self._participant_turn_recorded = False
         # Per-turn appraisal flag: cleared here, set by the correction detector.
         self._last_turn_was_correction = False
         self._last_turn_correction_severity = 0.0
@@ -10655,6 +10911,27 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 user_input = _resolver(user_input)
             except Exception:
                 pass
+        # ── Episodic ingestion BEFORE any early return ──────────────────────
+        # Assertions must be encoded regardless of which router answers the turn.
+        # Previously this ran at the tail of _process_turn_impl (after ~20 early
+        # returns), so a statement intercepted by a typed-time handler (e.g.
+        # "...had to book three months in advance." answered as typed_duration)
+        # was never stored. Session-date markers are metadata, not assertions.
+        try:
+            _skip_marker = bool(re.match(
+                r"^\s*\(?\s*session\s+\d+\s*[,:]?\s*dated\s+.+\)?\s*$",
+                user_input or "", re.IGNORECASE))
+            if not _skip_marker:
+                self._ingest_episodic(user_input)
+        except Exception:
+            pass
+        # ── Participant-scoped turn ingestion BEFORE any early return ───────
+        # Every `Speaker: text` utterance is evidence about that speaker even
+        # if a social/empathy/typed router short-circuits the response path.
+        try:
+            self._ingest_participant_turn(user_input)
+        except Exception:
+            pass
         # ── Turn boundary instrumentation BEFORE any early return ───────────
         # The spike log and turn counter belong to the WRAPPER. Social replies,
         # relation questions, compound/curiosity/sense answers and the other
@@ -12168,6 +12445,17 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # quantity/time questions and a value is returned only when it is actually
         # computed, so an unbound plan falls through untouched.
         try:
+            _evt = self._answer_event_temporal(user_input)
+        except Exception:
+            _evt = None
+        if _evt:
+            self._last_responses.append(_evt)
+            if len(self._last_responses) > 10:
+                self._last_responses = self._last_responses[-10:]
+            self.notify_user_idle()
+            return _evt
+
+        try:
             _typed = self._answer_typed_question(user_input)
         except Exception:
             _typed = None
@@ -12616,18 +12904,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._last_strategy = "transcript_ingest"
             return "(noted)"
 
-        # ── Unconditional episodic ingestion (hippocampal auto-encoding) ────
-        # Every ASSERTION is written to the hippocampal buffer here, at the
-        # top of the turn, regardless of which downstream branch handles the
-        # reply. Previously ingestion only happened on specific early-return
-        # acknowledgment paths, so third-person statements ("Selene composes
-        # riddles when...") that routed elsewhere were never stored and could
-        # never be recalled. _ingest_episodic itself rejects interrogatives
-        # and dedupes, so this is idempotent with the per-branch calls.
-        try:
-            self._ingest_episodic(user_input)
-        except Exception:
-            pass
+        # (Episodic ingestion now runs at the top of process_turn, before any
+        # early-return router can bypass encoding.)
         # Vocabulary learning: a statement of the form "X is Y" for a term
         # RAVANA does not know is a definition the user just taught. Hooked
         # HERE (unconditionally, beside the episodic ingest) rather than on a
@@ -12671,6 +12949,17 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # the fence" (three repairs in the store) returned
         # `you mentioned: "I fixed the fence a third time ..."`. Dispatch only
         # fires for quantity questions, so nothing else is affected.
+        try:
+            _evt = self._answer_event_temporal(user_input)
+        except Exception:
+            _evt = None
+        if _evt:
+            self._last_responses.append(_evt)
+            if len(self._last_responses) > 10:
+                self._last_responses = self._last_responses[-10:]
+            self.notify_user_idle()
+            return _evt
+
         try:
             _typed = self._answer_typed_question(user_input)
         except Exception:

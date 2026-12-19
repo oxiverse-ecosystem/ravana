@@ -67,6 +67,10 @@ class FactTriple:
     # pronoun-only sentence ("I bought it about three weeks ago") stays reachable
     # from the entity it refers to ("coffee maker"). Binding edge, not a rewrite.
     context_entity: str = ""
+    # Encoding-time clause-local event frames (docs/RESEARCH_EVENT_TIME_BINDING.md
+    # § 2.1): each time expression bound to the predicate it scopes over, with
+    # source granularity. Serialized as plain dicts for storage compatibility.
+    event_frames: List[Dict] = field(default_factory=list)
 
 
 @dataclass
@@ -134,7 +138,8 @@ class HippocampalBuffer:
               encoding_context: Optional[Any] = None,
               engram_id: Optional[int] = None,
               said_by: str = "",
-              context_entity: str = ""):
+              context_entity: str = "",
+              event_frames: Optional[List[Dict]] = None):
         """Store a factual assertion in the hippocampal buffer.
 
         If the same (subject, predicate, object) triple already exists,
@@ -194,6 +199,8 @@ class HippocampalBuffer:
                 existing.absolute_date = absolute_date
             if context_entity and not getattr(existing, "context_entity", ""):
                 existing.context_entity = context_entity
+            if event_frames and not getattr(existing, "event_frames", None):
+                existing.event_frames = list(event_frames)
             # A rehearsal inside a DIFFERENT event is still a second occurrence,
             # so the occurrence registry is updated on this branch too — putting it
             # only on the "new record" branch meant a repeat in a new engram
@@ -221,6 +228,7 @@ class HippocampalBuffer:
                 engram_id=engram_id,
                 said_by=(said_by or "").strip().lower(),
                 context_entity=(context_entity or "").strip().lower(),
+                event_frames=list(event_frames or []),
             )
             # OCCURRENCE REGISTRY (plan stage 0): the same function that mints a
             # record is the only increment site, so a count can never diverge from
@@ -509,6 +517,7 @@ class HippocampalBuffer:
                     'engram_id': getattr(f, 'engram_id', None),
                     'said_by': getattr(f, 'said_by', ''),
                     'context_entity': getattr(f, 'context_entity', ''),
+                    'event_frames': getattr(f, 'event_frames', []),
                 }
                 for f in self._all_facts
             ],
@@ -536,6 +545,7 @@ class HippocampalBuffer:
                 engram_id=fd.get('engram_id'),
                 said_by=fd.get('said_by', ''),
                 context_entity=fd.get('context_entity', ''),
+                event_frames=list(fd.get('event_frames', []) or []),
             )
             if fact.engram_id is not None:
                 self.occurrences.setdefault(int(fact.engram_id), set()).add(

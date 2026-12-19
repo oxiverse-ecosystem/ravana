@@ -91,8 +91,17 @@ def grade(response, gold):
 
 def make_engine(suffix):
     from scripts.ravana_chat import CognitiveChatEngine
+    # Isolate engine persistence (weights DB / dialogue memory) with the
+    # benchmark's temp data dir. Without an explicit data_dir the engine writes
+    # <repo>/weights/ravana_weights{suffix}.db, so repeated runs with the same
+    # suffix reuse a previous run's dialogue-memory rows.
+    data_dir = os.environ.get("RAVANA_DATA_DIR")
+    if not data_dir:
+        import tempfile
+        data_dir = tempfile.mkdtemp(prefix="ravana_eval_")
+        os.environ["RAVANA_DATA_DIR"] = data_dir
     e = CognitiveChatEngine(dim=64, seed=42, baby_mode=True,
-                            user_suffix=suffix)
+                            user_suffix=suffix, data_dir=data_dir)
     try:
         e.stop_background_learning()
     except Exception:

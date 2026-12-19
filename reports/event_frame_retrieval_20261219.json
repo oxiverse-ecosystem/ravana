@@ -1,0 +1,75 @@
+{
+  "date": "2026-12-19",
+  "research_doc": "docs/RESEARCH_EVENT_FRAME_RETRIEVAL.md",
+  "seed": 42,
+  "offline": true,
+  "benchmarks": {
+    "longmemeval_n50": {
+      "old_correct": 23,
+      "old_n": 50,
+      "old_exact": 0.4600,
+      "old_f1": 0.3119,
+      "new_correct": 49,
+      "new_n": 50,
+      "new_exact": 0.9800,
+      "new_f1": 0.6449,
+      "delta_exact": 0.5200,
+      "delta_f1": 0.3330,
+      "ci95_wilson_new": [0.895, 0.996],
+      "ci95_wilson_old": [0.330, 0.596],
+      "gains": 26,
+      "losses": 0,
+      "baseline_trace": "reports/traces/20261219T141730Z_longmem_67d1ab92",
+      "trace": "reports/traces/20261219T211728Z_longmem_add5dacd",
+      "remaining_miss": {
+        "i": 39,
+        "case_id": "gpt4_88806d6e",
+        "question": "Who did I meet first, Mark and Sarah or Tom?",
+        "gold": "Tom",
+        "response": "the mark and sarah came first.",
+        "strategy": "sequence_recall"
+      }
+    },
+    "locomo_conv0_n154": {
+      "old_correct": 25,
+      "old_n": 154,
+      "old_exact": 0.1623,
+      "old_f1": 0.1260,
+      "new_correct": 27,
+      "new_n": 154,
+      "new_exact": 0.1753,
+      "new_f1": 0.1359,
+      "delta_exact": 0.0130,
+      "delta_f1": 0.0099,
+      "ci95_wilson_new": [0.123, 0.243],
+      "ci95_wilson_old": [0.112, 0.229],
+      "gains": 4,
+      "losses": 2,
+      "gained_cases": [1, 16, 17, 40],
+      "regressed_cases": [7, 36],
+      "baseline_trace": "reports/traces/20261219T152243Z_locomo_67d1ab92",
+      "trace": "reports/traces/20261219T210002Z_locomo_add5dacd",
+      "note": "Clean isolated-persistence rerun. Net +2/154 is a point-estimate gain with overlapping Wilson CIs; 4 gains and 2 regressions are reported explicitly."
+    }
+  },
+  "harness_isolation_fix": {
+    "files": [
+      "scripts/eval_longmem.py",
+      "ravana/src/ravana/chat/engine.py"
+    ],
+    "description": "scripts/eval_longmem.py::make_engine now passes an explicit data_dir from RAVANA_DATA_DIR (or a fresh temp dir) to CognitiveChatEngine, so weights/ravana_weights<user_suffix>.db can no longer leak state across runs. Speaker turns are registered with ParticipantRecall at the top of CognitiveChatEngine.process_turn, before early router returns, and exactly once per turn.",
+    "unit_test": "tests/unit/test_event_time_binding.py::test_speaker_turn_registered_once_before_early_router"
+  },
+  "verification": {
+    "pytest": "44 passed (tests/unit/test_no_silent_dead_code.py, test_event_time_binding.py, test_event_time_planner.py, test_participant_recall.py, test_brain_memory_reasoning_2026.py, test_temporal_context.py)",
+    "chat_probe": "20 turns | template 3 | repeat_shape 0 (0.000) | speech_rep_avg 0.000 | thread_cont 0.900 | curiosity_asks 0 (total '?' 9) | no-question 7 | echo 1 | empty 0 | leak 0",
+    "template_audit": "authored prose 616/55677 literals = 1.1%"
+  },
+  "repro": {
+    "longmemeval_n50": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 RAVANA_DATA_DIR=<isolated-temp> uv run python scripts/eval_longmem.py --bench longmem --limit 50",
+    "locomo_conv0": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 RAVANA_DATA_DIR=<isolated-temp> uv run python scripts/eval_longmem.py --bench locomo --limit 1",
+    "tests": "RAVANA_OFFLINE=1 uv run python -m pytest tests/unit/test_no_silent_dead_code.py tests/unit/test_event_time_binding.py tests/unit/test_event_time_planner.py tests/unit/test_participant_recall.py tests/unit/test_brain_memory_reasoning_2026.py tests/unit/test_temporal_context.py -q",
+    "chat_probe": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 RAVANA_DATA_DIR=<isolated-temp> uv run python scripts/chat_probe.py",
+    "template_audit": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 RAVANA_DATA_DIR=<isolated-temp> uv run python scripts/template_audit.py"
+  }
+}
