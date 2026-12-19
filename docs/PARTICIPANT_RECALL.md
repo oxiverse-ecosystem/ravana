@@ -296,6 +296,31 @@ The flat results that must not be re-tried: per-owner IDF + other-speaker eviden
 (identical 0.130 on the benchmark), GloVe max-cosine term, store-restricted query
 expansion, slot-table-returning-value, slot-table-as-index, set-valued fusion.
 
+## 4e. Semantic layers, held out: both flat
+
+The ceiling analysis says the remaining questions need a match on MEANING, not
+surface form. Two implementations were built and both were measured on held-out
+dialogues 5-9 (n=560, cats 1+4, both arms capped at 12 tokens so no length effect
+can leak in):
+
+| semantic layer | weight 0 | 0.5 | 1.0 | 2.0 |
+|---|---|---|---|---|
+| vectors INDUCED from the dialogue (PPMI + SVD, phrase centroids) | 73 | 73 | 73 | 72 |
+| pretrained GloVe, PHRASE centroids (not max word pair) | 73 | 73 | 73 | 72 |
+
+Neither moves the top-1 selection count by a single item. The reason is visible in
+the numbers rather than mysterious: with ~400 turns the words that must be linked
+(`identity` and `transgender`) never co-occur, so induced statistics have nothing to
+estimate, and pretrained similarity at phrase level is too coarse to prefer
+`transgender woman` over `painting helps me explore my identity`.
+
+**This is an information deficit, not a ranking defect.** A human answers these
+because they bring a lifetime of language and world statistics to a four-hundred-turn
+conversation; RAVANA brings only the conversation. The correct fix is therefore the
+capability RAVANA is specified to have — LEARNING the attribute inventory from
+ingested text (chat and internet) instead of a seeded taxonomy — not another scoring
+term. Anything else is re-tuning a saturated ranker.
+
 ## 5. What is still missing (ranked, falsifiable)
 
 1. **An attribute index built at encode time, not at query time.** The taxonomy is
