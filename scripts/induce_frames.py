@@ -1,36 +1,36 @@
-"""S3: learn (predicate, role) -> filler-class constraints from a text corpus.
+"""S3 redesign: frame -> filler-class induction with Resnik selectional association.
 
-docs/PLAN_EXTRACTOR_INGESTION.md S3. This is the piece the extractor is missing: not
-"what does this word mean" (S1 gives that) but "what kind of filler does this predicate
-expect", which is what stops `I'm swamped with the kids & work` from becoming
-`Melanie is kids work`.
+The first version failed for a specific, reproducible reason and the fix is a different
+statistic, not a different weight.
 
-Method (the corpus-size evidence supports frame mining at ~1e6 tokens; we have >20M):
+Measured failure (docs/PLAN_EXTRACTOR_INGESTION.md 4c): `sum_f log P(f|class)` rewards
+whichever class covers the most frames, so `location` was the argmax for 519 of 1,558
+frames and `paint`, `have`, `work` all mapped to it. A PMI correction changed nothing
+because EM reached a fixed point on iteration 1.
 
-1. Stream every clause of the corpus. Detect the predicate with WordNet verb synsets
-   (a hand verb list missed `pursued`/`camped` -- measured), take the clause's object
-   span as the filler.
-2. Initialise each filler's class distribution from the S1 lexicon (ConceptNet+WordNet)
-   plus the nearest seeded prototype when the lexicon abstains.
-3. EM over FRAME distributions: a class is characterised by the set of predicates that
-   take its members; re-estimate `P(frame | class)` from current members and reassign
-   fillers by `argmax_c sum_f log P(f | c)` with the lexicon distribution as a prior.
-   Classes never seen with a frame get no credit for it.
-4. Emit `weights/frame_inventory.json`:
-       {"predicate": {"class": probability, ...}, ...,
-        "filler_class": {"word": "class", ...},
-        "manifest": sha256}
+Redesign (Resnik 1996, "Selectional preference and sense disambiguation"):
 
-The inventory is read at query time as a CONSTRAINT (docs/PLAN_TYPE_ACQUISITION.md rules:
-graded, fail-open, never a hard delete of candidates).
+    P(c|f)  = share of frame f's observed fillers currently assigned to class c
+    P(c)    = marginal class mass (estimated from the data, NOT uniform)
+    S(f)    = KL( P(C|f) || P(C) )                      selectional preference STRENGTH
+    A_f(c)  = (1/S(f)) * P(c|f) * log( P(c|f) / P(c) )  selectional ASSOCIATION
 
-Acceptance (S3): frame inventory covers >= 60% of the predicates that occur in held-out
-dialogue questions, and `scripts/measure_type_coverage.py` still reports its three numbers
-so a coverage gain cannot be mistaken for a capability gain.
+A_f is normalised by S(f), so a frame that is uninformative contributes little, and the
+log ratio removes class popularity. A filler's class maximises
+
+    log prior_w(c) + beta * sum_{f in frames(w)} A_f(c)
+
+with the WordNet hypernym+gloss type as prior (measured 87.3% agreement against 33.2% for
+the ConceptNet lexicon). Several restarts with jittered initials are kept and the one with
+the highest complete-data log-likelihood wins, because a single EM run from a fixed prior
+is what produced the trapped solution before.
+
+Evaluation is against data/eval/type_gold.tsv (100 conversational words, 10 classes,
+disjoint from the seeds), with the majority-class and prior-only arms reported beside it.
 
 Usage:
-    uv run python scripts/induce_frames.py --corpus data/corpora/wiki_extracts.jsonl \
-        --lexicon weights/type_lexicon.json --out weights/frame_inventory.json
+    uv run python scripts/induce_frames.py --corpus data/corpora/dialogue/personachat.jsonl \
+        --prior wordnet --gold data/eval/type_gold.tsv
 """
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 import sys
 from collections import Counter, defaultdict
@@ -49,11 +50,13 @@ for p in (ROOT, os.path.join(ROOT, "ravana", "src")):
         sys.path.insert(0, p)
 
 STOP = set("""a an the of and or to in on at for with from by that which who whom is are
-was were be been being it its this these those as such may can one ones""".split())
+was were be been being it its this these those as such may can one ones i me my we our
+you your he she they them there here what who how which where when why did does do has
+have had will would should could""".split())
 DET = {"a", "an", "the", "some", "any", "my", "our", "their", "his", "her"}
 
 
-def words(text):
+def words(text: str):
     out = []
     for w in re.findall(r"[a-z']+", (text or "").lower()):
         w = w.strip("'")
@@ -65,6 +68,21 @@ def words(text):
 
 
 _WN = None
+
+
+def is_noun(w: str) -> bool:
+    """A slot FILLER is a noun phrase head. Without this the frames were built from
+    function words: measured `feel -> like` (80), `work -> out` (97), `live -> without`
+    (55), `paint -> but`. English puts a particle, preposition or adverb after the verb
+    far more often than its object, so the filler is the first NOUN in the window."""
+    global _WN
+    if _WN is None:
+        from nltk.corpus import wordnet
+        _WN = wordnet
+    try:
+        return bool(_WN.synsets(w, pos="n"))
+    except Exception:
+        return False
 
 
 def is_verb(w: str) -> bool:
@@ -79,7 +97,6 @@ def is_verb(w: str) -> bool:
 
 
 def iter_texts(path: str, limit: int):
-    """Accepts JSONL records with a `text` field, or plain lines."""
     with open(path, encoding="utf-8", errors="ignore") as fh:
         for i, line in enumerate(fh):
             if limit and i >= limit:
@@ -96,44 +113,123 @@ def iter_texts(path: str, limit: int):
             yield line
 
 
+# --------------------------------------------------------------------------- model
+
+def resnik(assign, filler_frames, classes, alpha=1.0, cap=6.0):
+    """Compute A_f(c) and the marginal P(c) from the current assignment."""
+    frame_class = defaultdict(Counter)          # f -> Counter(class)
+    for w, cls in assign.items():
+        for f, n in filler_frames.get(w, ()):
+            frame_class[f][cls] += n
+    marginal = Counter()
+    for f, cc in frame_class.items():
+        for c, n in cc.items():
+            marginal[c] += n
+    # LAPLACE SMOOTHING over the class inventory. Without it a class with tiny marginal
+    # mass earns a huge log ratio and inflated association: measured `paint ->
+    # relationship 1.22` and `feel -> identity 1.27`, i.e. rare classes winning frames
+    # they have almost no evidence for.
+    total = sum(marginal.values()) or 1.0
+    V = max(len(classes), 1)
+    p_class = {c: (marginal.get(c, 0) + alpha) / (total + alpha * V) for c in classes}
+    A = {}
+    MIN_DISTINCT = 3
+    for f, cc in frame_class.items():
+        # A frame with one or two DISTINCT fillers cannot support an association
+        # estimate: `paint` scored `relationship 1.59` off a handful of observations
+        # while its other classes sat at ~0. Uninformative frames get A = 0.
+        if len([1 for c in cc if cc[c] > 0]) < 1 or sum(cc.values()) < MIN_DISTINCT:
+            A[f] = {c: 0.0 for c in classes}
+            continue
+        tot = sum(cc.values()) or 1.0
+        p_cf = {c: (cc.get(c, 0) + alpha) / (tot + alpha * V) for c in classes}
+        # strength S(f) = KL(P(C|f) || P(C))
+        S = 0.0
+        for c, p in p_cf.items():
+            pc = p_class.get(c, 1e-6)
+            if p > 0:
+                S += p * math.log(p / pc)
+        if S <= 1e-6:
+            A[f] = {c: 0.0 for c in p_cf}
+            continue
+        A[f] = {c: (p / S) * max(min(math.log(p / p_class[c]), cap), -cap)
+                for c, p in p_cf.items()}
+    return A, p_class, frame_class
+
+
+def run_em(filler_frames, prior, classes, iters=8, beta=1.0, jitter=0.0, seed=0):
+    """One EM run. Returns (assignment, loglik)."""
+    rng = random.Random(seed)
+    assign = {}
+    for w, cnt in prior.items():
+        if not cnt:
+            continue
+        if jitter:
+            scored = [(v + rng.uniform(0, jitter), c) for c, v in cnt.items()]
+        else:
+            scored = [(v, c) for c, v in cnt.items()]
+        assign[w] = max(scored)[1]
+    best = (dict(assign), -1e18)
+    for _ in range(iters):
+        A, p_class, _fc = resnik(assign, filler_frames, classes)
+        new_assign, loglik = {}, 0.0
+        for w, cnt in prior.items():
+            ffs = filler_frames.get(w)
+            if not ffs:
+                continue
+            best_c, best_s = None, -1e18
+            for c in classes:
+                s = math.log(cnt.get(c, 1e-6) + 1e-9)    # WordNet prior
+                for f, n in ffs:
+                    s += beta * n * A.get(f, {}).get(c, 0.0)
+                if s > best_s:
+                    best_c, best_s = c, s
+            new_assign[w] = best_c
+            loglik += best_s
+        if new_assign == assign:
+            if loglik > best[1]:
+                best = (dict(new_assign), loglik)
+            break
+        assign = new_assign
+        if loglik > best[1]:
+            best = (dict(assign), loglik)
+    return best
+
+
+def load_gold(path):
+    gold = {}
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#") or line.lower().startswith("word\t"):
+                continue
+            parts = line.split("\t")
+            if len(parts) == 2:
+                gold[parts[0].strip().lower()] = parts[1].strip().lower()
+    return gold
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--corpus", action="append", required=True)
     ap.add_argument("--lexicon", default=os.path.join(ROOT, "weights", "type_lexicon.json"))
     ap.add_argument("--out", default=os.path.join(ROOT, "weights", "frame_inventory.json"))
+    ap.add_argument("--gold", default=os.path.join(ROOT, "data", "eval", "type_gold.tsv"))
     ap.add_argument("--limit", type=int, default=0)
-    ap.add_argument("--min-frame", type=int, default=8)
-    ap.add_argument("--iters", type=int, default=2)
-    ap.add_argument("--prior", choices=["lexicon", "wordnet"], default="lexicon",
-                    help="class prior for fillers: the lexicon file, or WordNet "
-                         "hypernym+gloss (measured 87.3%% agreement vs the lexicon's "
-                         "33.2%%)")
+    ap.add_argument("--min-frame", type=int, default=5)
+    ap.add_argument("--iters", type=int, default=8)
+    ap.add_argument("--beta", type=float, default=1.0)
+    ap.add_argument("--restarts", type=int, default=4)
+    ap.add_argument("--emit-lexicon", default="",
+                    help="also write the induced filler->class map as a TypeLexicon so "
+                         "scripts/measure_type_coverage.py can score it on the real task")
     args = ap.parse_args()
 
-    from ravana.chat.type_lexicon import TypeLexicon
-    lex = TypeLexicon.load(args.lexicon)
-    print(f"lexicon entries: {len(lex.members):,}  prior={args.prior}")
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    from merge_type_lexicons import wordnet_type
 
-    _wn_prior = None
-    if args.prior == "wordnet":
-        # The EM cannot recover from a wrong prior: seeding it from the ConceptNet
-        # lexicon (33.2% agreement) produced `paint -> employment` on encyclopedic text
-        # AND `paint -> location` on conversational text. WordNet's hypernym+gloss typer
-        # is 2.6x more accurate, so it is used as the prior here.
-        sys.path.insert(0, os.path.join(ROOT, "scripts"))
-        from merge_type_lexicons import wordnet_type
-
-        class _WNPrior:
-            def distribution(self, word):
-                cls, score = wordnet_type(word)
-                return {cls: max(score, 0.5)} if cls else {}
-
-            members = {}
-
-        _wn_prior = _WNPrior()
-
-    frames = defaultdict(Counter)          # predicate -> Counter(filler)
-    filler_prior = defaultdict(Counter)    # filler -> Counter(class)
+    # ---- frames ---------------------------------------------------------
+    frames = defaultdict(Counter)
     n_clause = 0
     for path in args.corpus:
         for text in iter_texts(path, args.limit):
@@ -148,108 +244,71 @@ def main():
                         break
                 if k < 0:
                     continue
-                filler = [w for w in t[k + 1:k + 7] if w not in DET]
-                if not filler:
-                    continue
+                window = [w for w in t[k + 1:k + 7] if w not in DET]
+                head = next((w for w in window if is_noun(w)), None)
+                if not head:
+                    continue                     # no object NP -> no slot observation
                 n_clause += 1
-                head = filler[0]
                 frames[pred][head] += 1
-                source_prior = _wn_prior if _wn_prior is not None else lex
-                for cls, p in source_prior.distribution(head).items():
-                    filler_prior[head][cls] += p
-    print(f"clauses with a predicate+filler: {n_clause:,}  predicates: {len(frames):,}")
-
-    # keep frames seen often enough to characterise a class
     frames = {p: c for p, c in frames.items() if sum(c.values()) >= args.min_frame}
-    print(f"frames kept (>= {args.min_frame} clauses): {len(frames):,}")
+    print(f"clauses {n_clause:,}  frames kept {len(frames):,}")
 
-    classes = sorted({c for cnt in filler_prior.values() for c in cnt})
-    print(f"prior classes: {classes}")
-    # P(frame | class), smoothed
-    total_by_class = Counter()
-    for w, cnt in filler_prior.items():
-        top = cnt.most_common(1)[0][0] if cnt else None
-        if top:
-            total_by_class[top] += 1
-    p_frame_given_class = defaultdict(dict)
-    for pred, cnt in frames.items():
-        for w, n in cnt.items():
-            cnt_w = filler_prior.get(w)
-            if not cnt_w:
-                continue
-            for cls in cnt_w:
-                p_frame_given_class[pred][cls] = p_frame_given_class[pred].get(cls, 0.0) + n
-    for pred, d in p_frame_given_class.items():
-        tot = sum(d.values()) or 1.0
-        for cls in list(d):
-            d[cls] = d[cls] / tot
-
-    # CLASS-PRIOR CORRECTION. `sum_f log P(f|class)` rewards whichever class covers the
-    # most frames -- measured: `location` was the argmax for 519 of 1558 frames on
-    # PersonaChat and for `paint`, `have`, `work` alike. Scoring the RATIO P(f|c)/P(f)
-    # (pointwise mutual information) removes that popularity advantage, so a class must
-    # be more likely than the base rate for THIS frame to earn the filler.
-    frame_totals = Counter()
-    for pred, d in p_frame_given_class.items():
-        frame_totals[pred] = sum(d.values())
-    grand = sum(frame_totals.values()) or 1.0
-    p_frame = {pred: v / grand for pred, v in frame_totals.items()}
-
-    # INVERTED INDEX. The first version scanned every frame for every filler
-    # (`for pred, p in frames.items(): if w in p`), i.e. fillers x frames per
-    # iteration -- fine for the 4k-article smoke test, hopeless for the full corpus.
     filler_frames = defaultdict(list)
     for pred, cnt in frames.items():
         for w, n in cnt.items():
             filler_frames[w].append((pred, n))
 
-    # EM: reassign each filler by frame likelihood x prior
-    assign = {}
-    for it in range(args.iters):
-        new_assign = {}
-        for w, cnt in filler_prior.items():
-            ffs = filler_frames.get(w)
-            if not ffs:
-                continue
-            best, best_s = None, -1e9
-            for cls in cnt:
-                s = math.log(cnt[cls] + 1e-9)
-                for pred, _n in ffs:
-                    p_fc = p_frame_given_class[pred].get(cls, 1e-4) + 1e-9
-                    p_f = p_frame.get(pred, 1e-4) + 1e-9
-                    s += 1.5 * math.log(p_fc / p_f)      # PMI, not raw likelihood
-                if s > best_s:
-                    best, best_s = cls, s
-            if best:
-                new_assign[w] = best
-        assign = new_assign
-        # refresh P(frame|class) from assignments
-        rebuilt = defaultdict(Counter)
-        for pred, cnt in frames.items():
-            for w, n in cnt.items():
-                cls = assign.get(w)
-                if cls:
-                    rebuilt[pred][cls] += n
-        for pred, d in rebuilt.items():
-            tot = sum(d.values()) or 1.0
-            p_frame_given_class[pred] = {c: v / tot for c, v in d.items()}
-        print(f"  em iter {it+1}: assigned {len(assign):,} fillers")
+    # ---- prior from WordNet --------------------------------------------
+    classes = sorted({c for c in (wordnet_type(w)[0]
+                                  for w in list(filler_frames)[:60000]) if c})
+    prior = {}
+    for w in filler_frames:
+        cls, score = wordnet_type(w)
+        prior[w] = {cls: max(score, 0.5)} if cls else {}
 
-    # ORDER MATTERS AND MUST SURVIVE SERIALISATION. The first version sorted each
-    # frame's classes by probability and then dumped with sort_keys=True, which
-    # re-sorted them ALPHABETICALLY; the probe printout took the first three entries and
-    # reported `paint -> employment 0.56` when the argmax was `identity 0.13`. Store the
-    # ranked list explicitly so no serialiser can reorder the evidence.
+    # ---- arms -----------------------------------------------------------
+    gold = load_gold(args.gold)
+    covered = [w for w in gold if w in filler_frames]
+    majority = Counter(gold.values()).most_common(1)[0][0]
+
+    def acc(pred, subset):
+        hit = sum(1 for w in subset if pred(w) == gold[w])
+        return hit, len(subset)
+
+    prior_acc = acc(lambda w: max(prior[w], key=prior[w].get) if prior.get(w) else None,
+                    covered)
+    maj_acc = acc(lambda w: majority, covered)
+    print(f"gold words {len(gold)}, covered by frames {len(covered)}, "
+          f"majority-class {majority}")
+    print(f"  prior-only accuracy : {prior_acc[0]}/{prior_acc[1]} "
+          f"({prior_acc[0]/max(prior_acc[1],1):.1%})")
+    print(f"  majority baseline   : {maj_acc[0]}/{maj_acc[1]}")
+
+    best = (None, -1e18, None)
+    for r in range(args.restarts):
+        assign, loglik = run_em(filler_frames, prior, classes, args.iters,
+                                beta=args.beta, jitter=0.5 if r else 0.0, seed=r)
+        em_acc = (sum(1 for w in covered if assign.get(w) == gold[w]), len(covered))
+        print(f"  em restart {r}: loglik {loglik:.1f}  gold acc "
+              f"{em_acc[0]}/{em_acc[1]} ({em_acc[0]/max(em_acc[1],1):.1%})")
+        if loglik > best[1]:
+            best = (assign, loglik, em_acc)
+    assign = best[0]
+
+    A, p_class, frame_class = resnik(assign, filler_frames, classes)
     inv = {
-        "manifest_inputs": {"corpus": args.corpus, "lexicon": args.lexicon,
-                            "prior": args.prior, "clauses": n_clause,
-                            "frames": len(frames)},
-        "frame_ranked": {p: [[c, round(v, 6)] for c, v in
-                             sorted(d.items(), key=lambda kv: -kv[1])[:6]]
-                         for p, d in p_frame_given_class.items()},
+        "manifest_inputs": {"corpus": args.corpus, "clauses": n_clause,
+                            "frames": len(frames), "beta": args.beta,
+                            "restarts": args.restarts, "prior": "wordnet"},
+        "frame_ranked": {p: sorted(d.items(), key=lambda kv: -kv[1])[:6]
+                         for p, d in A.items()},
         "filler_class": assign,
+        "eval": {"gold_n": len(gold), "covered": len(covered),
+                 "majority": majority,
+                 "prior_acc": prior_acc[0], "em_acc": best[2][0] if best[2] else 0},
     }
-    blob = json.dumps(inv, sort_keys=True)
+    blob = json.dumps({k: v for k, v in inv.items() if k != "manifest_inputs"},
+                      sort_keys=True)
     inv["manifest"] = hashlib.sha256(blob.encode("utf-8")).hexdigest()
     tmp = args.out + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
@@ -257,14 +316,21 @@ def main():
         fh.flush()
         os.fsync(fh.fileno())
     os.replace(tmp, args.out)
-    print(f"frames written: {len(inv['frame_ranked']):,}  "
-          f"fillers typed: {len(assign):,}")
-    print(f"manifest sha256: {inv['manifest']}")
-    print(f"written: {args.out}")
-    for probe in ("have", "be", "paint", "work", "live", "feel"):
-        ranked = inv["frame_ranked"].get(probe)
-        if ranked:
-            print(f"  {probe:8s} -> {[(c, v) for c, v in ranked[:3]]}")
+    print(f"verdict: prior {prior_acc[0]} -> em {inv['eval']['em_acc']} "
+          f"of {len(covered)} (majority {maj_acc[0]})")
+    if args.emit_lexicon:
+        from ravana.chat.type_lexicon import TypeLexicon
+        lex = TypeLexicon()
+        for w, c in assign.items():
+            lex.observe(w, c, 1.0)
+        digest = lex.save(args.emit_lexicon)
+        print(f"lexicon written {args.emit_lexicon} ({len(lex.members):,} entries, "
+              f"{digest[:16]})")
+    print(f"manifest {inv['manifest'][:16]}  written {args.out}")
+    for probe in ("paint", "have", "work", "live", "feel", "love", "camp"):
+        r = inv["frame_ranked"].get(probe)
+        if r:
+            print(f"  {probe:6s} -> {[(c, round(v, 3)) for c, v in r[:3]]}")
 
 
 if __name__ == "__main__":

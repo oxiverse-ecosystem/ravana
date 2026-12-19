@@ -226,6 +226,53 @@ provenance, marker statistics for enumeration, and a negative map of four mechan
 numbers attached. What it has NOT produced is a benchmark gain beyond the shipped
 0.097 -> 0.130.
 
+## 4f. S3 REDESIGNED — the estimator now works; the task transfer still fails on coverage
+
+Two changes, each fixing a defect that was measured rather than guessed:
+
+1. **Resnik selectional association** instead of `sum log P(f|class)`:
+   `S(f) = KL(P(C|f)||P(C))`, `A_f(c) = (1/S(f))·P(c|f)·log(P(c|f)/P(c))`. The KL
+   normalisation stops a frame with no preference from voting, and the log ratio removes
+   class popularity. Added Laplace smoothing and a ±6 cap so a class with tiny marginal
+   mass cannot win on a log ratio alone.
+2. **The filler is the first NOUN after the predicate**, not the next token. This was the
+   deeper defect: measured fillers were `feel -> like` (80), `work -> out` (97),
+   `live -> without` (55), `paint -> but`. English puts a particle, preposition or adverb
+   after the verb far more often than its object, so the model had been fitting function
+   words.
+
+Plus: frames need >= 3 observations before an association is computed (a frame with one
+filler scored `paint -> relationship 1.59`), and 4 restarts with jittered initials are run
+with the best log-likelihood kept.
+
+**Evaluation on an independent gold set** (`data/eval/type_gold.tsv`, 100 conversational
+words x 10 classes, disjoint from the seeds):
+
+| arm | accuracy |
+|---|---|
+| majority class | 10/68 (14.7%) |
+| WordNet prior only | 41/68 (60.3%) |
+| **Resnik EM** | **49/68 (72.1%)** |
+
+That is the estimator doing its job: +8 words over its own prior, 4.9x the majority
+baseline. Individual frames are now sensible where they were uniform before:
+`love -> activity 2.00`, `work -> employment 1.72`, `live -> location 1.60`.
+
+**Two limits, measured, not explained away:**
+
+* **Corpus mixing destroys it.** Wiki 50M + PersonaChat 2.2M together scored 38/91, i.e.
+  *below* its own prior (49), and `possession` swamped every frame — the encyclopedia
+  outvotes the conversation 20:1. Register matters AND the mixture ratio matters; mixing
+  without weighting is worse than either corpus alone.
+* **Task transfer still fails on coverage.** The induced lexicon has 5,582 typed words, so
+  on the held-out dialogue questions `gold-carries-type` is 37.3% against WordNet's 87.3%
+  (which types any word on demand), and selection moves 70 -> 71/560.
+
+**Verdict:** S3 is now CORRECT AS AN ESTIMATOR and still not a benchmark lever, for a
+reason that is squarely a coverage problem, not a modelling one. To use it, the lexicon
+must be applied as a *supplement* to WordNet (add where WordNet abstains) rather than a
+replacement — which is exactly the merge that was measured flat earlier.
+
 ## 5. Order and rough cost
 
 | stage | machine cost | notes |
