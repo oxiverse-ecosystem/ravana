@@ -191,6 +191,41 @@ What survives from S3 and is worth keeping: the predicate inventory itself (14,6
 predicates from 1.79M clauses; the WordNet-based verb detector), which is the piece the
 extractor needs for `pursued`/`camped`, and does not depend on the broken class model.
 
+## 4d. S4 applied to production: +1 item. Not enough to wire.
+
+`scratch/eab_enum.py` applies the learned markers at answer time: a set-seeking question
+(`activities`, `things`, `places`, `kinds`, …) is answered with the coordinate list from
+the best evidence clause, joined by ", ", falling back to a single span otherwise.
+Held-out 5-9, n=560:
+
+| gold shape | n | exact | F1 |
+|---|---|---|---|
+| list-shaped | 328 | **0.003** (was 0.000) | **0.107** (was 0.090) |
+| single-valued | 232 | 0.216 | 0.124 |
+
+The rule fired **12 times in 560 questions**, because the evidence clauses rarely carry a
+clean enumeration — the conversation says `I love pottery and camping on weekends` (a
+list the marker set does not catch) rather than `hobbies such as pottery, camping`.
+
+Verdict: a real but tiny gain (+1 exact, +0.017 F1 on list golds). Recorded, not wired:
+the plan's S5 gate requires a change that moves the benchmark beyond noise, and one item
+in 560 is inside it.
+
+## 4e. Where the ingestion project stands
+
+| stage | verdict |
+|---|---|
+| S1 ConceptNet types | **REJECTED** — 33.2% vs 87.3% WordNet; fixed lexicon cannot type clause vocabulary |
+| S2 corpus | **PASS** — 187,627 articles / 50.1M tokens (wiki) + 224k turns / 2.2M tokens (PersonaChat) |
+| S3 frame->class | **NOT WORKING** — objective biased toward the largest class; EM fixed point at iteration 1 |
+| S4 phrase templates | **BUILT**, production gain +1/560 — real but inside noise |
+
+What the project has produced that is durable: a predicate inventory (14,659 predicates
+from 1.79M clauses), a WordNet-based verb detector, a 50M-token clean corpus with
+provenance, marker statistics for enumeration, and a negative map of four mechanisms with
+numbers attached. What it has NOT produced is a benchmark gain beyond the shipped
+0.097 -> 0.130.
+
 ## 5. Order and rough cost
 
 | stage | machine cost | notes |
