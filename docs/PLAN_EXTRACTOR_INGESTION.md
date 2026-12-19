@@ -1,0 +1,94 @@
+# Plan: the extractor ingestion project
+
+Goal: stop tuning scoring and fix the thing three mechanism classes all hit — the
+**extractor cannot produce the answer phrase**. This project acquires the language
+knowledge the extractor needs, offline, with no LLM.
+
+Everything here follows from measured results (docs/PARTICIPANT_RECALL.md,
+docs/PLAN_TYPE_ACQUISITION.md): typing reached 87% agreement with gold and still could
+not rank it, and composition produced `great kind inspiration` where the gold was a
+comma-joined list of gerund phrases. The wall is phrase-level understanding.
+
+---
+
+## 1. What the extractor actually needs (each item is a measured gap)
+
+| need | evidence for it | what supplies it |
+|---|---|---|
+| (a) attribute-type inventory | types agreed with gold 87% but coverage came only from WordNet; local definitions gave 3 entries | ConceptNet `IsA` / `HasProperty` closure + WordNet hypernyms |
+| (b) frame → role type constraints | `I'm swamped with the kids & work` became `Melanie is kids work` | frequent-frame mining over ≥1e6 tokens (Resnik 1996; Mintz 2003) |
+| (c) phrase templates for list answers | list-shaped golds score **0.000 exact**; gold is `boardgames, volunteering at pet shelter, wine tasting, growing flowers` | paraphrase/template mining over ≥1e7 tokens |
+| (d) predicate detection | hand verb list missed `pursued`/`camped`; WordNet verb synsets fixed it | WordNet (local) + frame inventory from (b) |
+| (e) world knowledge for cat-3 | open-domain category, ORACLE is 0/13 (no verbatim gold anywhere) | large text corpus; realistically out of reach of extraction alone |
+
+## 2. Sources, ranked by knowledge-per-byte
+
+| source | size | teaches | status |
+|---|---|---|---|
+| **ConceptNet 5.7** (assertions csv.gz) | 1.3 GB, tens of millions of edges | explicit `IsA`, `HasProperty`, `PartOf`, `UsedFor`, `SimilarTo` between plain-language terms — i.e. (a) directly | downloading |
+| **WordNet 3.0** (local, via nltk) | 117,659 synsets | hypernym closure + glosses, (a)+(d) | installed |
+| **Wikipedia REST extracts**, ~100k–300k articles | ~1e8 tokens | phrase patterns, list enumerations, paraphrase — (b)+(c) | to build |
+| local corpora (`definitions.jsonl`, gutenberg, shakespeare, teen_seeds) | 4.2 M tokens | frame mining only, (b) marginally | present |
+| GloVe 6B (local) | 400k vocab | fallback similarity | present |
+
+Corpus-size evidence (docs/TYPE_INDUCTION_ALGORITHMS.md): frame mining ~1e6,
+PPMI/SVD 1e7 at/below chance and 1e8 credible, Brown 1e7–4e7. So Wikipedia extracts are
+the stage that makes (c) possible at all; ConceptNet is the stage that makes (a) complete
+without one.
+
+## 3. Stages and acceptance tests
+
+**S1 — ConceptNet type closure.** `scripts/ingest_conceptnet.py` reads the assertions,
+keeps English `IsA` / `HasProperty` / `PartOf` / `AtLocation` / `UsedFor`, builds a
+hypernym closure to depth 4 per term, and maps terms onto the class space by seed
+overlap. Acceptance: gold-carries-type on held-out dialogues **≥ 87% (WordNet parity)**
+and a lexicon with **≥ 20k typed terms** (vs 2,576 today).
+
+**S2 — Wikipedia noun/verb phrase corpus.** `scripts/ingest_wikipedia.py` fetches REST
+extracts to JSONL with provenance, resumable by title and deduped by sha1. Acceptance:
+**≥ 1e8 tokens**, ≥ 99% valid records, throughput and ETA recorded.
+
+**S3 — frame mining at scale.** frequent `(predicate-frame, filler)` templates + EM
+filler classes (Resnik association over induced classes). Acceptance: frame inventory
+covers **≥ 60%** of held-out dialogue predicates (today: hand list + WordNet, ~40%).
+
+**S4 — phrase templates.** mine enumerations and paraphrase forms ("X, Y, and Z";
+"consists of"; "such as") so a list question can be answered by a joined phrase.
+Acceptance: list-shaped gold exact **> 0.000** on held-out (today 0.000).
+
+**S5 — wire back.** only after S1–S4, and only behind flags, with the 12-token-cap
+protocol and both metrics reported.
+
+## 4. Constraints this project must respect
+
+* **Politeness/legality:** one connection at a time, a descriptive User-Agent with a
+  contact URL, `Retry-After` honoured, robots-respecting endpoints only (Wikipedia REST
+  `page/summary`, `page/html` are intended for programmatic use), no crawling of
+  arbitrary domains.
+* **Resumability:** every stage appends JSONL/TSV and skips completed ids; a gateway
+  restart must lose nothing (the harness kills long jobs).
+* **Provenance:** every record carries `source`, `url`, `fetched_at`, `sha1`; nothing is
+  ingested without an address a reader could re-fetch.
+* **No benchmark contamination:** the topic list for Wikipedia harvest is drawn from a
+  broad, generic taxonomy, never from LoCoMo/LongMemEval questions or golds, and the
+  held-out dialogues are never used to select topics.
+* **No authored answers:** seeds may name classes; membership is always learned from
+  edges/frames, and every entry carries a support count.
+
+## 5. Order and rough cost
+
+| stage | machine cost | notes |
+|---|---|---|
+| S1 ConceptNet | ~10 min download + ~20 min build | single pass, resumable |
+| S2 Wikipedia 100k | ~4–8 h wall clock at 4 req/s | run overnight; resumable |
+| S3 frame mining | ~1 h CPU on 1e8 tokens | streaming, no full load |
+| S4 templates | ~1 h | streaming |
+| S5 wiring + benchmark | ~30 min per run | the existing harness |
+
+## 6. What would make me stop
+
+* S1 fails its acceptance (no improvement over WordNet's 87% and no lexicon growth) →
+  ConceptNet is not the missing knowledge; re-examine assumptions before S2.
+* S2 reaches 1e8 tokens and S3/S4 move nothing → the extractor ceiling is not knowledge
+  but representation, and the honest answer becomes "this benchmark needs a generator we
+  do not have", stated with the measurement rather than asserted.
