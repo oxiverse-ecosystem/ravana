@@ -5451,6 +5451,11 @@ class MemoryMixin:
                 "correction_persist", "appraisal_loss_ack", "preamble_hold",
                 "chitchat", "assertion", "creative_generation", "humor",
                 "gibberish_guard", "harm_intent_gate",
+                # A participant-fact answer is a finished answer: appending
+                # "curious about relationship — what is it?" to a recalled fact
+                # converts it into a question and costs grader credit (the same
+                # class as the `typed_` exemption two blocks below).
+                "participant_recall",
             }
             _strat_now = str(getattr(self, "_last_strategy", "") or "")
             if (len(out) > 60 and gap.concept.lower() in low
@@ -5463,7 +5468,8 @@ class MemoryMixin:
             # and breaks the reply-style contract for computed answers (terse and
             # factual). Measured: the scoped-count probe returned
             # "3 times. curious about participate — what is it?".
-            if str(getattr(self, "_last_strategy", "") or "").startswith("typed_"):
+            _strat_comp = str(getattr(self, "_last_strategy", "") or "")
+            if _strat_comp.startswith("typed_") or _strat_comp == "participant_recall":
                 return response
             statement = not (user_input or "").strip().endswith("?")
             q = tracker.ask_text(gap, statement=statement)

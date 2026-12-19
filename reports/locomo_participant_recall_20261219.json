@@ -1,0 +1,64 @@
+{
+ "bench": "locomo",
+ "split": "conv0, n=154",
+ "run": "RAVANA_PARTICIPANT_RECALL=1 (default)",
+ "trace": "20261219T031948Z_locomo_e13f6356",
+ "exact": 0.1299,
+ "f1": 0.1135,
+ "by_category": {
+  "2": {
+   "n": 37,
+   "exact": 0.3243,
+   "f1": 0.2914,
+   "shapes": {
+    "OTHER": 32,
+    "FRAGMENT": 5
+   }
+  },
+  "3": {
+   "n": 13,
+   "exact": 0.0,
+   "f1": 0.0167,
+   "shapes": {
+    "OTHER": 7,
+    "FRAGMENT": 4,
+    "ECHO_OF_USER_TURN": 2
+   }
+  },
+  "1": {
+   "n": 32,
+   "exact": 0.0625,
+   "f1": 0.0842,
+   "shapes": {
+    "OTHER": 29,
+    "REFUSAL": 1,
+    "PARTIAL_GROUND": 1,
+    "ECHO_OF_USER_TURN": 1
+   }
+  },
+  "4": {
+   "n": 70,
+   "exact": 0.0571,
+   "f1": 0.0541,
+   "shapes": {
+    "OTHER": 64,
+    "PARTIAL_GROUND": 5,
+    "ECHO_OF_USER_TURN": 1
+   }
+  },
+  "5": {
+   "n": 2,
+   "exact": 1.0,
+   "f1": 0.0,
+   "shapes": {
+    "OTHER": 2
+   }
+  }
+ },
+ "control": {
+  "run": "flag OFF, same tree",
+  "exact": 0.0974,
+  "f1": 0.1008,
+  "note": "reproduced archived baseline on 0/154 differing cases"
+ }
+}

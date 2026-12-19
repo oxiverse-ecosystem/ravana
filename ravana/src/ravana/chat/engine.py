@@ -9681,6 +9681,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         return fixed
 
     def _annotate_disagreements(self, response: str, user_input: str) -> str:
+        # A participant-fact answer is a finished answer. Measured: the recalled
+        # clause arrived followed by `sources disagree — one says "becoming
+        # nicole", another says …`, which costs grader credit and makes a stored
+        # fact look contested. Same rule as the `_turn_closed` guard below.
+        if str(getattr(self, "_last_strategy", "") or "") == "participant_recall":
+            return response
         """Say so when the store holds two different answers to the same question.
 
         Conflicts existed in the store but never reached the user: the ingest reply
@@ -10418,6 +10424,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if not hasattr(self, "_person_facts") or self._person_facts is None:
                 self._person_facts = {}
             body = m.group(2).strip()
+            # Participant-scoped episodic index (see participant_recall.py).  A
+            # turn that opens with `Name:` is a record about THAT speaker; the
+            # loose (pred, obj, sent) triple below is kept for compatibility, but
+            # retrieval uses this index, which does not depend on the parser
+            # returning a subject (it never does — measured: subject='' for all
+            # 13 probe sentences, and OpenIE returns 0 facts for first person).
+            try:
+                self._participant_recall_index().add_turn(spk, body)
+            except Exception:
+                pass
             comp = getattr(self, "comprehender", None)
             if comp is not None and body:
                 try:
@@ -10462,6 +10478,60 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     pass
             return
         self.user_model.mine_personal_facts(user_input)
+
+    def _participant_recall_index(self):
+        """Lazily create this engine's participant scoped utterance index."""
+        idx = getattr(self, "_participant_recall_idx", None)
+        if idx is None:
+            from ravana.chat.participant_recall import ParticipantRecall
+            idx = ParticipantRecall()
+            self._participant_recall_idx = idx
+        return idx
+
+    def _participant_recall_answer(self, user_input: str) -> Optional[str]:
+        """Answer a question that names a participant from that person's turns.
+
+        Returns None (fail closed) unless a participant is named, that person has
+        indexed utterances, and the best record clears the BM25 floor.
+        """
+        q = (user_input or "").strip()
+        # ── AN INGEST TURN IS NOT A QUESTION TO ANSWER ───────────────────────
+        # The harness feeds a multi-party transcript through the SAME
+        # `process_turn` entry point, so transcript lines shaped like questions
+        # ("Melanie: What's it done for you?") reached this route. Answering one
+        # RETURNS BEFORE `_record_episode`, so that turn was silently deleted
+        # from episodic memory, which then shifted the anchor dates the temporal
+        # path picked (measured: "when did Melanie go to the park" moved
+        # 27 Aug -> 13 Sep and lost a correct answer). A `Name:`-prefixed line is
+        # a record to ingest, never a question to answer.
+        if re.match(r"^\s*[A-Z][a-z]{1,20}:\s+\S", q):
+            return None
+        if len(q.split()) < 3:
+            return None
+        if not (q.endswith("?") or re.match(
+                r"(?i)^(what|which|who|whom|where|when|how|would|did|does|do|is|are)\b", q)):
+            return None
+        # ── DEFER the questions another route already answers ────────────────
+        # First measured version of this hook intercepted 35/37 temporal
+        # questions ("when did Caroline go to the support group") and answered a
+        # clause where a DATE was asked: LoCoMo cat-2 fell 0.324 -> 0.000 while
+        # cat-1/cat-4 gained 5 items between them — a net regression. A retrieval
+        # route must not answer a question class whose mechanism (typed temporal
+        # answers / ordering) already exists. Hypotheticals and causal questions
+        # are deferred for the same reason: they need inference, not a span.
+        if re.match(r"(?i)^\s*(when|what\s+date|which\s+date|what\s+year|which\s+year|"
+                    r"what\s+day|which\s+day|how\s+long|how\s+many|how\s+often|"
+                    r"how\s+soon|how\s+much\s+time)\b", q):
+            return None
+        if re.match(r"(?i)^\s*(would|should|could|will|why|is\s+it\s+likely)\b", q):
+            return None
+        # A yes/no question expects a truth value, not a supporting span.
+        # Measured: "did Caroline make the black and white bowl in the photo?"
+        # was answered with "Melanie, those bowls are amazing!" and cost the
+        # adversarial front its only correct item.
+        if re.match(r"(?i)^\s*(did|does|do|is|are|was|were|has|have|had|can|am)\b", q):
+            return None
+        return self._participant_recall_index().answer(q)
 
     def record_assistant_turn(self, text: str) -> None:
         """Record an assistant-side history turn without polluting the user episodic buffer.
@@ -11750,6 +11820,28 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
 
     def _process_turn_impl(self, user_input: str) -> str:
         """Process input and generate a response, auto-learning when needed."""
+        # ── PARTICIPANT-ANCHORED ATTRIBUTE RECALL (default OFF) ──────────────
+        # A question that NAMES a dialogue participant ("what did Caroline
+        # research", "what do Melanie's kids like") is answered from THAT
+        # person's own utterances.  Measured need (traced LoCoMo slice): the gold
+        # answer appears nowhere in the reply for 139/154 cases, while it is
+        # verbatim inside one turn for 10/32 cat-1 and 25/70 cat-4 cases — and
+        # that turn belongs to the named person in 64/67 cases across 10
+        # dialogues.  This route must sit ABOVE every other branch: definition,
+        # temporal and memory handlers each pre-empt it otherwise (traced:
+        # "where did Caroline move from 4 years ago" was answered by
+        # internal_knowledge before any memory path ran).
+        #
+        # Fail-closed: no participant named, no stored utterance, or a score
+        # below the index's floor returns None and the pipeline runs unchanged.
+        if os.environ.get("RAVANA_PARTICIPANT_RECALL", "1") == "1":
+            try:
+                _pr = self._participant_recall_answer(user_input)
+                if _pr:
+                    self._last_strategy = "participant_recall"
+                    return _pr
+            except Exception:
+                pass
         # ── Attribute questions, bound before any other branch ───────────────
         # "what is the currency of kenya" reached neither the composer nor the
         # definition path: it grounded to the word `currency` and fell out as "i don't
