@@ -119,6 +119,43 @@ protocol and both metrics reported.
 * **No authored answers:** seeds may name classes; membership is always learned from
   edges/frames, and every entry carries a support count.
 
+## 4b. S2/S3/S4 results (measured)
+
+**S2 — PASS.** `data/corpora/simplewiki.jsonl`: **187,627 articles, 50,144,026 tokens**
+(565,399 pages scanned, markup stripped, every record carrying title/url/source/sha1).
+That clears the frame-mining bar (~1e6) by 50x and sits inside the 1e7–1e8 band the
+vector methods need.
+
+**S3 — built, but the frames do not transfer to dialogue.** 1,786,974 clauses with a
+predicate+filler, 14,659 predicates, 7,204 frames kept (>=8 clauses), 8,301 fillers
+typed, EM 2 iterations to a stable assignment. The learned class distributions look
+correct for encyclopedic prose and wrong for conversation:
+
+```
+live  -> location 0.65      (correct)
+feel  -> emotion 0.28       (correct, weak)
+have  -> location 0.43      (wrong: in an encyclopedia "have" means "features")
+paint -> employment 0.56    (wrong: "paint" is a substance/product there, not an activity)
+```
+
+**Diagnosis: register mismatch, not algorithm failure.** The corpus talks *about* things
+(`paint is a substance used for…`); a conversation uses the same predicate *to disclose*
+something (`I've been painting sunrises`). Frame distributions are register-specific, so
+a 50M-token encyclopedia does not teach conversation's sense of `have`/`paint`.
+
+**S4 — built; marker statistics are sound, segmentation needed fixing.** 2.48M sentences
+mined. Markers learned reliably (`such as` 18,269, `including` 13,846; strict item rules
+give 3,930 / 3,795). The first item splitter produced half-clauses
+(`including the Military Tattoo at Edinburgh Castle, takes place through most of August`);
+requiring <=6-word items with no finite verb yields real lists
+(`Classicism, Romanticism, Realism | Impressionism`). This is the stage that can produce
+the list-shaped answers that currently score 0.000 exact.
+
+**Consequence for the plan:** the missing corpus is not "more English" but **conversational
+register** — the thing being measured. The next acquisition target should be dialogue
+corpora (open subtitles, Switchboard-style transcripts, forum threads), not another
+encyclopedia, and S3 should be re-run on it before any wiring.
+
 ## 5. Order and rough cost
 
 | stage | machine cost | notes |
