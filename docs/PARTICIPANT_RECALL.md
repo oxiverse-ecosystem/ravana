@@ -321,6 +321,30 @@ capability RAVANA is specified to have — LEARNING the attribute inventory from
 ingested text (chat and internet) instead of a seeded taxonomy — not another scoring
 term. Anything else is re-tuning a saturated ranker.
 
+## 4f. Type equality and definitional bridging: also flat
+
+Two further typing mechanisms, both learned from text rather than authored, both
+measured on held-out dialogues 5-9 with the same 12-token cap:
+
+| mechanism | weight 0 | 0.5 | 1.0 | 2.0 | 4.0 |
+|---|---|---|---|---|---|
+| question frame -> expected answer frame (copula/event form filter) | 73 | 73 (`bm25+frame`) | - | - | - |
+| discrete TYPE EQUALITY via GloVe k-means (k=60) | 72 | 72 | 71 | 71 | 72 |
+| discrete TYPE EQUALITY (k=200) | 72 | 72 | 72 | 69 | 74 |
+| DEFINITIONAL BRIDGE from `data/definitions.jsonl` | 72 | 71 | 71 | 62 | 54 |
+
+The definitional bridge was the strongest prior: the corpus really does state the
+links (`single` is defined as "an individual not in a romantic relationship…",
+`hobby` as "a regular activity…"). It still loses, because the store holds only
+**2,576 distinct concepts** (595,937 records after dedup), so the bridge fires on the
+noisy majority of clauses and drowns the signal.
+
+**Every retrieval-side semantic mechanism available in this repo is now measured
+flat.** The binding constraint is the knowledge base, not the scoring function: two
+and a half thousand concepts cannot type a conversation about adoption, pottery,
+camping and counselling. The plan that follows is therefore about ACQUISITION, with
+this table as its justification.
+
 ## 5. What is still missing (ranked, falsifiable)
 
 1. **An attribute index built at encode time, not at query time.** The taxonomy is
