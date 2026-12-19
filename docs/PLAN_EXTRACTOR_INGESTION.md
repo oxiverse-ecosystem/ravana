@@ -36,6 +36,36 @@ PPMI/SVD 1e7 at/below chance and 1e8 credible, Brown 1e7–4e7. So Wikipedia ext
 the stage that makes (c) possible at all; ConceptNet is the stage that makes (a) complete
 without one.
 
+## 2b. S1 result: ConceptNet FAILS its acceptance bar (measured)
+
+`scripts/ingest_conceptnet.py` on the full dump (34,074,917 assertions, 498 MB gz):
+**725,911 English terms, 28,767 typed** — passes the size bar (20k) — and
+`scripts/measure_type_coverage.py` on held-out dialogues 5-9:
+
+| type source | questions typed | **gold carries type** | BM25 top-1 | + admissible |
+|---|---|---|---|---|
+| ConceptNet only | 530/560 (94.6%) | **176/530 (33.2%)** | 70/560 | 61/560 |
+| WordNet hypernym+gloss (direct, earlier) | 236/240 | **206/236 (87.3%)** | 72/560 | 73/560 |
+| WordNet-prefixed merge over ConceptNet | 539/560 (96.2%) | 168/539 (31.2%) | 70/560 | 62/560 |
+
+**Fails: 33.2% against an 87.3% bar, and it makes selection worse.** The failure mode is
+diagnosable and worth writing down:
+
+* ConceptNet's edge set does not carry the class we need for conversation vocabulary.
+  Its noun senses dominate (`single` is a *record*, so `single -> identity`), and the
+  class had to be inferred from a hypernym neighbourhood matched by seed TOKENS, which
+  is looser than WordNet's gloss+hypernym test.
+* More importantly, a **fixed 28k-term lexicon cannot type the clause vocabulary**:
+  WordNet's 87.3% came from typing clause words on demand (any word has a synset), while
+  a lexicon only types the words it contains. The merge inherits that ceiling (31.2%),
+  which is why prefacing it with WordNet did not help.
+
+**Decision:** WordNet stays the type source (it is local, free, and 2.6x more accurate
+here); ConceptNet is retained as a coverage supplement for rare terms only. Per the
+plan's own stop rule this is a re-examination point, not a licence to tune seeds.
+
+S2 (Wikipedia) is unaffected: it exists for S3/S4 phrase patterns, not for typing.
+
 ## 3. Stages and acceptance tests
 
 **S1 — ConceptNet type closure.** `scripts/ingest_conceptnet.py` reads the assertions,
