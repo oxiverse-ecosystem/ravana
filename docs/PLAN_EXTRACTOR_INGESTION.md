@@ -66,6 +66,20 @@ plan's own stop rule this is a re-examination point, not a licence to tune seeds
 
 S2 (Wikipedia) is unaffected: it exists for S3/S4 phrase patterns, not for typing.
 
+## 2c. S2 route change: API -> dump (measured reason)
+
+The API harvester hit **HTTP 429** and needed 30 s backoffs; worse, the first version
+swallowed the throttle into an empty response, which the loop read as "no new titles" —
+the run silently stalled at 520 articles. Fixed: a global 1 req/s cap, `Retry-After`
+honoured, and an abort after six consecutive empty responses so a throttle can never
+look like an empty result again.
+
+Even fixed, the API cannot deliver 1e8 tokens in a practical window. So S2 switches to a
+**dump**: `simplewiki-latest-pages-articles.xml.bz2` (362 MB, ~250k articles, deliberately
+plain register) parsed with a streaming SAX reader (`scripts/parse_wiki_dump.py`) into
+`data/corpora/simplewiki.jsonl` with title/url/source/sha1/tokens per record. No rate
+limit, one download, resumable in the sense that the parse is deterministic and re-runnable.
+
 ## 3. Stages and acceptance tests
 
 **S1 — ConceptNet type closure.** `scripts/ingest_conceptnet.py` reads the assertions,

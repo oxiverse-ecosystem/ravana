@@ -27,6 +27,7 @@ import hashlib
 import json
 import os
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -81,16 +82,46 @@ SEEDS = [
 ]
 
 
-def fetch(params: dict, retries: int = 3) -> dict:
+_LAST = [0.0]
+MIN_INTERVAL = 1.0          # one request per second, globally
+
+
+def fetch(params: dict, retries: int = 6) -> dict:
+    """API call that HONOURS rate limiting instead of swallowing it.
+
+    Measured failure: the harvester hit HTTP 429, `fetch` retried three times and
+    returned `{}`, and the caller read that as "the search found no new titles" --
+    so the run silently stalled at 520 articles with `S2_EXIT=143`. A swallowed
+    throttle is indistinguishable from an empty result, which is exactly the class of
+    bug this project cannot afford. Rate is now capped globally and a 429 backs off
+    for the server's Retry-After (default 30s) before retrying.
+    """
     params = dict(params, format="json", maxlag="5")
     url = API + "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     for attempt in range(retries):
+        wait = MIN_INTERVAL - (time.time() - _LAST[0])
+        if wait > 0:
+            time.sleep(wait)
         try:
-            with urllib.request.urlopen(req, timeout=40) as resp:
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                _LAST[0] = time.time()
                 return json.loads(resp.read())
-        except Exception:
+        except urllib.error.HTTPError as exc:
+            _LAST[0] = time.time()
+            if exc.code in (429, 503):
+                retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                delay = float(retry_after) if (retry_after or "").isdigit() else 30.0
+                print(f"[throttled] HTTP {exc.code}; sleeping {delay:.0f}s "
+                      f"(attempt {attempt+1}/{retries})")
+                time.sleep(delay)
+                continue
             time.sleep(2 + 3 * attempt)
+        except Exception:
+            _LAST[0] = time.time()
+            time.sleep(2 + 3 * attempt)
+    print("[fetch] gave up after retries -- returning EMPTY (caller must not read this "
+          "as 'no results')")
     return {}
 
 
@@ -127,6 +158,7 @@ def main():
     print(f"resuming: {len(seen):,} titles, {tokens:,} tokens already present")
 
     reqs = 0
+    empties = 0
     with open(args.out, "a", encoding="utf-8") as out:
         for seed in SEEDS:
             if tokens >= args.target_tokens:
@@ -143,6 +175,7 @@ def main():
                 got = [r["title"] for r in (sr.get("query", {}).get("search") or [])]
                 reqs += 1
                 if not got:
+                    empties += 1
                     break
                 titles.extend(got)
                 if "continue" not in sr:
@@ -187,7 +220,7 @@ def main():
                 if tokens >= args.target_tokens:
                     break
             print(f"  seed={seed!r:28s} reqs={reqs:4d} titles={len(seen):6,d} "
-                  f"tokens={tokens:,}")
+                  f"tokens={tokens:,}", flush=True)
             if args.max_requests and reqs >= args.max_requests:
                 break
 
