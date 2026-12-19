@@ -31,6 +31,9 @@ where why how which did do does is are was were has have had will would can coul
 i me my we our they their he she it its this that these those be been being there here
 """.split())
 
+VERB_HINTS = set("""research paint run go move live love like enjoy work study adopt plan
+want hope collect have buy make start begin visit travel camp hike read write play sing
+dance cook volunteer mentor apply interview pass celebrate feel think know""".split())
 TIME_WORDS = {"year", "years", "month", "months", "week", "weeks", "day", "days", "ago",
               "last", "lately", "recently", "weekend", "weekends", "time", "times", "long"}
 
@@ -217,6 +220,33 @@ def build(utts):
     return recs, speakers
 
 
+def expand_query(q: List[str], inventory: set) -> List[str]:
+    """Vocabulary expansion confined to the STORE's own predicate inventory.
+
+    The mismatch that costs us the most is lexical: the question says `paint`,
+    the evidence says `painted a sunrise`; the question says `research`, the
+    evidence says `looking into adoption agencies`.  Expanding against the WHOLE
+    GloVe vocabulary added unrelated words and lost items (measured earlier), so
+    expansion is restricted to words that already occur in this dialogue's
+    predicates, and only the nearest few above a high cosine.
+    """
+    if os.environ.get("EAB_EXPAND", "0") != "1":
+        return q
+    extra = []
+    for w in q:
+        best = []
+        for cand in inventory:
+            if cand == w:
+                continue
+            v = semantic(w, [cand])
+            if v >= 0.55:
+                best.append((v, cand))
+        for v, cand in sorted(best, reverse=True)[:2]:
+            if cand not in q:
+                extra.append(cand)
+    return q + extra[:4]
+
+
 def answer(question: str, recs: List[dict], speakers: set) -> Tuple[Optional[str], dict]:
     low = question.lower()
     owner = next((sp for sp in sorted(speakers) if re.search(rf"\b{re.escape(sp)}\b", low)), "")
@@ -253,6 +283,8 @@ def answer(question: str, recs: List[dict], speakers: set) -> Tuple[Optional[str
     # `researching` and `research` are different surface strings, so the record
     # that literally answers the question was invisible to the ranker while a
     # turn containing the noun `research` won.
+    inventory = {stem(w) for r in own for w in r["tk"] if stem(w) in set(VERB_HINTS)}
+    q = expand_query(q, inventory)
     docs = [[stem(w) for w in r["tk"]] for r in own + others]
     bm = BM25(docs, b=float(os.environ.get("EAB_B", "0.35")))
     scores = []

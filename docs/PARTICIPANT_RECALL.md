@@ -211,6 +211,91 @@ was emitted as `Caroline's relationship status 'll be tough as a single parent`.
 The fact still matched gold, so this is an articulation defect, not a retrieval one;
 it is recorded here rather than hunted while a benchmark owns the store.
 
+## 4c. Structure ablations — measured on THIS system, not borrowed
+
+The published claim that "structure pays as an index over text, not as a replacement
+for text" was reproduced here with our own extractors rather than cited. All arms use
+the same split (LoCoMo conv-0, cat-4 n=70, cat-1 n=32), the same grader, and the same
+ingestion.
+
+| variant | cat-4 exact | cat-1 exact |
+|---|---|---|
+| participant-scoped clause BM25 (shipped) | **6/70** | 1/32 |
+| explicit `(owner, attribute, value)` slot table, answer = the VALUE | 1/70 | 0/32 |
+| slot table used as an INDEX, verbatim clause returned | 5/70 | 0/32 |
+| + GloVe semantic term in the score | 6/70 (cat-1 1 → 0) | 0/32 |
+| + query expansion against the store's own predicate inventory | 4/70 | 1/32 |
+| + set-valued fusion for activity/possession/family/plan | 7/70 | 1/32 |
+
+Reading: every step that replaces or filters the verbatim span loses. The slot table
+is not useless — it is exactly what makes the question answerable at all — but its
+value is as a SELECTION key, and its extraction is only as good as the surface parser.
+Two consequences worth stating plainly:
+
+* **The binding constraint is semantic extraction, not schema.** A slot table filled
+  by a surface parser fires on the wrong filler (that is why it answers 1/70: it
+  returns `keen on counseling` for `identity`). Schema cannot fix a filler it never
+  extracted correctly.
+* **The 380/841 cat-4 golds that are not verbatim anywhere are the real target.**
+  417 are in the participant's own turn (we convert ~19% of the whole set), 31 only in
+  the other speaker's turn, and 380 require composition or paraphrase. No amount of
+  index structure touches that third group; it needs a semantic layer over the value
+  slots.
+
+Concrete next step implied by the table, in order: (1) per-owner IDF + other-speaker
+evidence (measured next), (2) a learned attribute inventory induced from the stored
+values instead of the seeded taxonomy, (3) slot-level paraphrase matching.
+
+## 4d. The ranker, the span, and the ceiling (all measured, held out)
+
+### A learned reranker gains — then the gain disappears under a length control
+
+Features (all computable without a model): bm25, IDF-weighted question coverage, asked
+verb at clause head, attribute-class membership, value overlap, recency, clause
+length, is-owner, entity mention. Logistic regression fit on dialogues 0-4,
+evaluated on dialogues **5-9, never fit**.
+
+| candidate pool | answerable | BM25 top-1 | learned rerank top-1 |
+|---|---|---|---|
+| uncapped | 175/560 | 82 | **97** |
+| <= 18 tokens | 161/560 | 81 | 90 |
+| <= 12 tokens | 143/560 | 71 | **72** |
+
+The fitted `log_len` weight was +1.85 (and +2.63 on the capped arm). The apparent
++15 items is the model preferring LONG clauses, because a longer clause is more
+likely to CONTAIN the gold substring and our grader pays for containment. At a
+12-token cap the gain is +1. **Ranking was never the lever here; the metric was.**
+
+### Minimal-span assembly
+
+Answering with the extracted filler instead of the clause, same selected evidence,
+10 dialogues (n=1098, cats 1+4):
+
+| answer form | exact | F1 |
+|---|---|---|
+| clause | **0.134** | 0.099 |
+| minimal span | 0.060 | **0.101** |
+
+Halves exact, moves F1 by 0.002. A surface span rule is not a parser: it produced
+`th birthday ten years ago` for a location question, because when selection is wrong
+the span is wrong too.
+
+### The ceiling that matters
+
+On held-out dialogues (5-9, n=560, cats 1+4), **only 175 questions (31%) have ANY
+clause containing the gold verbatim**. 380 of 841 cat-4 golds are not verbatim
+anywhere. So:
+
+* a perfect selector over retrieved clauses caps at **31% exact**;
+* we convert 82/175 (47%) with BM25 and 97/175 (55%) with the (length-inflated)
+  reranker — i.e. we are at 15-17% of the 31% ceiling;
+* **going past 31% requires matching a question to a value that shares no surface
+  words** — a semantic layer over the slots, not a richer schema, not a better ranker.
+
+The flat results that must not be re-tried: per-owner IDF + other-speaker evidence
+(identical 0.130 on the benchmark), GloVe max-cosine term, store-restricted query
+expansion, slot-table-returning-value, slot-table-as-index, set-valued fusion.
+
 ## 5. What is still missing (ranked, falsifiable)
 
 1. **An attribute index built at encode time, not at query time.** The taxonomy is
