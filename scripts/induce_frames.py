@@ -161,17 +161,28 @@ def main():
         for cls in list(d):
             d[cls] = d[cls] / tot
 
+    # INVERTED INDEX. The first version scanned every frame for every filler
+    # (`for pred, p in frames.items(): if w in p`), i.e. fillers x frames per
+    # iteration -- fine for the 4k-article smoke test, hopeless for the full corpus.
+    filler_frames = defaultdict(list)
+    for pred, cnt in frames.items():
+        for w, n in cnt.items():
+            filler_frames[w].append((pred, n))
+
     # EM: reassign each filler by frame likelihood x prior
     assign = {}
     for it in range(args.iters):
         new_assign = {}
         for w, cnt in filler_prior.items():
+            ffs = filler_frames.get(w)
+            if not ffs:
+                continue
             best, best_s = None, -1e9
             for cls in cnt:
                 s = math.log(cnt[cls] + 1e-9)
-                for pred, p in frames.items():
-                    if w in p:
-                        s += 1.5 * math.log(p_frame_given_class[pred].get(cls, 1e-4) + 1e-9)
+                for pred, _n in ffs:
+                    s += 1.5 * math.log(
+                        p_frame_given_class[pred].get(cls, 1e-4) + 1e-9)
                 if s > best_s:
                     best, best_s = cls, s
             if best:
