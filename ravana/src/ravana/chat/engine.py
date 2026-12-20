@@ -10138,6 +10138,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         st = self._dialogue_focus_state()
         if st is None:
             return text
+        # Speaker-prefixed transcript utterances are source records, not
+        # queries addressed to RAVANA; query-time anaphora rewriting must not
+        # mutate them before ingestion (source monitoring, Johnson 1993).
+        if re.match(r"^\s*[A-Z][a-z]{1,20}:\s+\S", text or ""):
+            return text
         try:
             return st.resolve(text)
         except Exception:

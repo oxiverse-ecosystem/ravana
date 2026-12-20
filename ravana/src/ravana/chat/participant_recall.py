@@ -38,6 +38,7 @@ from typing import Dict, List, Optional, Tuple
 STOP = set("""a an the of and or to in on at for with from by about what who whom whose when
 where why how which did do does is are was were has have had will would can could you your
 i me my we our they their he she it its this that these those be been being there here
+her hers him his them during
 """.split())
 
 ATTRS: Dict[str, Tuple[set, set]] = {
@@ -128,6 +129,49 @@ def ack_shaped(text: str) -> bool:
     if len(t) < 3:
         return True
     return bool(ACK.match(text.strip())) and len(t) < 8
+
+
+_WH = {"what", "which", "who", "whom", "whose", "when", "where", "why", "how"}
+_AUX = {"is", "are", "was", "were", "am", "do", "does", "did", "have", "has",
+        "had", "can", "could", "will", "would", "shall", "should", "may",
+        "might", "must"}
+_TAG_Q = re.compile(
+    r",\s*(?:right|huh|ok(?:ay)?|yes|no|isn'?t\s+it|aren'?t\s+they|"
+    r"don'?t\s+you|doesn'?t\s+it|wouldn'?t\s+you|can'?t\s+you)\s*\?$", re.I)
+
+
+def _is_interrogative_clause(clause: str) -> bool:
+    """Syntactic interrogativity, not punctuation alone.
+
+    A wh/aux-inversion clause is a question; a declarative in which a tag
+    question is appended (`..., right?`) is an assertion carrying a bid for
+    agreement (Huddleston & Pullum 2002, ch. 10).  This distinction keeps
+    `Sunflowers mean warmth and happiness, right?` as evidence while a pure
+    `What pets do you have?` turn remains context only.
+    """
+    c = (clause or "").strip().strip('"\'“”')
+    if not c.endswith("?") or not c:
+        return False
+    if _TAG_Q.search(c):
+        return False
+    words = re.findall(r"[a-z]+", c.lower())
+    if not words:
+        return True
+    return words[0] in _WH or words[0] in _AUX
+
+
+def _is_pure_question(text: str) -> bool:
+    """A turn is question-only when every sentence is interrogative.
+
+    Turns that mix assertions and questions (`Ah, they're adorable! What are
+    their names? Pets sure do bring us joy!`) are episodic evidence; only
+    fully interrogative turns are excluded from the evidence pool.
+    """
+    clauses = [c.strip() for c in re.split(r"(?<=[.!?])\s+|\n+", text or "")
+               if c.strip()]
+    if not clauses:
+        return False
+    return all(_is_interrogative_clause(c) for c in clauses)
 
 
 class BM25:
@@ -246,6 +290,28 @@ except Exception:
 _WN_CACHE: Dict[str, set] = {}
 
 
+def _sorted_syns(word: str, pos: Optional[str] = None):
+    """Deterministic WordNet synset order (NLTK's list order can vary by run)."""
+    if not _HAS_WN or _wn is None:
+        return []
+    try:
+        syns = _wn.synsets(word, pos=pos) if pos else _wn.synsets(word)
+    except Exception:
+        return []
+    return sorted(syns, key=lambda s: s.name())
+
+
+def _sorted_rels(syns, rel: str):
+    out = []
+    for s in syns or ():
+        try:
+            found = getattr(s, rel)()
+        except Exception:
+            found = []
+        out.extend(sorted(found, key=lambda x: x.name()))
+    return out
+
+
 def _wn_spread(word: str) -> set:
     """1-hop WordNet synonym + hyponym spreading activation (Collins & Loftus 1975)."""
     if not _HAS_WN or not word or len(word) < 3:
@@ -256,12 +322,25 @@ def _wn_spread(word: str) -> set:
         return cached
     out: set = set()
     try:
-        for s in _wn.synsets(w)[:3]:
+        for s in _sorted_syns(w)[:3]:
             for l in s.lemmas():
                 nm = l.name().lower().replace("_", " ")
                 if " " not in nm and len(nm) > 2:
                     out.add(stem(nm))
-            for h in s.hyponyms()[:6]:
+                else:
+                    # Phrasal synonym lemmas (discuss -> talk_about -> talk)
+                    for part in nm.split():
+                        if len(part) > 2 and part not in STOP:
+                            out.add(stem(part))
+            # Hypernym lemmas are part of the same semantic field (represent
+            # -> typify -> mean); used for paraphrase query expansion at low
+            # weight. Downward hyponyms remain as before.
+            for h in _sorted_rels([s], "hypernyms")[:2]:
+                for l in h.lemmas():
+                    nm = l.name().lower().replace("_", " ")
+                    if " " not in nm and len(nm) > 2:
+                        out.add(stem(nm))
+            for h in _sorted_rels([s], "hyponyms")[:6]:
                 for l in h.lemmas():
                     nm = l.name().lower().replace("_", " ")
                     if " " not in nm and len(nm) > 2:
@@ -272,10 +351,702 @@ def _wn_spread(word: str) -> set:
     return out
 
 
+def _gloss_spread(word: str) -> set:
+    """WordNet gloss/hypernym semantic activation for category inference.
+
+    Used for constructive simulation of a preference question (e.g. a work or
+    artist the listener has never discussed): the synset definition and its
+    immediate hypernym definitions name the category ("composer" -> music).
+    Deliberately separate from lexical `_wn_spread` so retrieved evidence is
+    not broadened by definition words.
+    """
+    if not _HAS_WN or _wn is None or not word or len(word) < 3:
+        return set()
+    key = "gloss:" + word.lower()
+    cached = _WN_CACHE.get(key)
+    if cached is not None:
+        return cached
+    out: set = set()
+    try:
+        syns = list(_sorted_syns(word.lower())[:2])
+        for s in list(syns):
+            syns.extend(_sorted_rels([s], "hypernyms")[:2])
+        for s in syns[:5]:
+            for gw in toks(s.definition()):
+                sg = stem(gw)
+                if len(sg) > 2:
+                    out.add(sg)
+    except Exception:
+        pass
+    _WN_CACHE[key] = out
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Reconstructive formulation helpers (see docs/RESEARCH_RECONSTRUCTIVE_EPISODIC_RECALL.md)
+# ---------------------------------------------------------------------------
+
+_IRREG_3SG = {
+    "am": "is", "are": "is", "is": "is", "was": "was", "were": "was",
+    "have": "has", "has": "has", "do": "does", "does": "does",
+    "go": "goes", "goes": "goes", "say": "says", "make": "makes",
+    "take": "takes", "come": "comes", "know": "knows", "give": "gives",
+    "get": "gets", "see": "sees", "think": "thinks", "feel": "feels",
+    "keep": "keeps", "leave": "leaves", "bring": "brings", "buy": "buys",
+    "catch": "catches", "teach": "teaches", "watch": "watches",
+    "wash": "washes", "fix": "fixes", "mix": "mixes", "kiss": "kisses",
+    "miss": "misses", "pass": "passes", "finish": "finishes",
+    "enjoy": "enjoys", "stay": "stays", "play": "plays", "try": "tries",
+    "study": "studies", "fly": "flies", "cry": "cries", "carry": "carries",
+    "worry": "worries", "marry": "marries", "live": "lives",
+    "love": "loves", "like": "likes", "hate": "hates", "hope": "hopes",
+    "want": "wants", "need": "needs", "use": "uses", "help": "helps",
+    "work": "works", "learn": "learns", "run": "runs", "swim": "swims",
+    "read": "reads", "write": "writes", "speak": "speaks", "walk": "walks",
+    "talk": "talks", "look": "looks", "seem": "seems", "start": "starts",
+    "stop": "stops", "plan": "plans", "decide": "decides", "choose": "chooses",
+    "prefer": "prefers", "practice": "practices", "paint": "paints",
+    "cook": "cooks", "clean": "cleans", "spend": "spends", "send": "sends",
+    "spend": "spends", "tell": "tells", "sell": "sells", "pay": "pays",
+    "meet": "meets", "sit": "sits", "stand": "stands", "understand": "understands",
+    "wear": "wears", "win": "wins", "lose": "loses", "sleep": "sleeps",
+    "eat": "eats", "drink": "drinks", "drive": "drives", "ride": "rides",
+    "dance": "dances", "sing": "sings", "draw": "draws", "grow": "grows",
+    "show": "shows", "follow": "follows", "allow": "allows", "believe": "believes",
+    "remember": "remembers", "forget": "forgets", "become": "becomes",
+    "begin": "begins", "build": "builds", "break": "breaks", "choose": "chooses",
+}
+_MODALS = {"can", "could", "will", "would", "shall", "should", "may", "might",
+           "must", "cannot", "can't", "won't", "wouldn't", "couldn't",
+           "shouldn't", "mightn't", "mustn't", "needn't", "dare", "ought"}
+_PAST_SAME = set("""was were had did made went came took gave got saw thought felt
+kept left brought bought caught taught tried studied flew cried carried worried
+married lived loved liked hated hoped wanted needed used helped worked learned
+ran swam read wrote spoke walked talked looked seemed started stopped planned
+decided chose preferred practiced painted cooked cleaned spent sent told sold
+paid met sat stood understood wore won lost slept ate drank drove rode danced
+sang drew grew showed followed allowed believed remembered forgot became began
+built broke found heard held hurt put set cut let shut""".split())
+_ED_BASE = {"need", "feed", "seed", "bleed", "breed", "heed", "proceed",
+            "succeed", "exceed", "embed", "shed", "wed", "speed", "screw"}
+
+
+def _3sg(verb: str) -> str:
+    v = verb.lower()
+    if v in _IRREG_3SG:
+        return _IRREG_3SG[v]
+    if v in _MODALS or v.endswith("n't"):
+        return v
+    if v in _PAST_SAME or (v.endswith("ed") and len(v) > 3 and v not in _ED_BASE):
+        return v
+    if v.endswith(("s", "sh", "ch", "x", "z", "o")):
+        return v + "es"
+    if v.endswith("y") and len(v) > 1 and v[-2] not in "aeiou":
+        return v[:-1] + "ies"
+    return v + "s"
+
+
+def _recenter_first_person(text: str, owner: str) -> str:
+    """Shift a stored speaker's first-person clause to third person for a
+    question about that speaker (Levinson 2004 deictic re-centering; Levelt
+    1989 formulation with morphosyntactic agreement).  Only applies when the
+    question is about the owner in third person, not a direct user question.
+    """
+    if not text or not owner:
+        return text
+    name = owner.strip()
+    if not name:
+        return text
+    Name = name[:1].upper() + name[1:]
+    s = text
+    # contractions and suppletive agreement
+    s = re.sub(r"\bi['’]m\b", f"{Name} is", s, flags=re.I)
+    s = re.sub(r"\bi['’]ve\b", f"{Name} has", s, flags=re.I)
+    s = re.sub(r"\bi['’]ll\b", f"{Name} will", s, flags=re.I)
+    s = re.sub(r"\bi['’]d\s+(?=(?:like|love|rather|prefer|be|have)\b)",
+               f"{Name} would ", s, flags=re.I)
+    s = re.sub(r"\bi['’]d\b", f"{Name} had", s, flags=re.I)
+    s = re.sub(r"\bi\s+n['’]t\b|\bi\s+don['’]t\b", f"{Name} doesn't", s, flags=re.I)
+    s = re.sub(r"\bi\s+didn['’]t\b", f"{Name} didn't", s, flags=re.I)
+    s = re.sub(r"\bi\s+am\b", f"{Name} is", s, flags=re.I)
+    s = re.sub(r"\bi\s+are\b", f"{Name} is", s, flags=re.I)
+    s = re.sub(r"\bi\s+have\b", f"{Name} has", s, flags=re.I)
+    s = re.sub(r"\bi\s+do\b", f"{Name} does", s, flags=re.I)
+    # "I <base verb>" -> "<Name> <3sg verb>" (modals/past keep base form)
+    def _iv(m):
+        verb = m.group(1)
+        low = verb.lower()
+        if low in _MODALS or low.endswith("n't"):
+            return f"{Name} {low}"
+        return f"{Name} {_3sg(low)}"
+    _adv = (r"(?:really|highly|truly|also|always|usually|often|sometimes|never|"
+            r"still|just|actually|totally|absolutely|definitely|probably|"
+            r"generally|mostly|particularly|especially|strongly|deeply|"
+            r"kindly|rarely|seldom|frequently|constantly|simply|only|"
+            r"certainly|surely|honestly|seriously|very)\s+")
+    s = re.sub(r"\bI\s+(" + _adv + r")?([a-zA-Z']+)\b",
+               lambda m: f"{Name} {(m.group(1) or '')}{_3sg(m.group(2))}"
+               if m.group(2).lower() not in _MODALS
+               and not m.group(2).lower().endswith("n't")
+               else f"{Name} {(m.group(1) or '')}{m.group(2)}",
+               s, flags=re.I)
+    s = re.sub(r"\bmy\b", f"{Name}'s", s, flags=re.I)
+    s = re.sub(r"\bmine\b", f"{Name}'s", s, flags=re.I)
+    s = re.sub(r"\bmyself\b", f"{Name}", s, flags=re.I)
+    s = re.sub(r"\bme\b", f"{Name}", s, flags=re.I)
+    s = re.sub(r"\bwe['’]re\b", "they are", s, flags=re.I)
+    s = re.sub(r"\bwe['’]ve\b", "they have", s, flags=re.I)
+    s = re.sub(r"\bwe['’]ll\b", "they will", s, flags=re.I)
+    s = re.sub(r"\bwe\b", "they", s, flags=re.I)
+    s = re.sub(r"\bour\b", "their", s, flags=re.I)
+    s = re.sub(r"\bours\b", "theirs", s, flags=re.I)
+    s = re.sub(r"\bus\b", "them", s, flags=re.I)
+    return s
+
+
+def _split_answer_clauses(text: str) -> List[str]:
+    return [c.strip() for c in re.split(r"(?<=[.!?;])\s+|\n+", text or "")
+            if c and c.strip()]
+
+
+_DISCOURSE_LEAD = re.compile(
+    r"^(?:(?:yeah|yes|yep|yup|oh|well|so|actually|honestly|haha|lol|wow|"
+    r"thanks|thank you|sure|okay|ok|great|nice|awesome|cool)[,!.]?\s+)+",
+    re.I,
+)
+
+
+def _strip_discourse_lead(c: str) -> str:
+    out = _DISCOURSE_LEAD.sub("", (c or "").strip())
+    return out.strip()
+
+
+# Closed-class/number morphology (not topic lexicon): singular nouns ending in
+# `s`, plus irregular plurals.  Used only to detect grammatical set-valued
+# questions (e.g. "what instruments does X play?").
+_SINGULAR_S = set("""this his hers ours theirs its yes news series species physics
+mathematics economics politics ethics diabetes status bus glass class address
+business process success access stress dress illness happiness kindness sadness
+darkness weakness fitness witness boss loss cross mess press unless across
+perhaps towards afterwards besides less always sometimes whereas thanks
+series species means""".split())
+_IRREG_PLURAL = {"children", "people", "men", "women", "mice", "geese",
+                 "teeth", "feet", "lives", "wives", "knives", "leaves"}
+_PLURAL_QUANT = re.compile(
+    r"\b(?:all|some|several|both|various|types|kinds|sorts|list|multiple|many)\b",
+    re.I)
+_MULTI_FACET_VERB = re.compile(
+    r"\b(?:partake|partaken|like|likes|love|loves|enjoy|enjoys)\b", re.I)
+_AUX_PAT = r"(?:does|do|did|can|could|will|would|shall|should|has|have|had|is|are|was|were)"
+
+
+def _plural_word(w: str) -> bool:
+    w = (w or "").lower().strip("'")
+    if len(w) < 4 or w in STOP or w in _AUX or w in _WH or w in _SINGULAR_S:
+        return False
+    if w in _IRREG_PLURAL:
+        return True
+    if w.endswith("ies") and len(w) > 4:
+        return True
+    if w.endswith("es") and len(w) > 4 and w[-3] in "sxzch":
+        return True
+    return w.endswith("s") and not w.endswith(("ss", "us", "is"))
+
+
+def _question_answer_type(question: str) -> str:
+    """Coarse WH answer-type category from closed-class interrogative syntax.
+
+    Question-answer congruence (Levelt 1989; Rooth 1992): `who` expects a
+    person-denoting expression, `when` a time, `where` a place, `what/which`
+    an entity/activity.  Used only as a soft evidence feature at ranking time.
+    """
+    for w in _qwords(question)[:4]:
+        if w in ("who", "whom", "whose"):
+            return "person"
+        if w == "when":
+            return "time"
+        if w == "where":
+            return "place"
+        if w == "why":
+            return "reason"
+        if w == "how":
+            return "manner"
+        if w in ("what", "which"):
+            return "thing"
+    return ""
+
+
+def _has_mid_proper_name(text: str, excluded=()) -> bool:
+    """Is there a mid-sentence capitalized name (person-denoting NP)?
+
+    Orthographic proper-name evidence: a capitalized word not at sentence
+    onset, not an interrogative/pronoun/auxiliary, and not a known participant
+    vocative.  Quoted title spans are removed first: tokens inside a title
+    (`"Becoming Nicole"`) are not people named in the answer.  Multi-word
+    names and single names after a copula both qualify.
+    """
+    excl = {str(x).lower() for x in (excluded or ())}
+    if not text:
+        return False
+    # Remove quoted spans while preserving offsets for sentence-onset checks.
+    clean = re.sub(r'["“][^"”]{1,120}["”]',
+                   lambda m: " " * len(m.group(0)), text)
+    for m in re.finditer(r"[A-Za-z]+", clean):
+        w = m.group(0)
+        if not w[:1].isupper():
+            continue
+        lw = w.lower()
+        if lw in STOP or lw in _WH or lw in _AUX or lw in ("i",) or lw in excl:
+            continue
+        prefix = clean[:m.start()].rstrip()
+        if not prefix or prefix.endswith((".", "!", "?", ";", ":", ",", '"', "“")):
+            continue
+        return True
+    return False
+
+
+def _has_quoted_entity(text: str) -> bool:
+    """Explicit quoted title/name span (`"Becoming Nicole"`)."""
+    return bool(re.search(r'["“][^"”]{2,80}["”]', text or ""))
+
+
+_TITLE_CACHE: Dict[str, bool] = {}
+
+
+def _wordnet_is_title(w: str) -> bool:
+    """Does a noun denote a title-bearing work (book, film, song, album)?
+
+    Uses WordNet hypernym ancestry rather than a topic word list: a plural or
+    inflected noun's synsets are walked to their hypernym closure and checked
+    against the lexicalized title-bearing categories (publication, book,
+    literary/musical composition, show).  This distinguishes `What book did
+    you love?` (expects a title) from `What did you make at pottery class?`
+    (does not, even if a quoted title appears elsewhere in a reply).
+    """
+    if not w:
+        return False
+    key = w.lower()
+    if key in _TITLE_CACHE:
+        return _TITLE_CACHE[key]
+    ok = False
+    if _HAS_WN and _wn is not None:
+        roots = {"publication.n.01", "book.n.02", "literary_composition.n.01",
+                 "musical_composition.n.01", "show.n.03"}
+        try:
+            lemmas = set()
+            for form in _word_forms(key):
+                lemmas.add(form)
+            seen = set()
+            stack = []
+            for form in lemmas:
+                for pos in ("n",):
+                    try:
+                        stack.extend(_wn.synsets(form, pos=pos))
+                    except Exception:
+                        pass
+            while stack:
+                syn = stack.pop()
+                if syn.name() in seen:
+                    continue
+                seen.add(syn.name())
+                if syn.name() in roots:
+                    ok = True
+                    break
+                stack.extend(syn.hypernyms())
+        except Exception:
+            ok = False
+    _TITLE_CACHE[key] = ok
+    return ok
+
+
+def _question_expects_title(question: str) -> bool:
+    """Does the question's WH-NP ask for a title-bearing work?"""
+    if not question:
+        return False
+    for w in _qwords(question):
+        if len(w) < 3 or w in STOP or w in _WH or w in _AUX:
+            continue
+        if _wordnet_is_title(_base_tok(w)):
+            return True
+    return False
+
+
+def _question_asks_purpose(question: str) -> bool:
+    """Is the WH phrase a purpose adjunct (`what ... used for`).
+
+    `used to <verb>` is past-habitual aspect, not a purpose construction
+    (`What activity did Caroline used to do with her dad?` asks an activity),
+    so only `used for` and `what ... for?` count.
+    """
+    low = (question or "").lower()
+    return bool(re.search(r"\bused\s+for\b", low)
+                or re.search(r"\bwhat\b[^?]*\bfor\s*\??\s*$", low))
+
+
+def _has_purpose_answer(text: str) -> bool:
+    """Purpose construction in an answer: `for <V-ing>` or `to <verb>`."""
+    if not text:
+        return False
+    if re.search(r"\bfor\s+[a-z]{3,}ing\b", text, re.I):
+        return True
+    for m in re.finditer(r"\bto\s+([a-z]{3,})\b", text, re.I):
+        if _has_verb(m.group(1)):
+            return True
+    return False
+
+
+def _is_set_valued_question(question: str, owner: str = "",
+                            names=()) -> bool:
+    """Does the WH-phrase ask for a set/list of entities?
+
+    Uses question syntax: WH-determiner + plural head noun (`what instruments
+    does X play`), copular WH + possessive plural-head NP (`what are X's
+    hobbies`), closed-class quantifiers (`what are some ...`), or multi-valued
+    activity predicates (`what does X like`, `where has X camped`).  Plural
+    nouns in adjunct PPs (`with her kids`, `on hikes`) are NOT the question
+    target and must not turn a single-answer question into set fusion.
+    """
+    low = (question or "").lower().strip()
+    if not low:
+        return False
+    # Frequency/duration/degree/count "how" questions expect one value.
+    if re.match(r"^\s*how\b", low):
+        return False
+    if _PLURAL_QUANT.search(low):
+        return True
+    # WH determiner + optional modifiers + plural noun + auxiliary:
+    # "what instruments does ...", "what new shoes did ..."
+    m = re.match(
+        r"^\s*(?:what|which)\s+(?:[a-z]+\s+){0,2}?([a-z]+)\s+" + _AUX_PAT + r"\b",
+        low)
+    if m and _plural_word(m.group(1)):
+        return True
+    # Copular WH asking about a possessive NP attribute:
+    # "what are Caroline's plans ...", "what are your hobbies ..."
+    m = re.match(
+        r"^\s*(?:what|which)\s+(?:are|was|were|is)\s+"
+        r"(?:[a-z]+['’]s|[a-z]+s['’]|your|our|their|his|her|its)\s+(.+?)(?:\?|$)",
+        low)
+    if m:
+        tail = m.group(1)
+        if not re.search(r"\b(?:used\s+for|made\s+of|made\s+from|meant\s+for)\b",
+                         low):
+            head = re.split(
+                r"\b(?:for|of|in|on|at|that|which|who|to|with|from)\b", tail)[0]
+            if any(_plural_word(w) for w in re.findall(r"[a-z]+", head)):
+                return True
+    # Predicative copular WH ("what are good places to visit?"), excluding
+    # purpose questions about a plural entity ("what are the shoes used for").
+    m = re.match(
+        r"^\s*(?:what|which)\s+(?:are|were|is|was)\s+(.+?)(?:\?|$)", low)
+    if m and not re.search(
+            r"\b(?:used\s+for|made\s+of|made\s+from|meant\s+for)\b", low):
+        head = re.split(
+            r"\b(?:for|of|in|on|at|that|which|who|to|with|from)\b", m.group(1))[0]
+        if any(_plural_word(w) for w in re.findall(r"[a-z]+", head)):
+            return True
+    # Multi-valued activity predicates as WH focus.
+    if re.match(r"^\s*(?:what|which)\b", low) and _MULTI_FACET_VERB.search(low):
+        return True
+    if (re.match(r"^\s*where\b", low)
+            and re.search(r"\b(?:camped|camping)\b", low)):
+        return True
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Morphosyntax of question focus (grammatical role, not topic lexicon)
+# ---------------------------------------------------------------------------
+
+_POS_DET = {"her", "his", "my", "our", "their", "your", "its"}
+
+
+def _qwords(text: str) -> List[str]:
+    return [w.strip("'") for w in
+            re.findall(r"[a-z]+(?:['’][a-z]+)?", (text or "").lower())]
+
+
+def _base_tok(tok: str) -> str:
+    return tok.replace("’", "'").split("'")[0]
+
+
+_IRREG_GROUPS = (
+    ("see", "saw", "seen"), ("go", "went", "gone"), ("do", "did", "done"),
+    ("have", "had", "has"), ("make", "made"), ("take", "took", "taken"),
+    ("come", "came"), ("get", "got", "gotten"), ("give", "gave", "given"),
+    ("know", "knew", "known"), ("think", "thought"), ("bring", "brought"),
+    ("buy", "bought"), ("feel", "felt"), ("leave", "left"), ("keep", "kept"),
+    ("hold", "held"), ("write", "wrote", "written"), ("speak", "spoke", "spoken"),
+    ("drive", "drove", "driven"), ("eat", "ate", "eaten"),
+    ("drink", "drank", "drunk"), ("sing", "sang", "sung"), ("run", "ran"),
+    ("swim", "swam", "swum"), ("meet", "met"), ("pay", "paid"), ("say", "said"),
+    ("tell", "told"), ("sell", "sold"), ("send", "sent"), ("spend", "spent"),
+    ("build", "built"), ("teach", "taught"), ("catch", "caught"),
+    ("fight", "fought"), ("find", "found"), ("win", "won"), ("lose", "lost"),
+    ("sit", "sat"), ("stand", "stood"), ("understand", "understood"),
+    ("become", "became"), ("begin", "began", "begun"), ("break", "broke", "broken"),
+    ("choose", "chose", "chosen"), ("draw", "drew", "drawn"),
+    ("fall", "fell", "fallen"), ("fly", "flew", "flown"), ("grow", "grew", "grown"),
+    ("hide", "hid", "hidden"), ("ride", "rode", "ridden"), ("rise", "rose", "risen"),
+    ("shake", "shook", "shaken"), ("shoot", "shot"), ("show", "showed", "shown"),
+    ("sleep", "slept"), ("steal", "stole", "stolen"), ("strike", "struck"),
+    ("wear", "wore", "worn"), ("wake", "woke", "woken"),
+    ("freeze", "froze", "frozen"), ("lead", "led"), ("feed", "fed"),
+    ("seek", "sought"), ("teach", "taught"),
+)
+_IRREG_MAP: Dict[str, Tuple[str, ...]] = {}
+for _grp in _IRREG_GROUPS:
+    for _f in _grp:
+        _IRREG_MAP.setdefault(_f, _grp)
+
+
+def _word_forms(word: str) -> set:
+    """Inflectional variants of a word via WordNet morphy + irregular map."""
+    if not word:
+        return set()
+    key = "forms:" + word.lower()
+    cached = _WN_CACHE.get(key)
+    if cached is not None:
+        return cached
+    w = word.lower().strip("'")
+    out = {w, stem(w)}
+    for _f in _IRREG_MAP.get(w, ()):
+        out.add(_f)
+        out.add(stem(_f))
+    if _HAS_WN and _wn is not None:
+        for pos in ("v", "n", "a", "r"):
+            try:
+                m = _wn.morphy(w, pos)
+            except Exception:
+                m = None
+            if m:
+                out.add(m)
+                out.add(stem(m))
+    _WN_CACHE[key] = out
+    return out
+
+
+def _has_verb(word: str) -> bool:
+    w = _base_tok(word)
+    if not w or len(w) < 2:
+        return False
+    if _HAS_WN and _wn is not None:
+        try:
+            if _wn.synsets(w, pos="v"):
+                return True
+        except Exception:
+            pass
+    return w in _IRREG_3SG or w in _PAST_SAME or (
+        len(w) > 4 and w.endswith(("ed", "ing")))
+
+
+def _has_noun(word: str) -> bool:
+    w = _base_tok(word)
+    if not w or len(w) < 2:
+        return False
+    if _HAS_WN and _wn is not None:
+        try:
+            if _wn.synsets(w, pos="n"):
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def _question_predicate_words(question: str, owner: str = "", names=()) -> List[str]:
+    """Extract the lexical predicate the WH question is about.
+
+    Grammar-driven (closed-class auxiliaries, possessive/subject NP, passive
+    `be + V-ed`, copular predicate nominal, wh + lexical verb).  No topic word
+    list: WordNet POS tells whether a position can host a verb.
+    """
+    raw = _qwords(question)
+    if not raw:
+        return []
+    owner_low = (owner or "").lower()
+    name_set = {str(n).lower() for n in (names or ())}
+
+    def is_owner(w: str) -> bool:
+        b = _base_tok(w)
+        return bool((owner_low and (b == owner_low or w == owner_low + "'s"))
+                    or b in name_set)
+
+    aux_idx = None
+    aux = None
+    for i, w in enumerate(raw[:6]):
+        b = _base_tok(w)
+        if b in _AUX and not w.endswith("'s"):
+            aux_idx, aux = i, b
+            break
+    owner_idx = None
+    for i, w in enumerate(raw):
+        if is_owner(w):
+            owner_idx = i
+            break
+
+    pred_words: List[str] = []
+    if aux_idx is not None:
+        if aux in ("do", "does", "did"):
+            if owner_idx is not None:
+                j = owner_idx + 1
+                if raw[owner_idx].endswith("'s"):
+                    # possessive subject: skip its head noun before the verb
+                    while j < len(raw) and not _has_noun(raw[j]):
+                        j += 1
+                    if j < len(raw):
+                        j += 1
+                after_conj = False
+                while j < len(raw):
+                    w = raw[j]
+                    b = _base_tok(w)
+                    if b in _POS_DET:
+                        j += 2
+                        after_conj = False
+                        continue
+                    if j > 0 and _base_tok(raw[j - 1]) in _POS_DET:
+                        j += 1
+                        continue
+                    if b in ("and", "or"):
+                        j += 1
+                        after_conj = True
+                        continue
+                    if b in _WH or (b in STOP and b not in ("do", "does", "did")):
+                        j += 1
+                        after_conj = False
+                        continue
+                    if b in ("do", "does", "did"):
+                        pred_words.append(b)
+                        break
+                    if b in _AUX:
+                        j += 1
+                        continue
+                    if _has_verb(b):
+                        # A noun/verb ambiguous subject head followed by a
+                        # matrix verb ("the charity race raise ...") is the
+                        # subject, not the predicate.
+                        if (j + 1 < len(raw) and _has_noun(b)
+                                and _base_tok(raw[j + 1]) not in STOP
+                                and _has_verb(raw[j + 1])):
+                            j += 1
+                            after_conj = False
+                            continue
+                        pred_words.append(b)
+                        break
+                    j += 1
+                    after_conj = False
+            else:
+                rest = raw[aux_idx + 1:]
+                for k, w in enumerate(rest):
+                    b = _base_tok(w)
+                    if (b not in STOP and b not in _POS_DET and b not in _AUX
+                            and _has_verb(b)):
+                        if (k + 1 < len(rest) and _has_noun(b)
+                                and _base_tok(rest[k + 1]) not in STOP
+                                and _has_verb(rest[k + 1])):
+                            continue
+                        pred_words.append(b)
+                        break
+        elif aux in ("is", "are", "was", "were", "am"):
+            j = aux_idx + 1
+            if j < len(raw):
+                b = _base_tok(raw[j])
+                if (_has_verb(b) and not is_owner(raw[j]) and b not in _POS_DET
+                        and b not in _WH and len(b) > 2 and b not in STOP):
+                    pred_words.append(b)
+            if not pred_words and owner_idx is not None:
+                j = owner_idx + 1
+                # progressive after subject: "what is X doing?"
+                for k in range(j, min(len(raw), j + 6)):
+                    b = _base_tok(raw[k])
+                    if len(b) > 4 and b.endswith("ing") and _has_verb(b):
+                        pred_words.append(b)
+                        break
+                if not pred_words:
+                    # copular predicate nominal after second article:
+                    # "what is X's hand-painted bowl a reminder of?"
+                    for k in range(j, len(raw)):
+                        b = _base_tok(raw[k])
+                        if b in ("a", "an", "the"):
+                            for q in raw[k + 1:]:
+                                qb = _base_tok(q)
+                                if qb in STOP or qb in _AUX or qb in _WH:
+                                    break
+                                if qb in _POS_DET or len(qb) <= 2:
+                                    continue
+                                pred_words.append(qb)
+                            break
+        else:
+            for w in raw[aux_idx + 1:]:
+                b = _base_tok(w)
+                if (b not in STOP and b not in _POS_DET and b not in _AUX
+                        and _has_verb(b) and not is_owner(w)):
+                    pred_words.append(b)
+                    break
+    else:
+        start = 1 if _base_tok(raw[0]) in _WH else 0
+        for w in raw[start:]:
+            b = _base_tok(w)
+            if b in STOP or b in _POS_DET:
+                continue
+            if _has_verb(b):
+                pred_words.append(b)
+                break
+
+    out: List[str] = []
+    for w in pred_words:
+        if len(w) < 2 or w in STOP or w in _WH or w in _POS_DET:
+            continue
+        if owner_low and w == owner_low:
+            continue
+        if w in name_set:
+            continue
+        if w not in out:
+            out.append(w)
+    return out
+
+
+def _predicate_forms(words: List[str]) -> set:
+    """Inflected + same-sense lexical forms for the question predicate.
+
+    Use the dominant verb synset only (not all senses): e.g. `attend` first
+    sense is `go_to` (so `went` matches), while its care-for sense `see`
+    must not match an unrelated final clause.
+    """
+    out: set = set()
+    for w in words:
+        out |= _word_forms(w)
+        if not _HAS_WN or _wn is None:
+            continue
+        try:
+            vs = list(_sorted_syns(w, pos="v"))
+            syns = vs[:1] if vs else list(_sorted_syns(w))[:1]
+            for s in syns:
+                lemmas = list(s.lemmas())
+                for h in _sorted_rels([s], "hypernyms")[:1]:
+                    lemmas.extend(h.lemmas())
+                for l in lemmas:
+                    nm = l.name().lower().replace("_", " ")
+                    parts = nm.split() if " " in nm else [nm]
+                    for part in parts:
+                        if len(part) > 2 and part not in STOP:
+                            out.add(part)
+                            out.add(stem(part))
+                            out |= _word_forms(part)
+        except Exception:
+            pass
+    return out
+
+
 class ParticipantRecall:
     """Per-dialogue index of utterances, scoped by speaker at query time."""
 
     FLOOR = float(os.environ.get("RAVANA_PARTICIPANT_RECALL_FLOOR", "2.0"))
+    CTX_IDF_W = 0.4
+    PRED_BOOST = 2.5
+    TYPE_BOOST = 4.0
+    ECHO_BOOST = 1.5
+    QUD_REF_BOOST = 0.5
+    PURPOSE_BOOST = 5.0
 
     def __init__(self) -> None:
         self.records: List[dict] = []
@@ -283,6 +1054,8 @@ class ParticipantRecall:
         self._bm: Optional[BM25] = None
         self._n_at_build = -1
         self._prev_turn_tk: List[str] = []
+        self._recent_turns: List[Tuple[List[str], bool]] = []
+        self.entity_attrs: Dict[str, Dict[str, str]] = {}
 
     # -- write side ---------------------------------------------------------
     def add_turn(self, speaker: str, text: str, session: int = 0, date: str = "") -> None:
@@ -290,27 +1063,47 @@ class ParticipantRecall:
         if not spk or not text:
             return
         self.speakers.add(spk)
-        ctx_tk = list(self._prev_turn_tk)
-        # Event Segmentation (Kurby & Zacks 2008): a conversational turn is a
-        # coherent episodic event (topic + elaboration); splitting short turns
-        # into sentences separates elaborations from their topic. Only split
-        # very long turns (>400 chars).
-        pieces = ([text] if len(text) <= 400
-                  else [text] + [p.strip() for p in re.split(
-                      r"(?<=[.!?;])\s+|\s+[—–-]\s+", text) if p and p.strip()])
-        seen = set()
-        for piece in pieces:
-            key = piece.lower().strip()
-            if not key or key in seen:
-                continue
-            seen.add(key)
-            self.records.append({
-                "owner": spk, "text": piece, "session": session, "date": date,
-                "tk": toks(piece), "ack": ack_shaped(piece),
-                "triples": extract_deictic_triples(spk, piece),
-                "ctx_tk": ctx_tk,
-            })
-        self._prev_turn_tk = [w for w in toks(text) if w != spk]
+        # Rolling two-turn discourse context (centering / QUD; Grosz et al.
+        # 1995, Roberts 2012): the preceding turn is the live question under
+        # discussion; a second turn supplies the topic when the answer begins
+        # with an anaphor after a short prompt.
+        ctx_tk = [w for stems, _ in self._recent_turns for w in stems]
+        ctx_qud = bool(self._recent_turns and self._recent_turns[-1][1])
+        prev_question = self._recent_turns[-1][1] if self._recent_turns else False
+        prev_tk = list(self._recent_turns[-1][0]) if self._recent_turns else []
+        # Possessive appositive bridge ("my home country, Sweden"):
+        # coreference between a definite possessive description and an explicit
+        # named value (Heim 1982; Kamp & Reyle 1993), resolved at query time
+        # only when a where/location question lands on this clause.
+        for m in re.finditer(
+            r"\b(?i:my)\s+([a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,3}?)"
+            r"\s*,\s*([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+){0,2})",
+            text,
+        ):
+            k = " ".join(m.group(1).lower().split())
+            if k:
+                self.entity_attrs.setdefault(spk, {})[k] = m.group(2).strip(" ,.!?")
+        # Event-complete record (Teyler & DiScenna 1986 hippocampal indexing;
+        # Kurby & Zacks 2008 event segmentation): a conversational turn is one
+        # coherent episodic event.  Splitting a long turn into sentence records
+        # lets a short fragment outrank its own event and deletes the answer
+        # sentence during retrieval.  Focus extraction at answer time selects
+        # the question-relevant clause instead.
+        self.records.append({
+            "owner": spk, "text": text, "session": session, "date": date,
+            "tk": toks(text), "ack": ack_shaped(text),
+            "words": [w.strip("'") for w in CONTENT.findall(text.lower())
+                      if w.strip("'") not in STOP],
+            "question": _is_pure_question(text),
+            "triples": extract_deictic_triples(spk, text),
+            "ctx_tk": ctx_tk, "ctx_qud": ctx_qud,
+            "prev_question": prev_question, "prev_tk": prev_tk,
+        })
+        cur_tk = [stem(w) for w in toks(text) if w != spk and len(w) > 2]
+        self._prev_turn_tk = list(cur_tk)
+        self._recent_turns.append((cur_tk, "?" in text))
+        if len(self._recent_turns) > 2:
+            self._recent_turns.pop(0)
         self._bm = None
 
     # -- read side ----------------------------------------------------------
@@ -335,27 +1128,59 @@ class ParticipantRecall:
                         owner = matches[0]
                         break
         klass = match_class(question)
-        q_raw = [w for w in toks(question)
-                 if w != owner and (not owner or not owner.startswith(w))]
+        # Participant names/aliases address the speaker; they are not topic
+        # evidence (measured: vocative "Melanie, that photo's amazing!" won a
+        # Caroline book question on the leftover name token).
+        _names = set(self.speakers)
+        for w in re.findall(r"[a-z]+", low):
+            if len(w) >= 3:
+                _matches = [sp for sp in self.speakers if sp.startswith(w)]
+                if len(_matches) == 1 and _matches[0] != w:
+                    _names.add(w)
+        # Contrastive exclusion ("besides pottery", "other than running"):
+        # the excluded alternative is not a content cue and records about it
+        # should not answer the question (focus/alternative semantics).
+        _excluded_stems = set()
+        for _ex in re.finditer(
+                r"\b(?:besides|other than|apart from|excluding|except(?: for)?)\s+"
+                r"(?:the\s+|a\s+|an\s+|my\s+)?([a-z][a-z'-]+)", low):
+            _excluded_stems.update(stem(w) for w in toks(_ex.group(1)))
+        q_raw = [w for w in toks(question) if w not in _names
+                 and stem(w) not in _excluded_stems]
         q = [stem(w) for w in q_raw]
+        class_cues = set()
         if klass:
-            members = {stem(c) for c in ATTRS[klass][1]}
-            _removed = {stem(c) for c in ATTRS[klass][0]} - members
+            class_cues = {stem(c) for c in ATTRS[klass][0]}
+            _members = {stem(c) for c in ATTRS[klass][1]}
+            _removed = class_cues - _members
             q = [w for w in q if w not in _removed]
-            # The attribute-category words identified the criterion; they are
-            # not content cues. Expanding them through WordNet leaked synset
-            # gloss words ("relationship" -> "face", "light") into BM25 and let
-            # an unrelated clause win a category-only question.
             q_raw = [w for w in q_raw if stem(w) not in _removed]
+            # When every surviving term is itself a category label (e.g.
+            # "plans" in "plans for the summer"), the question is category-only:
+            # the label identifies the attribute criterion, not a content cue
+            # that should match any incidental use of "plan".
+            # Category-only means the surviving words name the attribute
+            # itself ("relationship status", "plans for the summer"), not a
+            # verb predicate in a do-auxiliary WH question ("What did
+            # Caroline research?" -> "Researching adoption agencies").
+            _do_verb_q = bool(re.search(r"\b(do|does|did)\b", low))
+            if (q and set(q) <= class_cues
+                    and (len(q) >= 2 or not _do_verb_q)):
+                q = []
+                q_raw = []
         if not q and not klass:
             return None
         category_only = not q and bool(klass)
+        # For category-only questions the criterion is present only in the
+        # preceding prompt ("Any fun plans for the summer?" -> "Researching
+        # adoption agencies..."): track class cues through context (QUD).
+        q_ctx = q if q else sorted(class_cues)
         if owner:
             own = [r for r in self.records if r["owner"] == owner and not r["ack"]
-                   and not r["text"].strip().endswith("?")]
+                   and not r.get("question")]
             others = [r for r in self.records
                       if r["owner"] != owner and not r["ack"]
-                      and not r["text"].strip().endswith("?")
+                      and not r.get("question")
                       and owner in " ".join(r["tk"])]        # must mention her
             pool = own + others
         else:
@@ -364,7 +1189,7 @@ class ParticipantRecall:
             if len(q) < 2:
                 return None
             own = [r for r in self.records if not r["ack"]
-                   and not r["text"].strip().endswith("?")]
+                   and not r.get("question")]
             pool = own
         if not pool:
             return None
@@ -376,69 +1201,213 @@ class ParticipantRecall:
                     q_exp.append(sw)
         m_sub = re.search(rf"\b{re.escape(owner)}['’]s\s+([a-z]{{2,20}})\b", low) if owner else None
         target_agent = f"{owner}'s {m_sub.group(1)}" if m_sub else owner
+        _third_person = bool(owner) and not re.search(
+            r"\b(?:i|i['’]m|i['’]ve|i['’]d|i['’]ll|my|me|mine|myself|we|our|us)\b",
+            low)
+        pred_words = _question_predicate_words(low, owner, _names)
+        pred_forms = _predicate_forms(pred_words) if pred_words else set()
+        qtype = _question_answer_type(low)
+        title_q = (qtype == "thing" and _question_expects_title(low))
+        purpose_q = _question_asks_purpose(low)
 
         scored = []
+        _anaphor_re = re.compile(
+            r"\b(i|me|my|mine|we|us|our|ours|you|your|yours|he|she|him|her|"
+            r"his|hers|it|its|they|them|their|theirs|that|this|those|these|"
+            r"one|ones|there|here)\b", re.I)
+        # Third-person / demonstrative discourse anaphora (not speaker
+        # deixis like I/my): only these need a prior antecedent for their
+        # referent to be recoverable (Grosz et al. 1995; Ariel 1990).
+        _disc_anaphor_re = re.compile(
+            r"\b(he|she|him|her|his|hers|it|its|they|them|their|theirs|"
+            r"that|this|those|these|one|ones|there|here)\b", re.I)
+        class_members = {stem(c) for c in ATTRS[klass][1]} if klass else set()
         for i, r in enumerate(pool):
+            r_stems = {stem(w) for w in r["tk"]}
+            if _excluded_stems and (r_stems & _excluded_stems):
+                continue
             s = bm.score(q, i) if q else 0.0
             if q_exp:
                 s += 0.45 * bm.score(q_exp, i)
             if owner and i >= len(own):
                 s *= 0.7                     # hearsay about her is weaker evidence
-            _member = klass and any(stem(w) in {stem(c) for c in ATTRS[klass][1]}
-                                    for w in r["tk"])
-            if _member:
-                s += 1.5
+            if klass and any(st in class_members for st in r_stems):
                 if category_only:
-                    s += 1.5        # category membership is the whole criterion
+                    s += 3.0        # category membership is the whole criterion
+                elif set(q) & r_stems:
+                    # Attribute class is a weak tie-breaker only: unmeasured
+                    # category membership (+1.5) let a generic clause beat a
+                    # reply that answered via the preceding question (i.e.
+                    # "What's your favorite book?" -> "I loved Becoming Nicole").
+                    s += 0.35
             # Situation-model triple match boost
             for ag, rel, _val in r.get("triples") or ():
                 if ag == target_agent and (not klass or rel == klass or target_agent != owner):
                     s += 2.5
                     break
+            # Predicate agreement (question focus; Rooth 1992): the queried
+            # relation (recommend, perform, ...) is evidence in a turn even if
+            # the turn names the topical entity only implicitly/pronominally.
+            if pred_forms and any(_word_forms(w) & pred_forms
+                                  for w in (r.get("words") or ())):
+                s += self.PRED_BOOST
+            # Answer-type congruence (Levelt 1989): a `who` question expects a
+            # person-denoting name; a `what/which` question can be answered by
+            # an explicit quoted title/entity.  Soft evidence, not a hard rule.
+            if qtype == "person":
+                if _has_mid_proper_name(r["text"], _names | ({owner} if owner else set())):
+                    s += self.TYPE_BOOST
+            elif title_q and _has_quoted_entity(r["text"]):
+                s += self.TYPE_BOOST
+            if purpose_q and _has_purpose_answer(r["text"]):
+                s += self.PURPOSE_BOOST
+            # QUD / adjacency-pair answer tracking (Roberts 2012; Schegloff &
+            # Sacks 1973): a reply to a preceding question inherits evidence
+            # (a) when the preceding question repeats topic terms of the
+            # current query (QUD recurrence), and (b) when the preceding
+            # question is short (a focused alternative question, <=6 content
+            # stems) and the reply echoes one of its alternatives.
+            if r.get("prev_question") and r.get("prev_tk"):
+                _prev = set(r["prev_tk"])
+                _qud_hits = set(q_ctx) & _prev
+                if _qud_hits:
+                    s += self.QUD_REF_BOOST * min(len(_qud_hits), 5)
+                if len(_prev) <= 6:
+                    _shared_prev = r_stems & _prev
+                    if _shared_prev:
+                        s += self.ECHO_BOOST
             # Centering-Theory discourse context bridge (Grosz et al. 1995):
             # if this clause contains an anaphor or follows a prompt, let
             # the preceding turn's salient tokens bridge the topic.
-            _ctx_tk = {stem(w) for w in (r.get("ctx_tk") or ())}
-            if q and _ctx_tk:
-                _has_anaphor = bool(re.search(
-                    r"\b(it|its|they|them|their|that|this|those|these)\b",
-                    r["text"].lower(),
-                ))
-                _ctx_hits = len(set(q) & _ctx_tk)
+            _ctx_tk = set(r.get("ctx_tk") or ())
+            _ctx_qud = bool(r.get("ctx_qud"))
+            if q_ctx and _ctx_tk:
+                _has_anaphor = bool(_anaphor_re.search(r["text"]))
+                _has_disc_anaphor = bool(_disc_anaphor_re.search(r["text"]))
+                _direct = set(q) & r_stems
+                _ctx_hits = (set(q_ctx) & _ctx_tk) | ((set(q_exp) & _ctx_tk) - _direct)
                 if _ctx_hits:
-                    s += (0.8 if _has_anaphor else 0.4) * min(_ctx_hits, 3)
+                    # Weight bridged context terms by their BM25 IDF, like
+                    # direct matches; an anaphoric answer in the adjacency
+                    # pair inherits the full topical weight of the QUD it
+                    # resolves (Grosz et al. 1995; Roberts 2012).
+                    _ctx_mass = sum(bm.idf.get(t, 1.0) for t in _ctx_hits)
+                    _hits_n = len(_ctx_hits)
+                    if _ctx_qud and _has_disc_anaphor:
+                        s += self.CTX_IDF_W * _ctx_mass
+                    elif _has_anaphor:
+                        s += 0.35 * _hits_n
+                    else:
+                        s += (0.7 if _ctx_qud else 0.25) * min(_hits_n, 4)
+                    if _ctx_qud and _has_anaphor and _direct:
+                        s += 0.4
+            if _ctx_qud:
+                # Answer-position prior under QUD (Stalnaker 1978; Roberts
+                # 2012): a declarative turn immediately following a question
+                # is a candidate answer, even when it answers anaphorically.
+                s += 3.0
             if r["tk"]:
                 head0 = stem(r["tk"][0])[:5]
                 if any(len(v) > 3 and stem(v)[:5] == head0 for v in q):
                     s += 2.5         # the asked verb is this clause's PREDICATE
             scored.append((s, len(r["text"]), r))
+        if not scored:
+            return None
         scored.sort(key=lambda x: (-x[0], x[1]))
         best_s, _, best = scored[0]
         _floor = self.FLOOR if owner else max(self.FLOOR, 4.0)
         if best_s < _floor:
             return None
-        # Multi-facet / integrative fusion (Shohamy & Wagner 2008; Zeithamova
-        # et al. 2012): when the question asks for a plural/set-valued
-        # attribute ("activities", "hobbies", "what do X's kids like",
-        # "where has X camped"), fuse up to 3 non-redundant high-scoring
-        # clauses via MMR diversity instead of returning a single facet.
-        _is_plural = bool(re.search(
-            r"\b(activities|hobbies|interests|things|places|fields|books|"
-            r"plans|goals|friends|pets|kids|children|camped|partake|like|love)\b",
-            low,
-        ))
-        if _is_plural and len(scored) > 1:
+        # Definite possessive description resolved to its appositive value
+        # (Clark & Haviland 1977 given/new bridge; Heim 1982).
+        if owner and (klass == "location" or re.match(r"\s*where\b", low)):
+            for _k, _val in self.entity_attrs.get(owner, {}).items():
+                if re.search(rf"\bmy\s+{re.escape(_k)}\b", best["text"], re.I):
+                    return _val
+        q_stems = set(q)
+        q_exp_stems = set(q_exp)
+
+        def _focus_clause(rec: dict) -> str:
+            """Select the clause bearing the queried proposition (question
+            focus / QUD; Rooth 1992, Roberts 2012, Winocur & Moscovitch 2011)
+            instead of replaying the whole conversational turn.
+
+            Two-tier focus agreement: if any clause satisfies the question's
+            lexical predicate (morphologically/synonymically), that clause is
+            the answer-bearing clause; topical overlap only chooses among
+            predicate-satisfying clauses, and is the fallback when the
+            question has no lexical predicate (copula/light verb).
+            """
+            clauses = _split_answer_clauses(rec.get("text") or "")
+            if len(clauses) <= 1:
+                return _strip_discourse_lead(clauses[0] if clauses else rec.get("text") or "")
+            scored_c = []
+            for c in clauses:
+                if _is_interrogative_clause(c):
+                    continue
+                ct_raw = toks(c)
+                # Predicate forms need short verbs too (`go`); `toks` drops
+                # 2-letter words for BM25, so derive morphological forms from
+                # the clause's unfiltered content words.
+                c_words = [w.strip("'") for w in CONTENT.findall(c.lower())
+                           if w.strip("'") not in STOP]
+                if not ct_raw and not c_words:
+                    continue
+                cst = {stem(w) for w in ct_raw}
+                cforms = set()
+                for w in c_words:
+                    cforms |= _word_forms(w)
+                val = sum(bm.idf.get(t, 1.0) for t in (q_stems & cst))
+                if q_exp_stems:
+                    val += 0.45 * sum(bm.idf.get(t, 0.5)
+                                      for t in (q_exp_stems & cst))
+                if klass and (cst & class_members):
+                    val += 1.2
+                if ack_shaped(c):
+                    val -= 4.0
+                pm = bool(pred_forms and (pred_forms & cforms))
+                scored_c.append((pm, val, len(ct_raw), c))
+            if not scored_c:
+                nonq = [_strip_discourse_lead(c) for c in clauses
+                        if not _is_interrogative_clause(c)]
+                return " ".join(nonq) if nonq else _strip_discourse_lead(rec.get("text") or "")
+            all_scored_c = list(scored_c)
+            if any(x[0] for x in scored_c):
+                scored_c = [x for x in scored_c if x[0]]
+            pm, val, clen, c = max(scored_c, key=lambda x: (x[1], -x[2]))
+            # Backward pronoun resolution inside the turn (Centering;
+            # Grosz et al. 1995): a predicate-only clause ("Highly recommend
+            # it") refers back to an explicit quoted title/name mentioned in
+            # an earlier clause; return the antecedent-bearing clause.
+            if (qtype == "thing"
+                    and re.search(r"\b(?:it|them|this|that|these|those)\b", c, re.I)
+                    and not _has_quoted_entity(c)):
+                _ante = [x[3] for x in all_scored_c
+                         if x[3] != c and _has_quoted_entity(x[3])]
+                if _ante:
+                    c = _ante[-1]
+            if val > 0:
+                return _strip_discourse_lead(c)
+            nonq = [_strip_discourse_lead(x[3]) for x in scored_c]
+            return " ".join(nonq) if nonq else _strip_discourse_lead(rec.get("text") or "")
+
+        # Grammatical set-valued query detection + cross-episode integration
+        # (Shohamy & Wagner 2008; Zeithamova et al. 2012).  Plurality comes
+        # from English number morphology and closed-class quantifiers, not a
+        # topic-word list; single-winner questions still return one event.
+        _set_valued = _is_set_valued_question(low, owner, _names)
+        if _set_valued and len(scored) > 1:
             _min_keep = max(self.FLOOR, 0.55 * best_s)
-            selected: List[str] = [best["text"]]
-            sel_sets: List[set] = [set(best["tk"])]
+            selected: List[str] = [_focus_clause(best)]
+            sel_sets: List[set] = [{stem(w) for w in toks(selected[0])}]
             for sc_i, _, rec_i in scored[1:10]:
                 if sc_i < _min_keep or len(selected) >= 3:
                     break
-                txt_i = rec_i["text"]
+                txt_i = _focus_clause(rec_i)
                 low_i = txt_i.lower()
                 if any(low_i in s.lower() or s.lower() in low_i for s in selected):
                     continue
-                tk_i = set(rec_i["tk"])
+                tk_i = {stem(w) for w in toks(txt_i)}
                 if not tk_i:
                     continue
                 if any(len(tk_i & s_tk) / max(len(tk_i | s_tk), 1) > 0.60
@@ -447,8 +1416,13 @@ class ParticipantRecall:
                 selected.append(txt_i)
                 sel_sets.append(tk_i)
             if len(selected) > 1:
-                return "; ".join(selected)
-        return best["text"]
+                joined = "; ".join(selected)
+                return (_recenter_first_person(joined, owner)
+                        if _third_person else joined)
+        ans_text = _focus_clause(best)
+        if _third_person:
+            ans_text = _recenter_first_person(ans_text, owner)
+        return ans_text
 
     def simulate_hypothetical(self, question: str) -> Optional[str]:
         """Constructive episodic simulation (Schacter & Addis 2007) for
@@ -470,8 +1444,16 @@ class ParticipantRecall:
                         break
         if not owner:
             return None
+        _third_person = not re.search(
+            r"\b(?:i|i['’]m|i['’]ve|i['’]d|i['’]ll|my|me|mine|myself|we|our|us)\b",
+            low)
+
+        def _finish(txt: str) -> str:
+            return (_recenter_first_person(txt, owner)
+                    if _third_person else txt)
+
         own = [r for r in self.records if r["owner"] == owner and not r["ack"]
-               and not r["text"].strip().endswith("?")]
+               and not r.get("question")]
         if not own:
             return None
         bm = BM25([[stem(w) for w in r["tk"]] for r in own])
@@ -493,12 +1475,12 @@ class ParticipantRecall:
                 # and distinctive word glosses for 1-hop semantic association.
                 if _HAS_WN and _wn is not None:
                     comp_key = opt.lower().strip().replace(" ", "_")
-                    comp_syns = list(_wn.synsets(comp_key)[:2])
+                    comp_syns = list(_sorted_syns(comp_key)[:2])
                     syns_list = list(comp_syns)
                     for cs in comp_syns:
-                        syns_list.extend(cs.hypernyms()[:2])
+                        syns_list.extend(_sorted_rels([cs], "hypernyms")[:2])
                     for w in raw_w:
-                        syns_list.extend(_wn.synsets(w)[:2])
+                        syns_list.extend(_sorted_syns(w)[:2])
                     for s in syns_list:
                         for gw in toks(s.definition()):
                             sgw = stem(gw)
@@ -520,18 +1502,31 @@ class ParticipantRecall:
             if max(sa, sb) >= _min_opt and abs(sa - sb) > 0.15:
                 win, wrec = (oa, ra) if sa > sb else (ob, rb)
                 if wrec is not None:
-                    return f"{win} — {wrec['text']}"
+                    return _finish(f"{win} — {wrec['text']}")
 
         # 2. Yes/No trait consistency simulation
         klass = match_class(question)
-        q_raw = [w for w in toks(question) if w != owner]
+        _names = set(self.speakers)
+        for w in re.findall(r"[a-z]+", low):
+            if len(w) >= 3:
+                _matches = [sp for sp in self.speakers if sp.startswith(w)]
+                if len(_matches) == 1 and _matches[0] != w:
+                    _names.add(w)
+        q_raw = [w for w in toks(question) if w not in _names]
         qt = [stem(w) for w in q_raw]
         qe = [sw for w in q_raw for sw in _wn_spread(w) if sw not in qt]
+        qg = []
+        for w in q_raw:
+            for sw in _gloss_spread(w):
+                if sw not in qt and sw not in qe and sw not in qg:
+                    qg.append(sw)
         scored = []
         for i, r in enumerate(own):
-            sc = (bm.score(qt, i) if qt else 0.0) + (0.45 * bm.score(qe, i) if qe else 0.0)
+            r_stems = {stem(w) for w in r["tk"]}
+            sc = ((bm.score(qt, i) if qt else 0.0)
+                  + (0.45 * bm.score(qe, i) if qe else 0.0)
+                  + (0.35 * bm.score(qg, i) if qg else 0.0))
             if len(own) < 5:
-                r_stems = {stem(w) for w in r["tk"]}
                 sc += 0.6 * sum(1 for w in qt if w in r_stems)
             if klass and any(stem(w) in {stem(c) for c in ATTRS[klass][1]} for w in r["tk"]):
                 sc += 1.5
@@ -544,8 +1539,12 @@ class ParticipantRecall:
         best_stems = {stem(w) for w in best_r["tk"]}
         specific = [stem(w) for w in q_raw
                     if not klass or stem(w) not in {stem(c) for c in ATTRS[klass][0]}]
-        hits = sum(1 for w in specific
-                   if w in best_stems or any(sw in best_stems for sw in _wn_spread(w)))
+        hits = 0
+        for w in specific:
+            if (w in best_stems
+                    or any(sw in best_stems for sw in _wn_spread(w))
+                    or any(sw in best_stems for sw in _gloss_spread(w))):
+                hits += 1
         if klass and hits <= 1 and len(specific) >= 2:
-            return f"Likely no — {best_r['text']}"
-        return f"Yes — {best_r['text']}"
+            return _finish(f"Likely no — {best_r['text']}")
+        return _finish(f"Yes — {best_r['text']}")

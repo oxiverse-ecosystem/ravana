@@ -74,9 +74,20 @@ class DialogueFocus:
         t = (text or "").strip()
         if not t:
             return t
+        # Source-monitoring invariant (Johnson et al. 1993): a `Speaker: text`
+        # transcript line is an episodic record, not the current addressee's
+        # query. Rewriting its pronouns corrupts the evidence before ingestion
+        # (measured: "my family's ... their love" -> "been love"). Leave the
+        # recorded surface form untouched.
+        if re.match(r"^\s*[A-Z][a-z]{1,20}:\s+\S", t):
+            return t
         low = t.lower()
         # 1) "how old is he?" -> "how old is biscuit?"
-        _pron = re.search(r"\b(?:%s)\b" % "|".join(_PRONOUNS), low)
+        # Only singular pronouns have a singular named entity antecedent; plural
+        # `they/them/their` must not collapse onto one entity (number agreement,
+        # Chomsky 1981; centering, Gordon et al. 1993).
+        _singular = ("he", "she", "him", "her", "his", "hers")
+        _pron = re.search(r"\b(?:%s)\b" % "|".join(_singular), low)
         if _pron:
             # SAME-UTTERANCE ANTECEDENT WINS. Measured: "who is pora and where is
             # she?" bound "she" to the PREVIOUS turn's entity (mochi), producing
@@ -85,18 +96,21 @@ class DialogueFocus:
             # mention in its own sentence (centering: the centre of the CURRENT
             # utterance), and only falls back to the cross-turn focus.
             _pre = low[: _pron.start()]
-            _cand = re.findall(r"\b(?:who\s+is|is\s+it)\s+([a-z][a-z'-]{2,20})"
-                               r"|\bmy\s+[a-z][a-z'-]*\s+([a-z][a-z'-]{2,20})", _pre)
+            _cand = re.findall(
+                r"\b(?:who\s+is|is\s+it)\s+([a-z][a-z'-]{2,20})"
+                r"|\bmy\s+[a-z][a-z'-]*\s+(?:is\s+)?(?:named|called)\s+([a-z][a-z'-]{2,20})",
+                _pre,
+            )
             _same = ""
             for _a, _b in _cand:
                 _same = _a or _b or _same
-            if _same:
+            if _same and _same not in ("been", "being", "having"):
                 t = t[: _pron.start()] + _same + t[_pron.end():]
                 return t
             # only when the pronoun stands for the focus entity, not when the user
             # is naming a second one ("she said she likes it" is left alone)
             if self.entity and not _NAMED.search(low) and len(low.split()) <= 8:
-                t = re.sub(r"\b(?:%s)\b" % "|".join(_PRONOUNS),
+                t = re.sub(r"\b(?:%s)\b" % "|".join(_singular),
                            self.entity, t, count=1, flags=re.I)
                 return t
         # 2) A deictic is NOT rewritten into the text.

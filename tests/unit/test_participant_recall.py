@@ -66,6 +66,60 @@ def test_possessive_name_does_not_survive_as_vocative():
     assert "caroline" in toks("What is Caroline's relationship status?")
 
 
+def test_quoted_title_not_person_name():
+    from ravana.chat.participant_recall import _has_mid_proper_name
+
+    assert not _has_mid_proper_name('I loved "Becoming Nicole" so much.')
+    assert _has_mid_proper_name("Thanks, Caroline! It was Matt Patterson, he is so talented!")
+
+
+def test_irregular_past_verb_forms_match_base():
+    from ravana.chat.participant_recall import _predicate_forms, _word_forms
+
+    assert "see" in _word_forms("saw")
+    assert _word_forms("saw") & _predicate_forms(["see"])
+    assert "make" in _word_forms("made")
+
+
+def test_used_to_habitual_is_not_purpose_question():
+    from ravana.chat.participant_recall import _question_asks_purpose
+
+    assert not _question_asks_purpose("What activity did Caroline used to do with her dad?")
+    assert _question_asks_purpose("What are the new shoes that Melanie got used for?")
+    assert _question_asks_purpose("What did she buy the shoes for?")
+
+
+def test_title_question_detection_is_semantic_not_quoted_anywhere():
+    from ravana.chat.participant_recall import _question_expects_title
+
+    assert _question_expects_title("What was Melanie's favorite book from her childhood?")
+    assert _question_expects_title("What book did Caroline recommend to Melanie?")
+    assert not _question_expects_title(
+        "What did Mel and her kids make during the pottery workshop?")
+
+
+def test_short_alternative_answer_echo_and_purpose_binding():
+    pr = ParticipantRecall()
+    pr.add_turn("melanie", "I just got some new shoes for my morning walks.")
+    pr.add_turn("caroline", "Love that purple color! For walking or running?")
+    pr.add_turn("melanie",
+                "These are for running. I have been running longer since our last chat.")
+    out = pr.answer("What are the new shoes that Melanie got used for?")
+    assert out is not None and "running" in out.lower()
+
+
+def test_qud_recurrence_prefers_reply_to_prior_question():
+    pr = ParticipantRecall()
+    pr.add_turn("caroline", "I struggled with mental health, and the support I got was helpful.")
+    pr.add_turn("melanie", "What kind of counseling and mental health services do you want to pursue?")
+    pr.add_turn("caroline",
+                "I'm thinking of working with trans people, helping them accept "
+                "themselves and supporting their mental health.")
+    out = pr.answer(
+        "What kind of counseling and mental health services is Caroline interested in pursuing?")
+    assert out is not None and "trans people" in out.lower()
+
+
 def test_category_words_do_not_leak_wordnet_gloss_matches(monkeypatch):
     # A category-only question is solved by category membership/triples, not
     # by WordNet gloss words of the category label. Expanding "relationship"
