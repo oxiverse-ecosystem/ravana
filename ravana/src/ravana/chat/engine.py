@@ -10727,7 +10727,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # before any early return; only register here for direct callers.
             if not getattr(self, "_participant_turn_recorded", False):
                 try:
-                    self._participant_recall_index().add_turn(spk, body)
+                    self._participant_add_turn(spk, body)
                 except Exception:
                     pass
                 self._participant_turn_recorded = True
@@ -10776,6 +10776,24 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             return
         self.user_model.mine_personal_facts(user_input)
 
+    def _participant_add_turn(self, spk: str, body: str) -> None:
+        """Add one speaker turn with the live session date and caption.
+
+        Event-time binding (Friedman 1993; Zwaan & Radvansky 1998): the
+        session date and visual caption are part of the episodic situation
+        model stored with the utterance, not detached metadata.
+        """
+        _d = getattr(self, "_current_session_date", None)
+        _ds = ""
+        if _d is not None:
+            try:
+                _ds = _d.strftime("%d %B, %Y")
+            except Exception:
+                _ds = str(_d)
+        _cap = getattr(self, "_pending_turn_caption", "") or ""
+        self._participant_recall_index().add_turn(
+            spk, body, date=_ds, caption=_cap)
+
     def _ingest_participant_turn(self, user_input: str) -> None:
         """Register a `Speaker: text` turn in the participant-scoped index.
 
@@ -10795,7 +10813,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         if not body:
             return
         try:
-            self._participant_recall_index().add_turn(spk, body)
+            self._participant_add_turn(spk, body)
             self._participant_turn_recorded = True
         except Exception:
             pass
@@ -10849,11 +10867,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         if re.match(r"(?i)^\s*(will|why)\b", q):
             return None
         # A yes/no question expects a truth value, not a supporting span.
-        # Measured: "did Caroline make the black and white bowl in the photo?"
-        # was answered with "Melanie, those bowls are amazing!" and cost the
-        # adversarial front its only correct item.
-        if re.match(r"(?i)^\s*(did|does|do|is|are|was|were|has|have|had|can|am)\b", q):
-            return None
+        # `answer()` first runs source-monitoring polar verification
+        # (Johnson 1993) and returns `Yes`/`No` only when self-attribution
+        # supports it; otherwise it falls through to the normal span path.
         return self._participant_recall_index().answer(q)
 
     def record_assistant_turn(self, text: str) -> None:
@@ -10894,6 +10910,22 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         """
         # Clear any stale web-evidence payload from a prior early-return turn.
         self._pending_web_evidence = None
+        # Multimodal situation-model caption marker (`[image: ...] text`):
+        # strip it before any router parses the turn, but retain the caption
+        # for the participant-scoped episodic index (Zwaan & Radvansky 1998;
+        # Clark 1996).  Non-visual turns leave this empty.
+        self._pending_turn_caption = ""
+        # A transcript line may arrive as `Speaker: [image: ...] text`; detect
+        # the marker both at the start and immediately after the speaker label,
+        # then put the speaker label back so downstream ingestion still sees a
+        # clean `Speaker: text` turn (caption is structured metadata, not text).
+        _cap_m = re.match(
+            r"^(?P<prefix>\s*[A-Z][a-z]{1,20}:\s+)?\[image:\s*(?P<cap>.+?)\]\s*(?P<rest>.*)$",
+            user_input or "", re.DOTALL | re.IGNORECASE)
+        if _cap_m:
+            self._pending_turn_caption = _cap_m.group("cap").strip()
+            _prefix = _cap_m.group("prefix") or ""
+            user_input = (_prefix + _cap_m.group("rest").lstrip()).strip()
         # Reset per-turn participant-record flag (set by wrapper ingestion).
         self._participant_turn_recorded = False
         # Per-turn appraisal flag: cleared here, set by the correction detector.

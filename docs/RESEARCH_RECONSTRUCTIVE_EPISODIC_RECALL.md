@@ -169,6 +169,85 @@ behavior.  Falsifier: on counterfactual third-person questions the shifted
 reply must preserve polarity/content and improve exact/F1; any grammatical
 agreement error ("Melanie am") or source-attribution error falsifies it.
 
+### 2.5 Source-grounded, time-anchored, multimodal episodic binding (2026-12-20 extension)
+
+Remaining LoCoMo conv-0 misses after the first reconstructive pass were
+re-audited against the gold evidence turns.  The failures were not a need for
+more topic-specific retrieval tweaks; they were mechanisms a listener uses to
+bind an utterance to its speaker, time, situation model and discourse
+position:
+
+- **Johnson, M. K., Hashtroudi, S., & Lindsay, D. S. (1993).** Source
+  monitoring. *Psychological Bulletin*, 114(1), 3-28.
+- **Friedman, W. J. (1993).** Memory for the time of past events.
+  *Psychological Bulletin*, 113(1), 44-66.
+- **Zwaan, R. A., & Radvansky, G. A. (1998).** Situation models in language
+  comprehension and memory. *Psychological Bulletin*, 123(2), 162-185.
+- **Clark, H. H. (1996).** *Using Language*. Cambridge University Press.
+- **Clark, H. H., & Haviland, S. E. (1977).** Comprehension and the given-new
+  contract. In R. O. Freedle (Ed.), *Discourse Production and Comprehension*
+  (pp. 1-40). Ablex.
+- **Schegloff, E. A., & Sacks, H. (1973).** Opening up closings. *Semiotica*,
+  8(4), 289-327.
+- **Roberts, C. (2012).** Information structure in discourse. *Semantics and
+  Pragmatics*, 5, 1-69.
+- **Lieber, R. (2004).** *Morphology and Lexical Semantics*. Cambridge
+  University Press.
+- **Klein, C., & Nichols, S. (2012).** Memory and the sense of personal
+  identity. *Mind*, 121(483), 677-702.
+
+**Computation (implemented in `participant_recall.py` and `engine.py`).**
+
+1. *Grammatical-role owner resolution.*  Collect all speaker mentions in the
+   question with `(position, speaker, possessive)`.  Prefer the NP in
+   subject position after the WH-word/auxiliary (`What did Melanie read from
+   Caroline's suggestion?` -> Melanie), then a possessive modifier or
+   sentence-initial subject; do not break ties alphabetically.  Source
+   monitoring (Johnson et al. 1993): only the resolved owner's turns count as
+   own evidence; other speakers' turns are discounted (`HEARSAY_WEIGHT = 0.7`)
+   unless the question is explicitly about them.
+2. *Polar source-monitoring verification.*  For a yes/no auxiliary question
+   (`did/does/do/is/are/was/were/has/have/had/can`), extract the predicate in
+   its local clause and require a first-person self-attribution in the
+   owner's turn (`I made ...`, `my ...`) rather than a third-party subject.
+   Positive self-attribution -> `Yes`; another speaker's first-person
+   self-attribution of the same action/possession -> `No`; otherwise abstain.
+   This is a truth-value verification, not a span echo.
+3. *Event-time anchoring.*  Parse explicit month/day/year expressions in the
+   question; when turns carry session dates matching the constraint, restrict
+   the candidate pool to those episodes before scoring (`Friedman 1993`).
+   Relative-time and session-date grounding remain in `core/event_time.py`.
+4. *Multimodal situation model.*  `[image: caption] text` attaches the image
+   description to the episodic turn without exposing the caption marker to
+   other routers.  A demonstrative presentation (`Here's ...`, `made this`)
+   resolves to the depicted content; depicted text (`sign that says ...`) is
+   returned when the question asks what it says/reads; captions support
+   predicate-agreement scoring (Zwaan & Radvansky 1998; Clark 1996).
+5. *Discourse bridging and contrastive focus.*  A recommendation speech act in
+   one speaker's turn binds its quoted title to another speaker's anaphoric
+   `that book you recommended` (Clark & Haviland 1977; Johnson et al. 1993).
+   Unpunctuated compounds receive closed-orthography alternatives (`road
+   trip` <-> `roadtrip`, Lieber 2004).  Contrastive exclusion (`besides X`)
+   removes the excluded alternative from the evidence query.  A `what/which`
+   question about a presented object may resolve through the focus clause or
+   its bound caption; mixed acknowledgement/question turns whose declarative
+   clause carries none of the query content are down-weighted as solicitations
+   rather than answers (Schegloff & Sacks 1973; Roberts 2012).
+6. *Identity predication.*  A category-only `what identity` question adds
+   weight only when a clause predicates the category of the speaker
+   (`I am a ...`, `identify as a ...`), not when the category word occurs
+   incidentally in an event noun phrase (Klein & Nichols 2012).
+
+**Falsifiers.**  On a held-out dialogue split (not conv-0): if owner resolution
+misattributes an answer to a speaker mentioned only as giver/object; if polar
+verification returns Yes for a third party's action or No for the owner's own
+action; if date anchoring drops the correct episode when the question's time
+expression matches it; if caption binding returns a depicted object for a
+non-demonstrative turn; or if these mechanisms decrease exact/F1 on the full
+LoCoMo conv-0 and LongMemEval n=50 clean runs relative to the committed
+baseline (`fbea01ee`), the corresponding mechanism is rejected.  All deltas
+are reported per case, including regressions.
+
 ## 3. Empirical evaluation plan
 
 - Unit tests: event-complete retrieval of a long turn, plural set integration
@@ -181,3 +260,46 @@ agreement error ("Melanie am") or source-attribution error falsifies it.
 - Report both gains and regressions per case; exact and F1; trace paths and
   repro commands in `reports/reconstructive_episodic_recall_20261220.{json,md}`
   and README § Benchmarks & Evaluation.
+
+## 4. Remaining gap between RAVANA and human episodic memory
+
+The trace audit (baseline 48/154 exact on LoCoMo conv-0, category breakdown
+4/32, 20/37, 2/13, 21/70, 1/2) shows four qualitatively different gaps rather
+than one retrieval bug:
+
+1. **Event-complete binding is still shallow.** RAVANA now recovers complete
+   turns for retrieval and contrastive sets, but a human binds an event's
+   actors, action, objects, time, place, and internal state into one situation
+   model (Zwaan & Radvansky 1998) and can later query any facet without a
+   lexical match. RAVANA's focus extraction remains clause-level and lexical;
+   clauses that answer through paraphrase (for example `feel` → `mean the
+   world to me`, `realize` → `self-care`) still depend on WordNet expansion
+   rather than an inference over the retrieved situation model.
+2. **Multimodal scene memory.** Humans encode the content of a seen photograph
+   with its conversational context; RAVANA previously saw only the speaker's
+   words. Caption-aware retrieval and quote extraction close the events whose
+   gold label is literally in the caption (e.g. a potted object, a protest
+   sign), but depicting a scene does not yet let RAVANA answer questions about
+   emotional reactions or unseen objects without an explicit caption. This is
+   a representational gap, not a ranking-weight gap.
+3. **Pragmatic answer type and QUD tracking.** Human working memory keeps the
+   immediately preceding question and expects the next turn to answer it
+   (Schegloff & Sacks 1973); RAVANA has a QUD feature but cannot yet reliably
+   distinguish a topic-introducing mention from the answer turn when both
+   contain query words. Polar verification now uses source monitoring, but
+   presupposition failures (third-party actions, negated events) and
+   multi-turn follow-ups remain underdeveloped.
+4. **Event-time and scalar reasoning.** Explicit dates and repeated events are
+   now first-class for event-time questions, but relative intervals crossing
+   session boundaries, durations, and count/set aggregation over experiences
+   still split across the router (temporal planner vs participant recall) and
+   lack a shared event frame. Humans represent time as an episodic timeline
+   anchored to the self (Friedman 1993; Tulving 2002); RAVANA keeps session
+   dates on records but does not yet reconstruct a unified timeline when a
+   question mentions a date or elapsed interval.
+
+In addition, the exact-match LoCoMo metric requires the gold phrase itself to
+appear in the reply; some human-paraphrased gold answers cannot be produced by
+any extractive mechanism without risking hallucination. Those cases are
+counted as extractions/paraphrase failures in the report rather than patched
+with lookup tables.

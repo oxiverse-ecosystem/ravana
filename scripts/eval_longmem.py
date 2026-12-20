@@ -151,8 +151,17 @@ def run_locomo(path, limit, max_q=None, trace=None):
             for turn in conv[f"session_{n}"]:
                 spk = turn.get("speaker", "")
                 txt = turn.get("text", "")
+                cap = (turn.get("blip_caption") or "").strip()
                 if txt:
-                    utter.append(f"{spk}: {txt}")
+                    # LoCoMo is multimodal: `blip_caption` is the textual
+                    # surrogate of the shared image, part of the situation
+                    # model for that turn (Zwaan & Radvansky 1998).  The
+                    # engine strips the marker before other routers parse
+                    # the turn and attaches it to episodic recall.
+                    if cap:
+                        utter.append(f"{spk}: [image: {cap}] {txt}")
+                    else:
+                        utter.append(f"{spk}: {txt}")
             n += 1
         # Build memory ONCE per dialogue, then ask all questions against it
         # (this is how LoCoMo is scored: one accumulated history, many Qs).
