@@ -64,3 +64,24 @@ def test_possessive_name_does_not_survive_as_vocative():
     # `Caroline's` must tokenise to `caroline`, otherwise the owner filter leaks
     # the vocative into the query and the category-only branch never runs.
     assert "caroline" in toks("What is Caroline's relationship status?")
+
+
+def test_category_words_do_not_leak_wordnet_gloss_matches(monkeypatch):
+    # A category-only question is solved by category membership/triples, not
+    # by WordNet gloss words of the category label. Expanding "relationship"
+    # into gloss terms like "face"/"light" once let an unrelated clause win.
+    import ravana.chat.participant_recall as pr_mod
+
+    pr = ParticipantRecall()
+    pr.add_turn("caroline",
+                "I'm thrilled to make a family for kids who need one. "
+                "It'll be tough as a single parent, but I'm up for the challenge!")
+    pr.add_turn("caroline",
+                "Seeing my mentee's face light up when they saw the support "
+                "was the best! Such a special moment.")
+    monkeypatch.setattr(pr_mod, "_wn_spread",
+                        lambda w: ["face", "light"] if w in {"relationship", "status"} else [])
+    out = pr.answer("What is Caroline's relationship status?")
+    assert out is not None
+    assert "single parent" in out.lower()
+    assert "mentee" not in out.lower()

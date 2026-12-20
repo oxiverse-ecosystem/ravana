@@ -10960,6 +10960,25 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             pass
         self.turn_count = int(getattr(self, "turn_count", 0) or 0) + 1
+        # Speaker-prefixed transcript lines are memory-bearing evidence. Record
+        # the episode at the turn boundary, once, before wrapper-level early
+        # returns can bypass the later transcript fast path. The fast path
+        # checks this flag so a line is never re-ingested under a later focus.
+        self._turn_speaker_episode_recorded = False
+        try:
+            _tr_early = re.match(r"^\s*([A-Z][a-z]{2,15})\s*:\s+\S", user_input or "")
+            if (_tr_early and _tr_early.group(1).lower() not in {
+                    "context", "question", "questions", "passage", "passages",
+                    "dialogue", "document", "transcript", "text", "answer",
+                    "answers", "option", "options", "choice", "choices", "stem",
+                    "background", "scenario", "excerpt", "article", "paragraph",
+                    "sentence", "story", "conversation", "interview", "fact",
+                    "facts"}
+                    and not (user_input or "").strip().endswith("?")):
+                self._record_episode(user_input, mine_facts=False)
+                self._turn_speaker_episode_recorded = True
+        except Exception:
+            pass
         try:
             self.rng.random()
         except Exception:
@@ -12897,7 +12916,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 # would otherwise mine first-person slots and attribute another
                 # speaker's disclosures to the user. `_person_facts` already
                 # holds (speaker, predicate, object) for these turns.
-                self._record_episode(user_input, mine_facts=False)
+                if not getattr(self, "_turn_speaker_episode_recorded", False):
+                    self._record_episode(user_input, mine_facts=False)
                 self.hippocampal_buffer.advance_turn()
             except Exception:
                 pass

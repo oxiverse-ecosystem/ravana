@@ -340,7 +340,13 @@ class ParticipantRecall:
         q = [stem(w) for w in q_raw]
         if klass:
             members = {stem(c) for c in ATTRS[klass][1]}
-            q = [w for w in q if w not in ({stem(c) for c in ATTRS[klass][0]} - members)]
+            _removed = {stem(c) for c in ATTRS[klass][0]} - members
+            q = [w for w in q if w not in _removed]
+            # The attribute-category words identified the criterion; they are
+            # not content cues. Expanding them through WordNet leaked synset
+            # gloss words ("relationship" -> "face", "light") into BM25 and let
+            # an unrelated clause win a category-only question.
+            q_raw = [w for w in q_raw if stem(w) not in _removed]
         if not q and not klass:
             return None
         category_only = not q and bool(klass)

@@ -177,3 +177,32 @@ def test_statement_answered_by_early_router_is_still_encoded(monkeypatch, tmp_pa
             eng.stop_background_learning()
         except Exception:
             pass
+
+
+def test_qualitative_duration_quantifiers_ground_relative_to_session():
+    from ravana.core.temporal_grounding import DateGrounder
+    dg = DateGrounder()
+    sess = datetime(2023, 5, 28, 2, 2)
+    few = dg.resolve_relative("a few months ago", sess)
+    couple = dg.resolve_relative("a couple of days ago", sess)
+    several = dg.resolve_relative("several weeks ago", sess)
+    assert few is not None and few.date.year == 2023 and few.date.month == 2
+    assert few.granularity == "month"
+    assert couple is not None and couple.date == sess - timedelta(days=2)
+    assert several is not None and several.granularity == "week"
+
+
+def test_future_planning_weekend_does_not_shadow_past_event_clause():
+    """Row 39: 'this weekend' is future planning; the past event time for
+    meeting Tom is 'a few months ago'. The weekend clause must not win."""
+    from ravana.core.temporal_grounding import DateGrounder
+    dg = DateGrounder()
+    sess = datetime(2023, 5, 28, 2, 2)
+    text = ("I'm planning to volunteer at another charity event this weekend "
+            "and I was wondering if you could help me. I recall that a few "
+            "months ago, I volunteered at a charity event and met a guy "
+            "named Tom who's involved with the organization.")
+    gd = dg.ground_utterance(text, sess)
+    assert gd is not None
+    assert gd.granularity == "month"
+    assert gd.date < datetime(2023, 4, 1)

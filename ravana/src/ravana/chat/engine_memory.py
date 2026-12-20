@@ -1040,8 +1040,11 @@ class MemoryMixin:
             try:
                 _gd = _dg.ground_utterance(t, _sd)
                 if _gd is not None:
-                    _ev_dt = _gd.dt
-                    _ev_prec = getattr(_gd, "precision", "") or ""
+                    # GroundedDate carries .date (datetime) and .granularity;
+                    # .dt/.precision never existed, so relative event dates were
+                    # silently dropped and every episode fell back to session_date.
+                    _ev_dt = getattr(_gd, "date", None) or _sd
+                    _ev_prec = getattr(_gd, "granularity", "") or ""
             except Exception:
                 pass
             try:

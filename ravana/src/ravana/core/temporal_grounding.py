@@ -55,11 +55,15 @@ _NUMWORDS = {
     "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
     "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
     "twelve": 12,
+    # Approximate magnitude quantifiers ("a few months ago", "several weeks
+    # ago", "a couple of days ago").  They denote an interval, not a point,
+    # so use the conventional midpoint estimate (2-4 -> 3).
+    "few": 3, "several": 3, "couple": 2,
 }
 
 
 def _num(tok: str) -> Optional[int]:
-    tok = tok.strip().lower()
+    tok = tok.strip().lower().replace(" of", "")
     if tok.isdigit():
         return int(tok)
     return _NUMWORDS.get(tok)
@@ -161,7 +165,7 @@ class DateGrounder:
         # weekend" → the most recent Saturday strictly before the session
         # date (the weekend the speaker just lived through).
         if re.search(r"\b(?:over|last|this past|during)\s+(?:the\s+)?weekend\b"
-                     r"|\bweekend\b.{0,12}\b(?:was|got|went|did)\b", p):
+                     r"|\bweekend\s+(?:was|got|went|did)\b", p):
             _wd = session_date.weekday()  # Mon=0..Sun=6; Sat=5
             _back = (_wd - 5) % 7
             _back = _back or 7
@@ -171,7 +175,8 @@ class DateGrounder:
         # "N <unit> ago"  /  "N <unit> from now" / "in N <unit>"
         m = re.search(
             r"\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
-            r"eleven|twelve)\s+(year|month|week|day)s?\s+(ago|earlier|"
+            r"eleven|twelve|few|several|couple(?:\s+of)?)\s+"
+            r"(year|month|week|day)s?\s+(ago|earlier|"
             r"before|back)\b", p)
         if m and _HAVE_DATEUTIL:
             n = _num(m.group(1)) or 0
@@ -183,7 +188,8 @@ class DateGrounder:
         m = re.search(
             r"\bfor\s+(?:about\s+|around\s+|nearly\s+|over\s+)?"
             r"(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
-            r"eleven|twelve)\s+(year|month|week|day)s?\b", p)
+            r"eleven|twelve|few|several|couple(?:\s+of)?)\s+"
+            r"(year|month|week|day)s?\b", p)
         if m and _HAVE_DATEUTIL:
             n = _num(m.group(1)) or 1
             unit = m.group(2)
@@ -192,7 +198,8 @@ class DateGrounder:
                 unit if unit != "day" else "day", phrase)
         m = re.search(
             r"\b(?:in|after)\s+(\d+|a|an|one|two|three|four|five|six|seven|"
-            r"eight|nine|ten|eleven|twelve)\s+(year|month|week|day)s?\b", p)
+            r"eight|nine|ten|eleven|twelve|few|several|couple(?:\s+of)?)\s+"
+            r"(year|month|week|day)s?\b", p)
         if m and _HAVE_DATEUTIL:
             n = _num(m.group(1)) or 0
             unit = m.group(2)

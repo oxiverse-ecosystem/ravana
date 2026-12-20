@@ -1597,6 +1597,39 @@ class ReasoningMixin:
         flipped = _re.sub(r"\bi\b", "you", flipped, flags=_re.IGNORECASE)
         return f"you told me earlier: {flipped}"
 
+    def _format_temporal_anchor_answer(self, dt, sdt) -> Optional[str]:
+        """Realize a recalled event date with its session-relative anchor.
+
+        Shared by hippocampal-fact recall and long-term episodic-index recall
+        so both stores produce the same surface form from live cognitive state.
+        """
+        if dt is None:
+            return None
+        try:
+            when = f"{dt.day} {dt.strftime('%B %Y')}"
+        except Exception:
+            when = str(dt.date())
+        if sdt is not None and dt is not None:
+            try:
+                _delta = (sdt.date() - dt.date()).days
+                sess_str = f"{sdt.day} {sdt.strftime('%B %Y')}"
+                if 1 <= _delta <= 6:
+                    if dt.weekday() >= 5:
+                        return (f"you mentioned that around {when} — "
+                                f"the weekend before {sess_str}.")
+                    _wd = dt.strftime('%A').lower()
+                    return (f"you mentioned that around {when} — "
+                            f"the {_wd} before {sess_str}.")
+                if 7 <= _delta <= 10:
+                    return (f"you mentioned that around {when} — "
+                            f"the week before {sess_str}.")
+                if 11 <= _delta <= 17:
+                    return (f"you mentioned that around {when} — "
+                            f"two weeks before {sess_str}.")
+            except Exception:
+                pass
+        return f"you mentioned that around {when}."
+
     def _answer_temporal_recall(self, user_input: str,
                                 subject: str) -> Optional[str]:
         """Answer a 'when did X happen' / 'how long' question from dated facts.
@@ -1624,8 +1657,6 @@ class ReasoningMixin:
                     facts.append(f)
         except Exception:
             pass
-        if not facts:
-            return None
         ql = user_input.lower()
         grounder = getattr(self, "_date_grounder", None)
 
@@ -1642,6 +1673,55 @@ class ReasoningMixin:
             r"\b(?:in|during|of)\s+(january|february|march|april|may|june|"
             r"july|august|september|october|november|december)\b", ql)
         _q_yr = re.search(r"\b((?:19|20)\d{2})\b", ql)
+
+        # Long-term episodic availability fallback (Tulving & Pearlstone 1966;
+        # Teyler & DiScenna 1986): the capacity-limited hippocampal buffer can
+        # evict a fact while the event remains in the unbounded episodic index.
+        # Score both stores with the same event-cue lemma overlap so the
+        # competitively stronger, better time-bound trace supplies the date.
+        _plain_when = bool(re.match(r"^\s*(?:when|what\s+(?:year|date))\b", ql))
+        _ep_cues = set()
+        _ep_best = None
+        if _plain_when:
+            try:
+                from ..core.event_time import content_lemmas
+                _records = (self._all_episodic_records()
+                            if hasattr(self, "_all_episodic_records") else [])
+                _speaker_lemmas = set()
+                for _r in _records:
+                    _sb = str(_r.get("said_by") or "").strip().lower()
+                    if _sb:
+                        _speaker_lemmas.update(content_lemmas(_sb))
+                _ep_cues = set(content_lemmas(user_input)) - _speaker_lemmas
+                if _ep_cues:
+                    for _r in _records:
+                        _rd = _r.get("event_date") or _r.get("session_date")
+                        _rsd = _r.get("session_date")
+                        if _rd is None or not hasattr(_rd, "month"):
+                            continue
+                        if _q_mon and _rd.month != _MN[_q_mon.group(1)]:
+                            continue
+                        if _q_yr and _rd.year != int(_q_yr.group(1)):
+                            continue
+                        _rtxt = _r.get("text") or ""
+                        _rov = len(set(content_lemmas(_rtxt)) & _ep_cues)
+                        if _rov == 0:
+                            continue
+                        _rexp = 1 if (_rsd is not None
+                                      and hasattr(_rsd, "month")
+                                      and _rd != _rsd) else 0
+                        _rkey = (_rov, _rexp)
+                        if _ep_best is None or _rkey > _ep_best[0]:
+                            _ep_best = (_rkey, _rd, _rsd)
+            except Exception:
+                _ep_best = None
+
+        if not facts:
+            if _ep_best is not None:
+                return self._format_temporal_anchor_answer(
+                    _ep_best[1], _ep_best[2])
+            return None
+
         if _q_mon or _q_yr:
             def _in_scope(f):
                 d = getattr(f, "absolute_date", None)
@@ -1667,6 +1747,9 @@ class ReasoningMixin:
 
         facts = sorted(facts, key=_ov, reverse=True)
         if _ov(facts[0]) == 0:
+            if _ep_best is not None:
+                return self._format_temporal_anchor_answer(
+                    _ep_best[1], _ep_best[2])
             return None
         _top = _ov(facts[0])
         # Keep the HIGHEST-content-overlap fact as the date source. Do NOT
@@ -1831,7 +1914,19 @@ class ReasoningMixin:
 
         # "when" → report the (earliest) absolute date of the recalled event.
         best = facts[0]
-        dt = best.absolute_date
+        _use_ep = None
+        if _ep_best is not None:
+            try:
+                from ..core.event_time import content_lemmas
+                _fov = len(set(content_lemmas(best.object or "")) & _ep_cues)
+            except Exception:
+                _fov = _top
+            _bsd = getattr(best, "session_date", None)
+            _fexp = 1 if (_bsd is not None and best.absolute_date is not None
+                          and best.absolute_date != _bsd) else 0
+            if _ep_best[0] > (_fov, _fexp):
+                _use_ep = _ep_best
+        dt = _use_ep[1] if _use_ep is not None else best.absolute_date
         if dt is None:
             return None
         try:
@@ -1843,7 +1938,8 @@ class ReasoningMixin:
         # that session"), not only absolutely (Tulving's mental time
         # travel is anchor-relative). When the event date was resolved
         # from a relative phrase (absolute != session date), report both.
-        sdt = getattr(best, "session_date", None)
+        sdt = (_use_ep[2] if _use_ep is not None
+               else getattr(best, "session_date", None))
         if sdt is not None and dt is not None:
             try:
                 _delta = (sdt.date() - dt.date()).days
