@@ -1716,6 +1716,46 @@ class ReasoningMixin:
             except Exception:
                 _ep_best = None
 
+        # Explicitly stated durations in episodic facts ("I've known these
+        # friends for 4 years") answer a `how long has/have ...` question
+        # directly, instead of anchoring the session date of the mentioning
+        # turn and reporting an interval to now (Friedman 1993 event time).
+        if (re.search(r"\bhow\s+long\b", ql)
+                and not re.search(
+                    r"\bhow\s+long\s+(?:ago|has\s+it\s+been|until|before)\b",
+                    ql)
+                and not re.search(
+                    r"\bhow\s+long\s+(?:did|does)\s+(?:it|you|we|i)\s+"
+                    r"(?:take|spend)\b", ql)):
+            try:
+                from ..core.event_time import content_lemmas as _cl
+                _q_cues = set(_cl(user_input)) - {
+                    "long", "have", "had", "been", "much", "many"}
+                _dur_re = re.compile(
+                    r"\b(?:\d+|a|an|one|two|three|four|five|six|seven|eight|"
+                    r"nine|ten|eleven|twelve|several|couple(?:\s+of)?)\s+"
+                    r"(?:year|years|month|months|week|weeks|day|days)\b",
+                    re.I)
+                _best_dur = None
+                _best_key = (0, 0.0)
+                for _fl in self.hippocampal_buffer.facts.values():
+                    for _f in _fl:
+                        _ftxt = f"{_f.subject} {_f.predicate} {_f.object}"
+                        _dm = _dur_re.search(_f.object or _ftxt)
+                        if not _dm:
+                            continue
+                        _ov = len(_q_cues & set(_cl(_ftxt)))
+                        if _ov < 2:
+                            continue
+                        _fk = (_ov, getattr(_f, "confidence", 0.0))
+                        if _fk > _best_key:
+                            _best_key = _fk
+                            _best_dur = _dm.group(0)
+                if _best_dur:
+                    return _best_dur
+            except Exception:
+                pass
+
         if not facts:
             if _ep_best is not None:
                 return self._format_temporal_anchor_answer(

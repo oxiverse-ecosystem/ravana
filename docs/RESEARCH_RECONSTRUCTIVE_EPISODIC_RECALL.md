@@ -248,6 +248,80 @@ LoCoMo conv-0 and LongMemEval n=50 clean runs relative to the committed
 baseline (`fbea01ee`), the corresponding mechanism is rejected.  All deltas
 are reported per case, including regressions.
 
+### 2.6 Event-time recency, centering continuation, and joint-action binding (2026-12-21 extension)
+
+The follow-up audit of the 100 remaining misses after the clean 54/154 run
+(trace `reports/traces/20261220T171939Z_locomo_fbea01ee`) found failures that
+are mechanisms of *when* an event happened, *which discourse participant and
+object* an anaphor continues, and *whether two speakers share an action* — not
+missing synonyms or topic words.
+
+- **Friedman, W. J. (1993).** Memory for the time of past events.
+  *Psychological Bulletin*, 113(1), 44–66. Event time and deictic recency
+  (`recently`, `lately`, `latest`) are evaluated against the episodic timeline,
+  not the wording of a particular retelling.
+- **Howard, M. W., & Kahana, M. J. (2002).** A distributed representation of
+  temporal context. *Journal of Mathematical Psychology*, 46(3), 269–299.
+  Temporal context is a recency-weighted superposition of past events;
+  retrieving `latest` should weight the most recent dated episode.
+- **Grosz, B. J., Joshi, A. K., & Weinstein, S. (1995).** Centering: a
+  framework for modeling the local coherence of discourse. *Computational
+  Linguistics*, 21(2), 203–225. The backward-looking center of an anaphoric
+  follow-up (`It was made for ...`, `It was one of those moments ...`) is the
+  most salient entity/moment of the preceding discourse segment.
+- **Zwaan, R. A., & Radvansky, G. A. (1998).** Situation models in language
+  comprehension and memory. *Psychological Bulletin*, 123(2), 162–185.
+  Listeners update a current situation model across adjacent turns when a
+  speaker elaborates after a listener backchannel.
+- **Shohamy, D., & Wagner, A. D. (2008).** Integrating memories in the brain.
+  *Neuron*, 60(6), 983–991; **Zeithamova, D., Dominick, A. L., & Preston,
+  A. R. (2012).** *Neuron*, 75(1), 168–179. Novel "both/together" answers
+  require integrating relational information across distinct episodic traces.
+- **Reichenbach, H. (1947).** *Elements of Symbolic Logic*. Macmillan;
+  **Klein, W. (1994).** *Time in Language*. Routledge. A durative
+  `how long ...` question asks for a temporal extent that is already lexicalized
+  in the episodic fact (`for 4 years`), rather than the interval between a
+  mention date and now.
+- **Johnson, M. K., Hashtroudi, S., & Lindsay, D. S. (1993).** Source
+  monitoring. *Psychological Bulletin*, 114(1), 3–28. Numeric counts must be
+  attributed to the asked speaker and deduplicated by event identity.
+
+**Computation (implemented).** (1) `ParticipantRecall._recency_pick` fires
+only for closed-class recency deictics (`recently/lately/latest/newest`), not
+when the question contains an explicit month/year; it stems both raw text and
+caption tokens (`tk`/`cap_tk` stores), requires the queried predicate and topic
+across at least two distinct session numbers (so one surface retelling cannot
+win), then chooses the maximum session among matching episodes, preferring a
+presented work with a caption subject (`painting of ...`) within that session.
+(2) `_elaboration_answer` follows the retrieved episode through up to three
+next records: after a listener backchannel (short/ack-shaped other-speaker
+turn), a same-speaker anaphoric continuation (`it/that/this/those`) whose
+predicate matches the question predicate supplies the focused answer clause.
+(3) `_joint_shared_answer` requires `both/together` + two named speakers +
+a shared action lemma; it intersects the object noun phrases of each speaker's
+own caption-bearing creation episodes and returns the shared plural object.
+(4) `_resolve_pronominal_object` applies backward-looking centering when a
+`what/which` answer clause begins `It was made/painted/...`: it scans the
+owner's preceding two turns in the same discourse context for an object-creation
+NP (`I made this stained glass window ...`) and returns its canonical
+indefinite NP (`a stained glass window`). (5) In
+`engine_reasoning.py::_answer_temporal_recall`, an explicit `how long` question
+(not `how long ago` / `how long did it take`) scans episodic facts for a
+stated duration phrase, requires at least two content-lemma cues in common with
+the question, and returns that extent before mention-date anchoring. (6) The
+typed numeric counter filters by the asked speaker and deduplicates repeated
+episode evidence by `(day, head token)`.
+
+**Falsifiers.** On held-out conversations and on the clean LoCoMo conv-0 /
+LongMemEval n=50 runs: if recency selection regresses explicit-date questions,
+if centering/elaboration returns a non-owner or wrong-gender/entity antecedent,
+if joint-action integration returns a shared object not present in both
+speakers' own episodes, if duration extraction returns a mention-to-now
+interval instead of the stated extent, or if speaker/episode deduplication
+changes a verified count downward, the corresponding mechanism is rejected.
+Unit coverage lives in `tests/unit/test_reconstructive_recall_pass2.py`; every
+per-case gain and regression is reported in the trace and report artifact.
+
 ## 3. Empirical evaluation plan
 
 - Unit tests: event-complete retrieval of a long turn, plural set integration

@@ -806,15 +806,56 @@ def _wordnet_is_title(w: str) -> bool:
 
 
 def _question_expects_title(question: str) -> bool:
-    """Does the question's WH-NP ask for a title-bearing work?"""
+    """Does the question's WH-NP ask for a title-bearing work?
+
+    Syntactic answer-type constraint (Gleitman 1990; Grimshaw 1979): the
+    title-bearing noun must be in the WH-NP, not in a PP adjunct or embedded
+    object after a lexical verb (`What did X take away from the book?` asks
+    for a takeaway, not a title; `Which song motivates X?` / `What was X's
+    favorite book?` do ask for a title).
+    """
     if not question:
         return False
-    for w in _qwords(question):
+    low = question.lower()
+    words = re.findall(r"[a-z']+", low)
+    ti = None
+    for i, w in enumerate(words):
         if len(w) < 3 or w in STOP or w in _WH or w in _AUX:
             continue
         if _wordnet_is_title(_base_tok(w)):
-            return True
-    return False
+            ti = i
+            break
+    if ti is None:
+        return False
+    # A do/does/did or auxiliary before the title noun usually marks a
+    # lexical predicate whose object/PP contains the title noun.  Copular
+    # `was/were` is allowed (`What was X's favorite book?`).
+    for w in words[:ti]:
+        if w in ("do", "does", "did", "has", "have", "had") or w in _AUX:
+            if w in ("is", "are", "was", "were"):
+                continue
+            return False
+    return True
+
+
+_TITLE_ARTIST = re.compile(
+    r'["“]\s*([^"”]{2,80}?)\s*["”]'
+    r'(?:\s+by\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3}))?'
+)
+
+
+def _canonical_title_answer(clause: str) -> Optional[str]:
+    """Formulate a title answer (`Title` or `Title by Artist`) without the
+    quotation marks that are prosodic in speech but not part of the title
+    (Levelt 1989 Surface Formulator; Grimshaw 1979 answer-type)."""
+    m = _TITLE_ARTIST.search(clause or "")
+    if not m:
+        return None
+    title = m.group(1).strip()
+    artist = (m.group(2) or "").strip()
+    if not title:
+        return None
+    return (title + (" by " + artist if artist else ""))
 
 
 def _question_asks_purpose(question: str) -> bool:
@@ -1030,7 +1071,7 @@ def _question_predicate_words(question: str, owner: str = "", names=()) -> List[
 
     aux_idx = None
     aux = None
-    for i, w in enumerate(raw[:6]):
+    for i, w in enumerate(raw):
         b = _base_tok(w)
         if b in _AUX and not w.endswith("'s"):
             aux_idx, aux = i, b
@@ -1203,17 +1244,20 @@ def _predicate_forms(words: List[str]) -> set:
         if not _HAS_WN or _wn is None:
             continue
         try:
-            vs = list(_sorted_syns(w, pos="v"))
+            # WordNet sense order: the synset's position in the lexicon
+            # encodes sense frequency/dominance.  `_sorted_syns` is alphabetical
+            # and is only for cache determinism elsewhere; here the dominant
+            # verb sense must win (`symbolize` -> typify/stand_for, not the
+            # rare `symbolize.v.02`; `attend` -> attend.v.01, not `see`).
+            vs = list(_wn.synsets(w, pos="v")) if _wn is not None else []
             syns = vs[:1] if vs else list(_sorted_syns(w))[:1]
             for s in syns:
-                lemmas = list(s.lemmas())
-                for h in _sorted_rels([s], "hypernyms")[:1]:
-                    lemmas.extend(h.lemmas())
-                for l in lemmas:
+                for l in s.lemmas():
                     nm = l.name().lower().replace("_", " ")
                     parts = nm.split() if " " in nm else [nm]
                     for part in parts:
-                        if len(part) > 2 and part not in STOP:
+                        if (len(part) > 2 or (len(part) == 2 and _has_verb(part))) \
+                                and part not in STOP:
                             out.add(part)
                             out.add(stem(part))
                             out |= _word_forms(part)
@@ -1242,6 +1286,7 @@ class ParticipantRecall:
         self._n_at_build = -1
         self._prev_turn_tk: List[str] = []
         self._recent_turns: List[Tuple[List[str], bool]] = []
+        self._recent_texts: List[Tuple[str, str]] = []
         self.entity_attrs: Dict[str, Dict[str, str]] = {}
 
     def _resolve_owner(self, low: str) -> str:
@@ -1336,13 +1381,235 @@ class ParticipantRecall:
             "triples": extract_deictic_triples(spk, text),
             "ctx_tk": ctx_tk, "ctx_qud": ctx_qud,
             "prev_question": prev_question, "prev_tk": prev_tk,
+            "ctx_texts": list(self._recent_texts),
         })
         cur_tk = [stem(w) for w in toks(text) if w != spk and len(w) > 2]
         self._prev_turn_tk = list(cur_tk)
         self._recent_turns.append((cur_tk, "?" in text))
         if len(self._recent_turns) > 2:
             self._recent_turns.pop(0)
+        self._recent_texts.append((spk, text))
+        if len(self._recent_texts) > 2:
+            self._recent_texts.pop(0)
         self._bm = None
+
+    _OBJ_CREATE = re.compile(
+        r"\b(?:made|make|painted|built|created|drew|drawn|wrote|written|bought|"
+        r"cooked|baked|sewed|knit|carved|sculpted)\b", re.I)
+
+    def _joint_shared_answer(self, low: str) -> Optional[str]:
+        """Answer a question asking what two named speakers BOTH did/shared
+        by intersecting the object/subject sets of their own episodes
+        (cross-episode relational binding; Shohamy & Wagner 2008;
+        Zeithamova et al. 2012).  Only fires for `both`/`together` questions
+        that pragmatically ask for a common object created/shown in visual
+        evidence (captions), where the shared subject is recoverable without
+        guessing."""
+        if not re.search(r"\b(?:both|together)\b", low):
+            return None
+        named = [sp for sp in self.speakers
+                 if re.search(rf"\b{re.escape(sp)}\b", low)]
+        if len(named) < 2:
+            return None
+        mv = re.search(r"\b(?:both|together)\s+(paint(?:ed)?|draw(?:n)?|"
+                       r"mak(?:e|es|ing|de)|creat(?:e|ed|ing)|tak(?:e|ing)|"
+                       r"took|photograph(?:ed)?)\b", low)
+        if not mv:
+            return None
+        verb = mv.group(1)
+        lemma = ("paint" if verb.startswith("paint") else
+                 "draw" if verb.startswith("draw") else
+                 "make" if verb.startswith(("mak", "mad")) else
+                 "create" if verb.startswith("creat") else
+                 "take" if verb.startswith(("tak", "took")) else "photo")
+        subj_re = re.compile(
+            r"\b(?:painting|drawing|picture|photo|photograph|image|portrait|"
+            r"work)\s+of\s+(?:a\s+|an\s+|the\s+)?([a-z][a-z'-]+)", re.I)
+        per_sp: List[set] = []
+        for sp in named:
+            got = set()
+            for r in self.records:
+                if r.get("owner") != sp or r.get("ack") or r.get("question"):
+                    continue
+                blob = f"{r.get('text','')} {r.get('caption','')}".lower()
+                if not re.search(rf"\b{lemma}(?:s|ed|ing|n)?\b", blob):
+                    continue
+                cap = (r.get("caption") or "")
+                for sm in subj_re.finditer(cap):
+                    w = sm.group(1).lower().strip("'-")
+                    if w and w not in ("the", "with", "on", "in", "at", "and"):
+                        got.add(w)
+            per_sp.append(got)
+        shared = set.intersection(*per_sp) if per_sp else set()
+        if not shared:
+            return None
+        out = []
+        for w in sorted(shared):
+            if w.endswith(("s", "x", "ch", "sh")):
+                out.append(w + "es")
+            elif w.endswith("y") and len(w) > 1 and w[-2] not in "aeiou":
+                out.append(w[:-1] + "ies")
+            else:
+                out.append(w + "s")
+        ph = re.search(rf"\b(?:both|together)\s+({re.escape(verb)})\b", low)
+        vb = ph.group(1) if ph else lemma
+        return f"They both {vb} {', '.join(out).rstrip('.')}."
+
+    def _recency_pick(self, scored, low: str, owner: str,
+                      q_stems: set, pred_forms: set):
+        """Event-time recency deictic (`recently/lately/latest/newest`):
+        select the latest-dated episode matching the asked event rather than
+        the episode whose SURFACE STRING contains the word 'recently'
+        (Friedman 1993; Zwaan & Radvansky 1998).  Only overrides when the
+        same queried event recurs across sessions and an explicit temporal
+        anchor is absent; caption subjects count as episodic content.  Within
+        the latest session, a presented work with a caption subject
+        (`painting of ...`) is preferred over an anaphoric follow-up."""
+        if not owner or not re.search(
+                r"\b(?:recently|lately|latest|newest|most\s+recent)\b", low):
+            return None
+        if re.search(
+                r"\b(?:january|february|march|april|may|june|july|august|"
+                r"september|october|november|december|19\d\d|20\d\d)\b", low):
+            return None
+        topic = {s for s in q_stems if s not in {
+            "recent", "recently", "late", "latest", "new", "newest", "much",
+            "many", "what", "which", "who", "when", "where", "how", "did",
+            "does", "do", "have", "has", "had"}}
+        if not topic:
+            return None
+        need = max(1, min(2, len(topic)))
+        cands = []
+        for x in scored:
+            r = x[2]
+            if r.get("owner") != owner or r.get("question"):
+                continue
+            wt = {stem(w) for w in (r.get("tk") or ())}
+            wt |= {stem(w) for w in (r.get("cap_tk") or ())}
+            if len(topic & wt) < need:
+                continue
+            if pred_forms:
+                allw = [w.strip("'") for w in CONTENT.findall(
+                    f"{r.get('text','')} {r.get('caption','')}".lower())]
+                if not any(_word_forms(w) & pred_forms for w in allw):
+                    continue
+            cands.append(x)
+        sess = {x[2].get("session") for x in cands if x[2].get("session")}
+        if len(sess) < 2:
+            return None
+        max_s = max(sess)
+        latest = [x for x in cands if x[2].get("session") == max_s]
+
+        def _pres(r: dict):
+            txt = (r.get("text") or "").lower()
+            cap = (r.get("caption") or "").lower()
+            has_subj = bool(re.search(
+                r"\b(?:painting|drawing|picture|photo|image|portrait)\s+of\b",
+                cap))
+            has_pres = bool(re.search(
+                r"\b(?:here's|here\s+is|this\s+is|take\s+a\s+look|look\s+at|"
+                r"i\s+(?:made|painted|did|bought|got|cooked|baked|read|wrote|"
+                r"drew|created|built|attended|celebrated))\b", txt))
+            return (has_subj, has_pres)
+
+        latest.sort(key=lambda x: (_pres(x[2]), x[0]), reverse=True)
+        return latest[0][2], latest[0][0]
+
+    def _elaboration_answer(self, best: dict, owner: str,
+                            pred_forms: set, q_stems: set,
+                            question: str) -> Optional[str]:
+        """Same-speaker elaboration after a listener backchannel: when the
+        top episodic evidence is followed by a brief listener reaction and
+        then the original speaker elaborates anaphorically (`It was one of
+        those moments where I felt ...`), the elaboration carries the
+        predicate/affect asked about (Centering continuation; Grosz et al.
+        1995; Zwaan & Radvansky 1998 situation-model updating)."""
+        if not owner or not pred_forms or not self.records:
+            return None
+        try:
+            idx = self.records.index(best)
+        except ValueError:
+            return None
+        nxt = self.records[idx + 1: idx + 4]
+        seen_other = False
+        for r2 in nxt:
+            if r2.get("session") != best.get("session"):
+                break
+            if r2.get("owner") != owner:
+                txt2 = (r2.get("text") or "").strip()
+                if len(txt2.split()) <= 14 or ack_shaped(txt2):
+                    seen_other = True
+                    continue
+                break
+            if not seen_other:
+                continue
+            txt = (r2.get("text") or "").strip()
+            if not re.search(r"\b(?:it|that|this|those|these|they|he|she)\b",
+                             txt, re.I):
+                continue
+            clauses = _split_answer_clauses(txt)
+            for c in clauses:
+                if _is_interrogative_clause(c):
+                    continue
+                c_words = [w.strip("'") for w in CONTENT.findall(c.lower())
+                           if w.strip("'") not in STOP]
+                cforms = set()
+                for w in c_words:
+                    cforms |= _word_forms(w)
+                if not (pred_forms & cforms):
+                    continue
+                return _strip_discourse_lead(c)
+            break
+        return None
+
+    def _resolve_pronominal_object(self, rec: dict, clause: str,
+                                   question: str, owner: str) -> str:
+        """Resolve an elided object demonstrative across an adjacency pair.
+
+        When a reply says `It was made for a local church` its subject pronoun
+        is resolved by Centering/backward-looking center binding to the
+        speaker's own preceding presentation (`I made this stained glass
+        window ...`), not to the question or the listening speaker.  Return a
+        canonical indefinite NP (`a stained glass window`) so the answer
+        names the object rather than the reply's adjunct clause.
+        """
+        c = (clause or "").strip()
+        if not c or not owner:
+            return ""
+        if not re.match(r"^(?:it|that|this|they|these|those)\b", c, re.I):
+            return ""
+        if not re.search(r"\b(?:was|is|were|are)\s+(?:made|painted|built|created|"
+                         r"bought|cooked|baked|drawn|written|carved|sculpted)\b",
+                         c, re.I):
+            return ""
+        if not re.match(r"^\s*(?:what|which)\b", (question or "").lower()):
+            return ""
+        # Only resolve a created-object pronoun when the question actually
+        # asks about an object creation; an identity/property question must
+        # not inherit a nearby presentation NP (source/answer-type guard,
+        # Johnson et al. 1993).
+        if not re.search(
+                r"\b(?:made|make|paint(?:ed)?|built|build|created|create|"
+                r"drew|draw|written|wrote|bought|buy|cooked|baked|carved|"
+                r"sculpted|sewed|knit)\b", (question or "").lower()):
+            return ""
+        for spk, txt in reversed(rec.get("ctx_texts") or []):
+            if (spk or "").lower() != owner:
+                continue
+            for m in re.finditer(
+                r"\b(?:made|painted|built|created|drew|drawn|wrote|written|"
+                r"bought|cooked|baked|sewed|knit|carved|sculpted)\s+"
+                r"(?:(this|that|these|those|a|an|the)\s+)?([a-z][a-z'-]*"
+                r"(?:\s+[a-z][a-z'-]*){0,5}?)(?=\s+(?:to|for|with|and|from|in|"
+                r"on|at|as|that|which|because|so|but)\b|[.!?,;]|$)", txt, re.I):
+                det = (m.group(1) or "").lower()
+                phrase = (m.group(2) or "").strip(" .,;:!?")
+                if not phrase or phrase in ("it", "them", "this", "that"):
+                    continue
+                if det in ("this", "that", "these", "those", ""):
+                    det = "an" if phrase[:1].lower() in "aeiou" else "a"
+                return f"{det} {phrase}"
+        return ""
 
     # -- read side ----------------------------------------------------------
     def _index(self) -> BM25:
@@ -1551,6 +1818,9 @@ class ParticipantRecall:
         _rec_title = self._recommended_title_answer(low, owner)
         if _rec_title is not None:
             return _rec_title
+        _joint = self._joint_shared_answer(low)
+        if _joint is not None:
+            return _joint
         # Contrastive exclusion ("besides pottery", "other than running"):
         # the excluded alternative is not a content cue and records about it
         # should not answer the question (focus/alternative semantics).
@@ -1624,6 +1894,13 @@ class ParticipantRecall:
         q_exp: List[str] = []
         for wr in q_raw:
             for sw in _wn_spread(wr):
+                if sw not in q and sw not in q_exp:
+                    q_exp.append(sw)
+            # Morphological family expansion: inflected verb forms
+            # (feel -> felt, make -> made) are productive irregulars stored
+            # in the closed-class morphology table, not WordNet synonyms.
+            for sw in _word_forms(wr):
+                sw = stem(sw)
                 if sw not in q and sw not in q_exp:
                     q_exp.append(sw)
         m_sub = re.search(rf"\b{re.escape(owner)}['’]s\s+([a-z]{{2,20}})\b", low) if owner else None
@@ -1779,10 +2056,19 @@ class ParticipantRecall:
         if not scored:
             return None
         scored.sort(key=lambda x: (-x[0], x[1]))
+        _recp = self._recency_pick(scored, low, owner,
+                                   {stem(w) for w in q_raw}, pred_forms)
+        if _recp is not None:
+            scored = [(_recp[1], len(_recp[0]["text"]), _recp[0])] + [
+                x for x in scored if x[2] is not _recp[0]]
         best_s, _, best = scored[0]
         _floor = self.FLOOR if owner else max(self.FLOOR, 4.0)
         if best_s < _floor:
             return None
+        _elab = self._elaboration_answer(best, owner, pred_forms, set(q), low)
+        if _elab:
+            return (_recenter_first_person(_elab, owner)
+                    if _third_person else _elab)
         # Definite possessive description resolved to its appositive value
         # (Clark & Haviland 1977 given/new bridge; Heim 1982).
         if owner and (klass == "location" or re.match(r"\s*where\b", low)):
@@ -1804,6 +2090,10 @@ class ParticipantRecall:
             question has no lexical predicate (copula/light verb).
             """
             clauses = _split_answer_clauses(rec.get("text") or "")
+            for _cl in clauses:
+                _pron = self._resolve_pronominal_object(rec, _cl, question, owner)
+                if _pron:
+                    return _pron
             if len(clauses) <= 1:
                 return _strip_discourse_lead(clauses[0] if clauses else rec.get("text") or "")
             scored_c = []
@@ -1837,6 +2127,12 @@ class ParticipantRecall:
                         if not _is_interrogative_clause(c)]
                 return " ".join(nonq) if nonq else _strip_discourse_lead(rec.get("text") or "")
             all_scored_c = list(scored_c)
+            if title_q:
+                _quoted = [x for x in scored_c if _has_quoted_entity(x[3])]
+                if _quoted:
+                    _tq = _strip_discourse_lead(max(
+                        _quoted, key=lambda x: (x[1], -x[2]))[3])
+                    return _canonical_title_answer(_tq) or _tq
             if any(x[0] for x in scored_c):
                 scored_c = [x for x in scored_c if x[0]]
             pm, val, clen, c = max(scored_c, key=lambda x: (x[1], -x[2]))

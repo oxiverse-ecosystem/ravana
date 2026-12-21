@@ -675,22 +675,31 @@ class MemoryMixin:
         # answered 3, because every occurrence in the store was counted regardless
         # of when it happened. The bound is grammatical — a numeral inside a
         # temporal prepositional phrase — not topical vocabulary.
+        # Event metadata per occurrence identity (engram, utterance): the
+        # conversation/session date and the speaker who asserted it.  The same
+        # memory file can be mentioned across several turns of one conversation
+        # session (an event and its later elaboration), so identity has to be
+        # grounded in the speaker+session episode (Kahneman, Treisman & Gibbs
+        # 1992 object files; Tulving 1983 encoding specificity), not just the
+        # raw utterance text.
+        _fact_meta = {}
+        for _f in (getattr(buf, "_all_facts", None) or []):
+            _d = (getattr(_f, "absolute_date", None)
+                  or getattr(_f, "session_date", None))
+            _spk = (getattr(_f, "said_by", "") or "").strip().lower()
+            _k = (getattr(_f, "engram_id", None),
+                  (getattr(_f, "object", "") or "").lower().strip())
+            if _d is not None or _spk:
+                _fact_meta[_k] = (_d, _spk)
         _bound = re.search(
             r"\b(before|after|in|during|since)\s+((?:19|20)\d{2})\b",
             user_input or "", re.I)
         if _bound:
             _rel, _yr = _bound.group(1).lower(), int(_bound.group(2))
-            _date_of = {}
-            for _f in (getattr(buf, "_all_facts", None) or []):
-                _d = (getattr(_f, "absolute_date", None)
-                      or getattr(_f, "session_date", None))
-                if _d is None:
-                    continue
-                _date_of[(getattr(_f, "engram_id", None),
-                          (getattr(_f, "object", "") or "").lower().strip())] = _d
 
             def _in_scope(_item) -> bool:
-                _d = _date_of.get(_item[0])
+                _meta = _fact_meta.get(_item[0])
+                _d = _meta[0] if _meta else None
                 if _d is None:
                     return False
                 if _rel == "before":
@@ -758,12 +767,58 @@ class MemoryMixin:
                      or ((_head.split() or [""])[-1].strip(".,;:!?")))
         if not _head_tok:
             return None
+        _alt = _head_tok[:-1] if _head_tok.endswith("s") else _head_tok + "s"
+        # Source attribution: when the question names a dialogue participant,
+        # only that speaker's own episodes count (Johnson 1993 source
+        # monitoring).  A second speaker's turn about their own outing is not
+        # evidence that the named participant did it.
+        _asked_spk = ""
+        try:
+            _spks = getattr(self, "_dialogue_speakers", None) or set()
+            _ql = (user_input or "").lower()
+            for _sp in sorted(str(x).lower() for x in _spks):
+                if re.search(rf"\b{re.escape(_sp)}\b", _ql):
+                    _asked_spk = _sp
+                    break
+        except Exception:
+            _asked_spk = ""
+        if _asked_spk:
+            _filtered_occ = []
+            for _item in occ:
+                _meta = _fact_meta.get(_item[0])
+                if _meta and _meta[1] and _meta[1] != _asked_spk:
+                    continue
+                _filtered_occ.append(_item)
+            occ = _filtered_occ
+        # Episode-coreference dedupe: multiple turns in the same session that
+        # describe the same event ("we went to the beach recently" followed by
+        # "seeing my kids' faces so happy at the beach ...") share one
+        # calendar-day identity for that restrictor, so they count once; a
+        # separate session/day mentioning it is a second occurrence.
+        _cluster_rows = []
+        _seen_day = set()
+        for _item in occ:
+            _txt = str(_item[1]).lower()
+            if _head_tok in _txt or (_alt and _alt in _txt):
+                _meta = _fact_meta.get(_item[0])
+                _d = _meta[0] if _meta else None
+                if _d is not None:
+                    try:
+                        _day = _d.date() if hasattr(_d, "date") else _d
+                    except Exception:
+                        _day = None
+                    _key = (_day, _head_tok)
+                    if _day is not None and _key in _seen_day:
+                        continue
+                    if _day is not None:
+                        _seen_day.add(_key)
+            _cluster_rows.append(_item)
+        occ = _cluster_rows
         out = evaluate_cardinality(plan, occ, match=_head_tok)
         if not (out.bound and out.value.n >= 2) and len(_head_tok) > 3:
             # A count phrase is usually plural in the question and singular in the
             # record ("charity events" vs "a charity event"): try the other number
             # before giving up. Morphology, not a vocabulary list.
-            _alt = _head_tok[:-1] if _head_tok.endswith("s") else _head_tok + "s"
             _alt_out = evaluate_cardinality(plan, occ, match=_alt)
             if _alt_out.bound and _alt_out.value.n >= 2:
                 out = _alt_out

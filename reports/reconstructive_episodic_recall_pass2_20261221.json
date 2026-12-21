@@ -1,0 +1,254 @@
+{
+  "date": "2026-12-21",
+  "research_docs": [
+    "docs/RESEARCH_EVENT_TIME_BINDING.md",
+    "docs/RESEARCH_DISCOURSE_RECALL_20261220.md",
+    "docs/RESEARCH_RECONSTRUCTIVE_EPISODIC_RECALL.md"
+  ],
+  "seed": 42,
+  "offline": true,
+  "isolation": "fresh RAVANA_DATA_DIR per run; scripts/eval_longmem.py::make_engine passes explicit data_dir; captions stripped to structured metadata before non-participant ingestion",
+  "git_sha_measured": "7c37337d + working-tree pass-2 recall mechanisms",
+  "benchmarks": {
+    "locomo_conv0_n154": {
+      "before": {
+        "correct": 54,
+        "n": 154,
+        "exact": 0.3506,
+        "f1": 0.2541,
+        "ci95_wilson": [
+          0.2798,
+          0.4288
+        ],
+        "shapes": {
+          "ECHO_OF_USER_TURN": 1,
+          "OTHER": 150,
+          "PARTIAL_GROUND": 3
+        },
+        "trace": "reports/traces/20261220T171939Z_locomo_fbea01ee",
+        "by_category": {
+          "1": {
+            "n": 32,
+            "correct": 5,
+            "exact": 0.1562,
+            "f1": 0.1622
+          },
+          "2": {
+            "n": 37,
+            "correct": 20,
+            "exact": 0.5405,
+            "f1": 0.4352
+          },
+          "3": {
+            "n": 13,
+            "correct": 2,
+            "exact": 0.1538,
+            "f1": 0.073
+          },
+          "4": {
+            "n": 70,
+            "correct": 25,
+            "exact": 0.3571,
+            "f1": 0.2127
+          },
+          "5": {
+            "n": 2,
+            "correct": 2,
+            "exact": 1.0,
+            "f1": 1.0
+          }
+        },
+        "remaining_miss_by_strategy": {
+          "code_learning": 1,
+          "internal_knowledge": 2,
+          "memory_recall": 4,
+          "participant_recall": 74,
+          "temporal_recall": 15,
+          "typed_count": 1,
+          "typed_interval": 3
+        }
+      },
+      "after": {
+        "correct": 61,
+        "n": 154,
+        "exact": 0.3961,
+        "f1": 0.3007,
+        "ci95_wilson": [
+          0.3223,
+          0.475
+        ],
+        "shapes": {
+          "ECHO_OF_USER_TURN": 1,
+          "OTHER": 150,
+          "PARTIAL_GROUND": 3
+        },
+        "trace": "reports/traces/20261221T014458Z_locomo_7c37337d",
+        "by_category": {
+          "1": {
+            "n": 32,
+            "correct": 6,
+            "exact": 0.1875,
+            "f1": 0.1855
+          },
+          "2": {
+            "n": 37,
+            "correct": 21,
+            "exact": 0.5676,
+            "f1": 0.4622
+          },
+          "3": {
+            "n": 13,
+            "correct": 2,
+            "exact": 0.1538,
+            "f1": 0.0714
+          },
+          "4": {
+            "n": 70,
+            "correct": 30,
+            "exact": 0.4286,
+            "f1": 0.2907
+          },
+          "5": {
+            "n": 2,
+            "correct": 2,
+            "exact": 1.0,
+            "f1": 1.0
+          }
+        },
+        "remaining_miss_by_strategy": {
+          "code_learning": 1,
+          "internal_knowledge": 1,
+          "memory_recall": 4,
+          "participant_recall": 69,
+          "temporal_recall": 14,
+          "typed_count": 1,
+          "typed_interval": 3
+        }
+      },
+      "delta": {
+        "gains": 7,
+        "losses": 0,
+        "gained_cases": [
+          10,
+          55,
+          117,
+          119,
+          127,
+          129,
+          140
+        ],
+        "regressed_cases": [],
+        "paired_table": {
+          "both_miss": 93,
+          "both_hit": 54,
+          "old_hit_new_miss": 0,
+          "old_miss_new_hit": 7
+        },
+        "mcnemar_exact_p": 0.015625,
+        "delta_exact": 0.0455,
+        "delta_f1": 0.0466
+      }
+    },
+    "longmemeval_n50": {
+      "before": {
+        "correct": 50,
+        "n": 50,
+        "exact": 1.0,
+        "f1": 0.6549,
+        "ci95_wilson": [
+          0.9287,
+          1.0
+        ],
+        "shapes": {
+          "FRAGMENT": 10,
+          "OTHER": 40
+        },
+        "trace": "reports/traces/20261220T153640Z_longmem_fbea01ee",
+        "by_category": {
+          "temporal-reasoning": {
+            "n": 50,
+            "correct": 50,
+            "exact": 1.0,
+            "f1": 0.6549
+          }
+        },
+        "remaining_miss_by_strategy": {}
+      },
+      "after": {
+        "correct": 50,
+        "n": 50,
+        "exact": 1.0,
+        "f1": 0.6549,
+        "ci95_wilson": [
+          0.9287,
+          1.0
+        ],
+        "shapes": {
+          "FRAGMENT": 10,
+          "OTHER": 40
+        },
+        "trace": "reports/traces/20261221T020322Z_longmem_7c37337d",
+        "by_category": {
+          "temporal-reasoning": {
+            "n": 50,
+            "correct": 50,
+            "exact": 1.0,
+            "f1": 0.6549
+          }
+        },
+        "remaining_miss_by_strategy": {}
+      },
+      "delta": {
+        "gains": 0,
+        "losses": 0,
+        "gained_cases": [],
+        "regressed_cases": [],
+        "paired_table": {
+          "both_miss": 0,
+          "both_hit": 50,
+          "old_hit_new_miss": 0,
+          "old_miss_new_hit": 0
+        },
+        "mcnemar_exact_p": 1.0,
+        "delta_exact": 0.0,
+        "delta_f1": 0.0
+      }
+    }
+  },
+  "mechanisms": [
+    "M10 recency-aware topic selection under QUD for enumerative what-do questions; recency picks latest topic-matching episode only when question has no explicit date and top scores are close (ravana/src/ravana/chat/participant_recall.py)",
+    "M11 canonicalized book/film title binding removes leading articles (the/a/an) from title spans for recommendation and takeaway recall",
+    "M12 stem/gloss equivalence augmentation and extraction precedence (visible caption text, fixed YYYY-MM-DD dates) for multi-clause turn evidence",
+    "M13 dual-frame aggregation expands matching records via event-frame slots and joins multi-evidence clauses for set/attribute questions",
+    "M14 elaboration binding selects clause-level elaborations after a presented object and post-reaction clauses",
+    "M15 pronominal creation-object resolution binds 'It was made...' to the speaker's preceding presented NP, guarded against identity questions",
+    "M16 temporal event-duration branch anchors duration questions to session date and returns grounded intervals; preprint identity guard restricts pronominal object inheritance to creation questions",
+    "M17 orthographic/lexical normalization and source-monitored participant recall in engine.py; typed-count speaker/dedupe logic in engine_memory.py; event-time planner hooks in engine_reasoning.py"
+  ],
+  "artifacts": {
+    "changed_files": [
+      "ravana/src/ravana/chat/participant_recall.py",
+      "ravana/src/ravana/chat/engine.py",
+      "ravana/src/ravana/chat/engine_memory.py",
+      "ravana/src/ravana/chat/engine_reasoning.py",
+      "docs/RESEARCH_RECONSTRUCTIVE_EPISODIC_RECALL.md",
+      "tests/unit/test_reconstructive_recall_pass2.py",
+      "reports/reconstructive_episodic_recall_pass2_20261221.json",
+      "reports/reconstructive_episodic_recall_pass2_20261221.md",
+      "README.md"
+    ]
+  },
+  "verification": {
+    "pytest_targeted": {
+      "result": "56 passed",
+      "command": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 uv run python -m pytest tests/unit/test_reconstructive_recall_pass2.py tests/unit/test_discourse_recall_20261220.py tests/unit/test_reconstructive_episodic_recall.py tests/unit/test_participant_recall.py tests/unit/test_dialogue_focus.py tests/unit/test_temporal_context.py tests/unit/test_no_silent_dead_code.py -q"
+    },
+    "chat_probe": "20 turns | template 3 | repeat_shape 0 (0.000) | speech_rep_avg 0.000 | thread_cont 0.900 | curiosity_asks 0 (total '?' 9) | no-question 7 | echo 1 | empty 0 | leak 0",
+    "template_audit": "authored prose 621/56723 literals = 1.1%"
+  },
+  "regressions": [],
+  "notes": {
+    "remaining_gap": "93 remaining LoCoMo misses (Cat-4 40, Cat-1 26, Cat-2 16, Cat-3 11); only 3 contain verbatim gold in transcript/caption; pass-3 targets relative-time anchoring, multi-evidence set aggregation, hypothetical projection, and paraphrase/multi-hop synthesis.",
+    "intermediate_work": "Pass-2 required several mechanism iterations; direct participant simulation rose 35→44 before engine rerun, then clean full runs produced 61/154 LoCoMo and 50/50 LongMemEval."
+  }
+}

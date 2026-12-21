@@ -10859,7 +10859,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # answers / ordering) already exists. Hypotheticals and causal questions
         # are deferred for the same reason: they need inference, not a span.
         if re.match(r"(?i)^\s*(when|what\s+date|which\s+date|what\s+year|which\s+year|"
-                    r"what\s+day|which\s+day|how\s+long|how\s+many|how\s+often|"
+                    r"what\s+day|which\s+day|how\s+long|how\s+many|"
                     r"how\s+soon|how\s+much\s+time)\b", q):
             return None
         if re.match(r"(?i)^\s*(would|should|could|is\s+it\s+likely)\b", q):
@@ -10910,65 +10910,74 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         """
         # Clear any stale web-evidence payload from a prior early-return turn.
         self._pending_web_evidence = None
+        # Internal compound sub-queries are part of answering the CURRENT turn,
+        # not new evidence turns.  `web_learning._compound_answer` routes each
+        # sub-question back through process_turn; without this guard those
+        # sub-questions were ingested as fresh participant turns (22 extra
+        # records in LoCoMo conv-0, which polluted BM25 idf/document stats and
+        # reset caption/flag state for the outer turn).
+        _compound_sub = bool(getattr(self, "_in_compound", False))
         # Multimodal situation-model caption marker (`[image: ...] text`):
         # strip it before any router parses the turn, but retain the caption
         # for the participant-scoped episodic index (Zwaan & Radvansky 1998;
         # Clark 1996).  Non-visual turns leave this empty.
-        self._pending_turn_caption = ""
-        # A transcript line may arrive as `Speaker: [image: ...] text`; detect
-        # the marker both at the start and immediately after the speaker label,
-        # then put the speaker label back so downstream ingestion still sees a
-        # clean `Speaker: text` turn (caption is structured metadata, not text).
-        _cap_m = re.match(
-            r"^(?P<prefix>\s*[A-Z][a-z]{1,20}:\s+)?\[image:\s*(?P<cap>.+?)\]\s*(?P<rest>.*)$",
-            user_input or "", re.DOTALL | re.IGNORECASE)
-        if _cap_m:
-            self._pending_turn_caption = _cap_m.group("cap").strip()
-            _prefix = _cap_m.group("prefix") or ""
-            user_input = (_prefix + _cap_m.group("rest").lstrip()).strip()
-        # Reset per-turn participant-record flag (set by wrapper ingestion).
-        self._participant_turn_recorded = False
+        if not _compound_sub:
+            self._pending_turn_caption = ""
+            # A transcript line may arrive as `Speaker: [image: ...] text`; detect
+            # the marker both at the start and immediately after the speaker label,
+            # then put the speaker label back so downstream ingestion still sees a
+            # clean `Speaker: text` turn (caption is structured metadata, not text).
+            _cap_m = re.match(
+                r"^(?P<prefix>\s*[A-Z][a-z]{1,20}:\s+)?\[image:\s*(?P<cap>.+?)\]\s*(?P<rest>.*)$",
+                user_input or "", re.DOTALL | re.IGNORECASE)
+            if _cap_m:
+                self._pending_turn_caption = _cap_m.group("cap").strip()
+                _prefix = _cap_m.group("prefix") or ""
+                user_input = (_prefix + _cap_m.group("rest").lstrip()).strip()
+            # Reset per-turn participant-record flag (set by wrapper ingestion).
+            self._participant_turn_recorded = False
         # Per-turn appraisal flag: cleared here, set by the correction detector.
         self._last_turn_was_correction = False
         self._last_turn_correction_severity = 0.0
-        # Phase 43: settle the question asked last turn BEFORE this one is read.
-        try:
-            self._resolve_pending_ask(user_input)
-        except Exception:
-            pass
-        # ── Reference resolution BEFORE any router sees the text (Phase 39) ──
-        # "how old is he?" must reach the routers as "how old is biscuit?", else
-        # the pronoun is parsed as a content word. Fail-open in BOTH directions:
-        # a resolver error must never take a turn down, and partial engines built
-        # by tests (which bind only some mixins) do not have the method at all --
-        # that AttributeError took four CI shards down when this was a bare call.
-        _resolver = getattr(self, "_resolve_references", None)
-        if _resolver is not None:
+        if not _compound_sub:
+            # Phase 43: settle the question asked last turn BEFORE this one is read.
             try:
-                user_input = _resolver(user_input)
+                self._resolve_pending_ask(user_input)
             except Exception:
                 pass
-        # ── Episodic ingestion BEFORE any early return ──────────────────────
-        # Assertions must be encoded regardless of which router answers the turn.
-        # Previously this ran at the tail of _process_turn_impl (after ~20 early
-        # returns), so a statement intercepted by a typed-time handler (e.g.
-        # "...had to book three months in advance." answered as typed_duration)
-        # was never stored. Session-date markers are metadata, not assertions.
-        try:
-            _skip_marker = bool(re.match(
-                r"^\s*\(?\s*session\s+\d+\s*[,:]?\s*dated\s+.+\)?\s*$",
-                user_input or "", re.IGNORECASE))
-            if not _skip_marker:
-                self._ingest_episodic(user_input)
-        except Exception:
-            pass
-        # ── Participant-scoped turn ingestion BEFORE any early return ───────
-        # Every `Speaker: text` utterance is evidence about that speaker even
-        # if a social/empathy/typed router short-circuits the response path.
-        try:
-            self._ingest_participant_turn(user_input)
-        except Exception:
-            pass
+            # ── Reference resolution BEFORE any router sees the text (Phase 39) ──
+            # "how old is he?" must reach the routers as "how old is biscuit?", else
+            # the pronoun is parsed as a content word. Fail-open in BOTH directions:
+            # a resolver error must never take a turn down, and partial engines built
+            # by tests (which bind only some mixins) do not have the method at all --
+            # that AttributeError took four CI shards down when this was a bare call.
+            _resolver = getattr(self, "_resolve_references", None)
+            if _resolver is not None:
+                try:
+                    user_input = _resolver(user_input)
+                except Exception:
+                    pass
+            # ── Episodic ingestion BEFORE any early return ──────────────────────
+            # Assertions must be encoded regardless of which router answers the turn.
+            # Previously this ran at the tail of _process_turn_impl (after ~20 early
+            # returns), so a statement intercepted by a typed-time handler (e.g.
+            # "...had to book three months in advance." answered as typed_duration)
+            # was never stored. Session-date markers are metadata, not assertions.
+            try:
+                _skip_marker = bool(re.match(
+                    r"^\s*\(?\s*session\s+\d+\s*[,:]?\s*dated\s+.+\)?\s*$",
+                    user_input or "", re.IGNORECASE))
+                if not _skip_marker:
+                    self._ingest_episodic(user_input)
+            except Exception:
+                pass
+            # ── Participant-scoped turn ingestion BEFORE any early return ───────
+            # Every `Speaker: text` utterance is evidence about that speaker even
+            # if a social/empathy/typed router short-circuits the response path.
+            try:
+                self._ingest_participant_turn(user_input)
+            except Exception:
+                pass
         # ── Turn boundary instrumentation BEFORE any early return ───────────
         # The spike log and turn counter belong to the WRAPPER. Social replies,
         # relation questions, compound/curiosity/sense answers and the other
