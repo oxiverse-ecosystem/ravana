@@ -10884,14 +10884,33 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     r"how\s+soon|how\s+much\s+time)\b", q):
             return None
         if re.match(r"(?i)^\s*(would|should|could|is\s+it\s+likely)\b", q):
-            return self._participant_recall_index().simulate_hypothetical(q)
+            _idx0 = self._participant_recall_index()
+            _hyp = _idx0.simulate_hypothetical(q)
+            try:
+                if _hyp:
+                    self._last_recall = {"path": "participant_recall",
+                                         "branch": "hypothetical",
+                                         "reply": str(_hyp)[:120]}
+            except Exception:
+                pass
+            return _hyp
         if re.match(r"(?i)^\s*(will|why)\b", q):
             return None
         # A yes/no question expects a truth value, not a supporting span.
         # `answer()` first runs source-monitoring polar verification
         # (Johnson 1993) and returns `Yes`/`No` only when self-attribution
         # supports it; otherwise it falls through to the normal span path.
-        return self._participant_recall_index().answer(q)
+        _idx = self._participant_recall_index()
+        _ans = _idx.answer(q)
+        # STAGE-0 EVIDENCE: carry the branch / winner / margin into the trace, so
+        # a miss is attributable and a fix can be shown to fire.
+        try:
+            _ev = getattr(_idx, "last_evidence", None)
+            if _ev:
+                self._last_recall = _ev
+        except Exception:
+            pass
+        return _ans
 
     def record_assistant_turn(self, text: str) -> None:
         """Record an assistant-side history turn without polluting the user episodic buffer.
@@ -11397,6 +11416,29 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                                 _known = re.sub(
                                     r"^\s*(?:according\s+to\s+[^,]+,\s*|per\s+[^,]+,\s*|"
                                     r"from\s+the\s+web,?\s*)", "", _known, flags=re.I)
+                        # STAGE 4a (docs/PLAN_LOCOMO_GAP.md §5): a WHY-hedge may
+                        # only be followed by a claim that states a REASON.
+                        # Measured: all five why-failures appended an unrelated
+                        # fact ("Melanie is important.") after "don't know why",
+                        # while the real reason was already ingested in 4 of 5
+                        # (BRAIN_SOURCE_AND_REASON.md §0). Flag default-OFF until
+                        # the paired run shows it deletes wrong claims and moves
+                        # nothing else.
+                        if (_known and os.environ.get("RAVANA_CAUSE_GATE", "0") == "1"
+                                and re.match(r"(?i)^\s*why\b", user_input or "")):
+                            try:
+                                from ravana.chat.cause_marker import has_cause_marker
+                                _keep_claim = has_cause_marker(_known)
+                            except Exception:
+                                _keep_claim = True
+                            if not _keep_claim:
+                                _known = ""
+                            try:
+                                self._last_recall = dict(
+                                    getattr(self, "_last_recall", None) or {},
+                                    cause_gate=("kept" if _keep_claim else "deleted"))
+                            except Exception:
+                                pass
                         _known_is_uncertain = bool(_known and re.search(
                             r"\b(?:i'm not sure|i don't know|not sure about|don't have a clear read)\b",
                             _known, re.I))

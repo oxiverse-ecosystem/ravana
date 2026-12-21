@@ -1553,6 +1553,21 @@ class ParticipantRecall:
         self._recent_turns: List[Tuple[List[str], bool]] = []
         self._recent_texts: List[Tuple[str, str]] = []
         self.entity_attrs: Dict[str, Dict[str, str]] = {}
+        # STAGE-0 EVIDENCE (docs/PLAN_LOCOMO_GAP.md §5): WHAT answered and WHY.
+        # The trace recorded only the strategy label, so a miss could not be
+        # attributed to a branch, a turn or a scoring margin — and a fix could
+        # not be shown to fire. Written at every return of `answer()`; copied
+        # into `engine._last_recall` by `_participant_recall_answer`.
+        self.last_evidence: Dict[str, object] = {}
+
+    def _ev(self, branch: str, **kw) -> None:
+        """Record the answering branch and its evidence. Never raises."""
+        try:
+            ev: Dict[str, object] = {"path": "participant_recall", "branch": branch}
+            ev.update(kw)
+            self.last_evidence = ev
+        except Exception:
+            pass
 
     def _resolve_owner(self, low: str) -> str:
         """Resolve the participant a question is about from surface syntax.
@@ -2072,6 +2087,7 @@ class ParticipantRecall:
 
     def answer(self, question: str) -> Optional[str]:
         if not self.records:
+            self._ev("empty_index")
             return None
         low = question.lower()
         owner = self._resolve_owner(low)
@@ -2087,12 +2103,15 @@ class ParticipantRecall:
                     _names.add(w)
         _polar = self._verify_polar(question, low, owner, _names)
         if _polar is not None:
+            self._ev("polar", owner=owner, reply=_polar[:80])
             return _polar
         _rec_title = self._recommended_title_answer(low, owner)
         if _rec_title is not None:
+            self._ev("title", owner=owner, reply=_rec_title[:80])
             return _rec_title
         _joint = self._joint_shared_answer(low)
         if _joint is not None:
+            self._ev("joint", owner=owner, reply=_joint[:80])
             return _joint
         # Contrastive exclusion ("besides pottery", "other than running"):
         # the excluded alternative is not a content cue and records about it
@@ -2480,7 +2499,28 @@ class ParticipantRecall:
                 x for x in scored if x[2] is not _recp[0]]
         best_s, _, best = scored[0]
         _floor = self.FLOOR if owner else max(self.FLOOR, 4.0)
+        # STAGE-0: the winner, the runner-up and the margin are what a miss has
+        # to be explained by. `margin` is the accept rule the plan replaces
+        # (today a single shared stem can win with no separation at all).
+        _run_s = scored[1][0] if len(scored) > 1 else 0.0
+        self._ev(
+            "scored",
+            owner=owner,
+            class_hit=bool(klass),
+            n_pool=len(pool),
+            n_candidates=len(scored),
+            best_s=round(float(best_s), 3),
+            runner_up_s=round(float(_run_s), 3),
+            margin=round(float(best_s) - float(_run_s), 3),
+            winner_text=str(best.get("text") or "")[:200],
+            winner_session=int(best.get("session") or 0),
+            winner_date=str(best.get("date") or ""),
+            winner_said_by=str(best.get("owner") or ""),
+            captioned=bool(best.get("caption")),
+        )
         if best_s < _floor:
+            self._ev("below_floor", owner=owner, best_s=round(float(best_s), 3),
+                     floor=round(float(_floor), 3), n_pool=len(pool))
             return None
         # Joint self-description across two named speakers ("How do X and Y
         # describe ...?") is co-constructed in alternating turns (Clark &
@@ -2651,34 +2691,49 @@ class ParticipantRecall:
         # topic-word list; single-winner questions still return one event.
         cap_ans = _caption_answer(best, low)
         if cap_ans:
+            self._ev("caption", owner=owner, reply=str(cap_ans)[:120],
+                     winner_text=str(best.get("text") or "")[:160])
             return cap_ans
         _set_valued = _is_set_valued_question(low, owner, _names)
         if _set_valued and len(scored) > 1:
             _min_keep = max(self.FLOOR, 0.55 * best_s)
             selected: List[str] = [_focus_clause(best)]
             sel_sets: List[set] = [{stem(w) for w in toks(selected[0])}]
+            _blocked_by = ""
             for sc_i, _, rec_i in scored[1:10]:
                 if sc_i < _min_keep or len(selected) >= 3:
+                    _blocked_by = ("cap3" if len(selected) >= 3 else "min_keep")
                     break
                 txt_i = _focus_clause(rec_i)
                 low_i = txt_i.lower()
                 if any(low_i in s.lower() or s.lower() in low_i for s in selected):
+                    _blocked_by = _blocked_by or "substring_dup"
                     continue
                 tk_i = {stem(w) for w in toks(txt_i)}
                 if not tk_i:
                     continue
                 if any(len(tk_i & s_tk) / max(len(tk_i | s_tk), 1) > 0.60
                        for s_tk in sel_sets):
+                    _blocked_by = _blocked_by or "jaccard_060"
                     continue
                 selected.append(txt_i)
                 sel_sets.append(tk_i)
             if len(selected) > 1:
                 joined = "; ".join(selected)
+                self._ev("set_fusion", owner=owner, n_members=len(selected),
+                         n_considered=min(len(scored) - 1, 9),
+                         blocked_by=_blocked_by, members=[s[:80] for s in selected])
                 return (_recenter_first_person(joined, owner)
                         if _third_person else joined)
+            self._ev("set_single", owner=owner, n_considered=min(len(scored) - 1, 9),
+                     blocked_by=_blocked_by or "no_admissible_member",
+                     members=[s[:80] for s in selected])
         ans_text = _focus_clause(best)
         if _third_person:
             ans_text = _recenter_first_person(ans_text, owner)
+        if (self.last_evidence or {}).get("branch") in ("scored",):
+            self._ev("single_best", **{k: v for k, v in self.last_evidence.items()
+                                       if k not in ("path", "branch")}, reply=str(ans_text)[:160])
         return ans_text
 
     def simulate_hypothetical(self, question: str) -> Optional[str]:

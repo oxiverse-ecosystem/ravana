@@ -1,0 +1,130 @@
+"""Stage 0 + Stage 4a tests (docs/PLAN_LOCOMO_GAP.md §5).
+
+Covered:
+  * the three judge modes, including the two artifacts they exist to expose
+    (`;`-split alternative scoring a wrong-content reply, and the engine's
+    first-person -> third-person re-centring);
+  * `ParticipantRecall.last_evidence` — branch / owner / margin are recorded on
+    every answer path, so a miss is attributable and a fix can be shown to fire;
+  * `cause_marker.has_cause_marker` — the one-bit Stage-4a gate.
+
+No engine boot: the participant index is exercised directly.
+"""
+import os
+import sys
+
+import pytest
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+for _p in (_ROOT, os.path.join(_ROOT, "ravana", "src"), os.path.join(_ROOT, "scripts")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from scripts.eval_longmem import grade, grade_all, _norm_ctl   # noqa: E402
+from ravana.chat.participant_recall import ParticipantRecall   # noqa: E402
+from ravana.chat.cause_marker import has_cause_marker, reason_clause  # noqa: E402
+
+
+# ── judge modes ──────────────────────────────────────────────────────────────
+
+def test_lenient_scores_split_alternative_but_strict_does_not():
+    """The measured cat-3 artifact: gold split on ';' yields the alternative 'Yes'."""
+    gold = "Yes; it's classical music"
+    reply = "Yes — they enjoy hiking in the mountains and exploring forests."
+    assert grade(reply, gold, mode="lenient")[0] == 1.0
+    assert grade(reply, gold, mode="strict")[0] == 0.0
+
+
+def test_strict_requires_the_full_gold():
+    assert grade("you mentioned that around 7 May 2023.", "7 May 2023", mode="strict")[0] == 1.0
+    assert grade("Melanie is starting to realize that self-care is really important.",
+                 "self-care is important", mode="strict")[0] == 0.0
+
+
+def test_normalized_control_absorbs_pronoun_and_article_substitution():
+    """The engine re-centres `She` -> `Melanie`; the control judge must not call that a miss."""
+    assert grade("Melanie got hurt and had to take a break from pottery.",
+                 "She got hurt and had to take a break from pottery.", mode="normalized")[0] == 1.0
+    assert grade("Caroline came across this cool rainbow sidewalk.",
+                 "a rainbow sidewalk", mode="normalized")[0] == 1.0
+    # ...and it must NOT credit a different fact about the same person
+    assert grade("Melanie is pottery creativity and skill.",
+                 "She wanted to catch the eye and make people smile.", mode="normalized")[0] == 0.0
+
+
+def test_grade_all_reports_three_modes_side_by_side():
+    d = grade_all("Yes — they enjoy hiking.", "Yes; it's classical music")
+    assert d["exact_lenient"] == 1.0 and d["exact_strict"] == 0.0
+    assert set(d) == {"exact_strict", "exact_lenient", "exact_normalized",
+                      "f1_strict", "f1_lenient", "f1_normalized"}
+
+
+def test_norm_ctl_is_identity_on_already_third_person_text():
+    assert _norm_ctl("Melanie painted a sunset") == _norm_ctl("She painted sunset")
+
+
+# ── participant_recall evidence ──────────────────────────────────────────────
+
+def _idx():
+    idx = ParticipantRecall()
+    idx.add_turn("Caroline", "I went to a LGBTQ support group yesterday and it was so powerful.",
+                 session=1, date="8 May 2023")
+    idx.add_turn("Melanie", "I love pottery and camping on weekends.", session=2, date="25 May 2023")
+    idx.add_turn("Melanie", "I read a book called Nothing is Impossible.", session=3, date="9 June 2023")
+    idx.add_turn("Caroline", "I've been painting sunrises lately.", session=4, date="10 June 2023")
+    return idx
+
+
+def test_answer_records_branch_owner_and_margin():
+    idx = _idx()
+    idx.answer("What did Melanie read?")
+    ev = idx.last_evidence
+    assert ev, "no evidence recorded"
+    assert ev["path"] == "participant_recall"
+    assert ev["branch"] in {"single_best", "set_fusion", "set_single", "caption",
+                            "polar", "title", "joint", "below_floor", "scored"}
+    assert ev.get("owner") == "melanie"
+    # the scoring evidence is present on every path that reached the scorer
+    for k in ("winner_text", "best_s", "runner_up_s", "margin", "n_pool"):
+        assert k in ev, f"missing {k} in {sorted(ev)}"
+
+
+def test_evidence_is_reset_between_questions():
+    idx = _idx()
+    idx.answer("What did Melanie read?")
+    first = dict(idx.last_evidence)
+    idx.answer("What has Caroline been painting lately?")
+    assert idx.last_evidence.get("owner") == "caroline"
+    assert first.get("winner_text") != idx.last_evidence.get("winner_text") or \
+        first.get("owner") != idx.last_evidence.get("owner")
+
+
+def test_set_valued_question_reports_the_set_path_or_its_blocker():
+    idx = _idx()
+    idx.add_turn("Melanie", "I love pottery and camping and swimming and hiking.", session=5)
+    idx.answer("What activities does Melanie partake in?")
+    ev = idx.last_evidence
+    assert ev["branch"] in {"set_fusion", "set_single", "single_best"}
+    if ev["branch"].startswith("set_"):
+        assert "blocked_by" in ev and "n_considered" in ev
+
+
+# ── stage 4a gate ────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text,expected", [
+    ("I love pottery because it calms me down.", True),
+    ("She wanted to catch the eye and make people smile.", True),
+    ("I painted it because it was calming.", True),
+    ("It reminds me to appreciate the small moments.", False),   # no marker: a bare fact
+    ("Melanie is important.", False),
+    ("Melanie is pottery creativity and skill.", False),
+    ("", False),
+])
+def test_cause_marker_gate(text, expected):
+    assert has_cause_marker(text) is expected
+
+
+def test_reason_clause_returns_the_marked_span():
+    got = reason_clause("It was fun. I chose it because it calms me down.")
+    assert got and "because" in got
+    assert reason_clause("Melanie is important.") is None
