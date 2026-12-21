@@ -31,6 +31,11 @@ Run of record: `reports/traces/20261221T094039Z_locomo_ba11ad6d`, LoCoMo dialogu
 | artifacts of the lenient grader (harmless) | 2 cases, cat-3 only | derived above |
 | misses whose reply is not traceable to any gold evidence turn | cat-1 **22/24**, cat-4 28/36 | `scratch/audit_locomo_fail.py` |
 | buffer capacity in this run | `max_facts=50` for 438 turns | `hippocampal_buffer.py:79` |
+| correct answers the lenient grader scores as **misses** | 2, cat-4 (`a rainbow sidewalk`; `She got hurt…` re-centred to `Melanie got hurt…`) | `normalized` judge, §6 |
+
+The two judge-error rows are symmetrical: the `normalized` control judge gains exactly the 2 cat-4 rows
+a correct answer lost and loses exactly the 2 cat-3 false hits, so **net 0**. 0.4935 is right by accident,
+and any single-case delta below ±2 (1.3 %) sits inside grader noise.
 
 **The decisive measurement, and the one this plan is organised around.** For each gradable question,
 split the gold into items (LoCoMo separates multi-item golds with `,` and `;`) and ask whether every
@@ -573,6 +578,33 @@ Verdict: the cap was the binding **blocker** but not the binding **constraint** 
 candidates that BM25 ranks as topical, because BM25 scores word overlap, not attribute-value identity.
 Default stays 3; the lift is re-measured after Stage 2's value-aware selection. This is the cleanest
 evidence in the plan for why Stage 2 must be slots rather than a wider window.
+
+### 6.3 Stage 1 is a null result — and it re-locates the failure
+
+Paired arms on the same tree (`20261221T181946Z_locomo_c1957d3b` OFF vs `20261221T185916Z_locomo_d9778126`
+ON, `RAVANA_OWNER_FILTER=1`): **76/154 → 76/154, 0 gained / 0 lost, 1 response changed, and
+`owner_promoted` fires exactly 1 time in 154.**
+
+So the source-constrained re-rank is *correct but redundant*: `answer()` already restricts the pool to the
+owner's records plus other-speaker records that mention the owner (`participant_recall.py:2157-2164`), and
+already boosts owner agreement. The intrusion failure the filter defends against barely occurs on this
+benchmark. Hypothesis C ("the other speaker's turn wins") is therefore **rejected as the cause of the
+neighbour-turn misses**, and the filter stays built-and-off as insurance rather than as a lever.
+
+Classifying all 78 misses by whether the *retrieved* record even contains the gold (token recall of gold
+in `recall.winner_text`, which Stage 0 now records):
+
+| bucket | n | what it means |
+|---|---|---|
+| gold not in the winner at all (< 0.3 token overlap) | **32** | pure selection failure — the right turn was never chosen |
+| ambiguous (0.3–0.6) | 8 | partially-relevant turn chosen |
+| gold in the winner (≥ 0.6) | 6 | composition/surface failure — 2 of these are grader artifacts, 4 are genuinely partial replies |
+| no winner recorded (deferral / floor / caption / temporal path) | 32 | 21 participant_recall, 9 temporal, 2 internal_knowledge |
+
+**41 % of the misses (32/78) are plain selection failures by the owner's own record ranking**, which is
+exactly what Stage 2's value-aware slots attack and what no source- or margin-rule reaches. The 6
+composition rows are the smallest bucket, so "the engine composes badly" is *not* the main defect either —
+it just produces the most visible wrong strings.
 
 ---
 
