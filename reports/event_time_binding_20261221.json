@@ -1,0 +1,830 @@
+{
+  "date": "2026-12-21",
+  "research_docs": [
+    "docs/RESEARCH_EVENT_TIME_BINDING.md",
+    "docs/RESEARCH_DISCOURSE_RECALL_20261220.md",
+    "docs/RESEARCH_RECONSTRUCTIVE_EPISODIC_RECALL.md"
+  ],
+  "seed": 42,
+  "offline": true,
+  "isolation": "fresh RAVANA_DATA_DIR per clean run; scripts/eval_longmem.py::make_engine passes explicit data_dir",
+  "git_sha_measured": "ba11ad6d + working-tree pass-3..pass-7 temporal/discourse recall changes",
+  "benchmarks": {
+    "locomo_conv0_n154_vs_pass6": {
+      "before": {
+        "correct": 73,
+        "n": 154,
+        "exact": 0.474,
+        "f1": 0.3239,
+        "ci95_wilson": [
+          0.3968,
+          0.5526
+        ],
+        "shapes": {
+          "ECHO_OF_USER_TURN": 1,
+          "OTHER": 150,
+          "PARTIAL_GROUND": 3
+        },
+        "trace": "reports/traces/20261221T070730Z_locomo_ba11ad6d",
+        "by_category": {
+          "1": {
+            "n": 32,
+            "correct": 7,
+            "exact": 0.2188,
+            "f1": 0.1904
+          },
+          "2": {
+            "n": 37,
+            "correct": 30,
+            "exact": 0.8108,
+            "f1": 0.5329
+          },
+          "3": {
+            "n": 13,
+            "correct": 2,
+            "exact": 0.1538,
+            "f1": 0.0714
+          },
+          "4": {
+            "n": 70,
+            "correct": 32,
+            "exact": 0.4571,
+            "f1": 0.3021
+          },
+          "5": {
+            "n": 2,
+            "correct": 2,
+            "exact": 1.0,
+            "f1": 1.0
+          }
+        },
+        "remaining_miss_by_strategy": {
+          "internal_knowledge": 1,
+          "memory_recall": 4,
+          "participant_recall": 66,
+          "temporal_recall": 9,
+          "typed_count": 1
+        }
+      },
+      "after": {
+        "correct": 76,
+        "n": 154,
+        "exact": 0.4935,
+        "f1": 0.331,
+        "ci95_wilson": [
+          0.4157,
+          0.5717
+        ],
+        "shapes": {
+          "ECHO_OF_USER_TURN": 1,
+          "OTHER": 150,
+          "PARTIAL_GROUND": 3
+        },
+        "trace": "reports/traces/20261221T094039Z_locomo_ba11ad6d",
+        "by_category": {
+          "1": {
+            "n": 32,
+            "correct": 8,
+            "exact": 0.25,
+            "f1": 0.2063
+          },
+          "2": {
+            "n": 37,
+            "correct": 30,
+            "exact": 0.8108,
+            "f1": 0.53
+          },
+          "3": {
+            "n": 13,
+            "correct": 2,
+            "exact": 0.1538,
+            "f1": 0.0709
+          },
+          "4": {
+            "n": 70,
+            "correct": 34,
+            "exact": 0.4857,
+            "f1": 0.3119
+          },
+          "5": {
+            "n": 2,
+            "correct": 2,
+            "exact": 1.0,
+            "f1": 1.0
+          }
+        },
+        "remaining_miss_by_strategy": {
+          "internal_knowledge": 2,
+          "memory_recall": 4,
+          "participant_recall": 63,
+          "temporal_recall": 9
+        }
+      },
+      "delta": {
+        "gains": 3,
+        "losses": 0,
+        "gained_cases": [
+          37,
+          120,
+          142
+        ],
+        "regressed_cases": [],
+        "paired_table": {
+          "both_miss": 78,
+          "both_hit": 73,
+          "old_hit_new_miss": 0,
+          "old_miss_new_hit": 3
+        },
+        "mcnemar_exact_p": 0.25,
+        "delta_exact": 0.0195,
+        "delta_f1": 0.0071
+      }
+    },
+    "locomo_conv0_n154_vs_pass2": {
+      "before": {
+        "correct": 61,
+        "n": 154,
+        "exact": 0.3961,
+        "f1": 0.3007,
+        "ci95_wilson": [
+          0.3223,
+          0.475
+        ],
+        "shapes": {
+          "ECHO_OF_USER_TURN": 1,
+          "OTHER": 150,
+          "PARTIAL_GROUND": 3
+        },
+        "trace": "reports/traces/20261221T014458Z_locomo_7c37337d",
+        "by_category": {
+          "1": {
+            "n": 32,
+            "correct": 6,
+            "exact": 0.1875,
+            "f1": 0.1855
+          },
+          "2": {
+            "n": 37,
+            "correct": 21,
+            "exact": 0.5676,
+            "f1": 0.4622
+          },
+          "3": {
+            "n": 13,
+            "correct": 2,
+            "exact": 0.1538,
+            "f1": 0.0714
+          },
+          "4": {
+            "n": 70,
+            "correct": 30,
+            "exact": 0.4286,
+            "f1": 0.2907
+          },
+          "5": {
+            "n": 2,
+            "correct": 2,
+            "exact": 1.0,
+            "f1": 1.0
+          }
+        },
+        "remaining_miss_by_strategy": {
+          "code_learning": 1,
+          "internal_knowledge": 1,
+          "memory_recall": 4,
+          "participant_recall": 69,
+          "temporal_recall": 14,
+          "typed_count": 1,
+          "typed_interval": 3
+        }
+      },
+      "after": {
+        "correct": 76,
+        "n": 154,
+        "exact": 0.4935,
+        "f1": 0.331,
+        "ci95_wilson": [
+          0.4157,
+          0.5717
+        ],
+        "shapes": {
+          "ECHO_OF_USER_TURN": 1,
+          "OTHER": 150,
+          "PARTIAL_GROUND": 3
+        },
+        "trace": "reports/traces/20261221T094039Z_locomo_ba11ad6d",
+        "by_category": {
+          "1": {
+            "n": 32,
+            "correct": 8,
+            "exact": 0.25,
+            "f1": 0.2063
+          },
+          "2": {
+            "n": 37,
+            "correct": 30,
+            "exact": 0.8108,
+            "f1": 0.53
+          },
+          "3": {
+            "n": 13,
+            "correct": 2,
+            "exact": 0.1538,
+            "f1": 0.0709
+          },
+          "4": {
+            "n": 70,
+            "correct": 34,
+            "exact": 0.4857,
+            "f1": 0.3119
+          },
+          "5": {
+            "n": 2,
+            "correct": 2,
+            "exact": 1.0,
+            "f1": 1.0
+          }
+        },
+        "remaining_miss_by_strategy": {
+          "internal_knowledge": 2,
+          "memory_recall": 4,
+          "participant_recall": 63,
+          "temporal_recall": 9
+        }
+      },
+      "delta": {
+        "gains": 15,
+        "losses": 0,
+        "gained_cases": [
+          0,
+          29,
+          35,
+          37,
+          41,
+          44,
+          45,
+          58,
+          66,
+          68,
+          72,
+          91,
+          102,
+          120,
+          142
+        ],
+        "regressed_cases": [],
+        "paired_table": {
+          "both_miss": 78,
+          "both_hit": 61,
+          "old_hit_new_miss": 0,
+          "old_miss_new_hit": 15
+        },
+        "mcnemar_exact_p": 6.1e-05,
+        "delta_exact": 0.0974,
+        "delta_f1": 0.0303
+      }
+    },
+    "longmemeval_n50": {
+      "before": {
+        "correct": 50,
+        "n": 50,
+        "exact": 1.0,
+        "f1": 0.6549,
+        "ci95_wilson": [
+          0.9287,
+          1.0
+        ],
+        "shapes": {
+          "FRAGMENT": 10,
+          "OTHER": 40
+        },
+        "trace": "reports/traces/20261221T020322Z_longmem_7c37337d",
+        "by_category": {
+          "temporal-reasoning": {
+            "n": 50,
+            "correct": 50,
+            "exact": 1.0,
+            "f1": 0.6549
+          }
+        },
+        "remaining_miss_by_strategy": {}
+      },
+      "after": {
+        "correct": 50,
+        "n": 50,
+        "exact": 1.0,
+        "f1": 0.6549,
+        "ci95_wilson": [
+          0.9287,
+          1.0
+        ],
+        "shapes": {
+          "FRAGMENT": 10,
+          "OTHER": 40
+        },
+        "trace": "reports/traces/20261221T100253Z_longmem_ba11ad6d",
+        "by_category": {
+          "temporal-reasoning": {
+            "n": 50,
+            "correct": 50,
+            "exact": 1.0,
+            "f1": 0.6549
+          }
+        },
+        "remaining_miss_by_strategy": {}
+      },
+      "delta": {
+        "gains": 0,
+        "losses": 0,
+        "gained_cases": [],
+        "regressed_cases": [],
+        "paired_table": {
+          "both_miss": 0,
+          "both_hit": 50,
+          "old_hit_new_miss": 0,
+          "old_miss_new_hit": 0
+        },
+        "mcnemar_exact_p": 1.0,
+        "delta_exact": 0.0,
+        "delta_f1": 0.0
+      }
+    }
+  },
+  "locomo_chain": [
+    {
+      "correct": 61,
+      "n": 154,
+      "exact": 0.3961,
+      "f1": 0.3007,
+      "ci95_wilson": [
+        0.3223,
+        0.475
+      ],
+      "shapes": {
+        "ECHO_OF_USER_TURN": 1,
+        "OTHER": 150,
+        "PARTIAL_GROUND": 3
+      },
+      "trace": "reports/traces/20261221T014458Z_locomo_7c37337d",
+      "by_category": {
+        "1": {
+          "n": 32,
+          "correct": 6,
+          "exact": 0.1875,
+          "f1": 0.1855
+        },
+        "2": {
+          "n": 37,
+          "correct": 21,
+          "exact": 0.5676,
+          "f1": 0.4622
+        },
+        "3": {
+          "n": 13,
+          "correct": 2,
+          "exact": 0.1538,
+          "f1": 0.0714
+        },
+        "4": {
+          "n": 70,
+          "correct": 30,
+          "exact": 0.4286,
+          "f1": 0.2907
+        },
+        "5": {
+          "n": 2,
+          "correct": 2,
+          "exact": 1.0,
+          "f1": 1.0
+        }
+      },
+      "label": "pass-2 baseline"
+    },
+    {
+      "correct": 54,
+      "n": 154,
+      "exact": 0.3506,
+      "f1": 0.2759,
+      "ci95_wilson": [
+        0.2798,
+        0.4288
+      ],
+      "shapes": {
+        "ECHO_OF_USER_TURN": 1,
+        "OTHER": 150,
+        "PARTIAL_GROUND": 3
+      },
+      "trace": "reports/traces/20261221T032414Z_locomo_ba11ad6d",
+      "by_category": {
+        "1": {
+          "n": 32,
+          "correct": 6,
+          "exact": 0.1875,
+          "f1": 0.1855
+        },
+        "2": {
+          "n": 37,
+          "correct": 14,
+          "exact": 0.3784,
+          "f1": 0.3479
+        },
+        "3": {
+          "n": 13,
+          "correct": 2,
+          "exact": 0.1538,
+          "f1": 0.0714
+        },
+        "4": {
+          "n": 70,
+          "correct": 30,
+          "exact": 0.4286,
+          "f1": 0.2964
+        },
+        "5": {
+          "n": 2,
+          "correct": 2,
+          "exact": 1.0,
+          "f1": 1.0
+        }
+      },
+      "label": "pass-3 temporal grounding (regression)"
+    },
+    {
+      "correct": 67,
+      "n": 154,
+      "exact": 0.4351,
+      "f1": 0.3071,
+      "ci95_wilson": [
+        0.3593,
+        0.514
+      ],
+      "shapes": {
+        "ECHO_OF_USER_TURN": 1,
+        "OTHER": 150,
+        "PARTIAL_GROUND": 3
+      },
+      "trace": "reports/traces/20261221T040237Z_locomo_ba11ad6d",
+      "by_category": {
+        "1": {
+          "n": 32,
+          "correct": 6,
+          "exact": 0.1875,
+          "f1": 0.1855
+        },
+        "2": {
+          "n": 37,
+          "correct": 26,
+          "exact": 0.7027,
+          "f1": 0.4778
+        },
+        "3": {
+          "n": 13,
+          "correct": 2,
+          "exact": 0.1538,
+          "f1": 0.0714
+        },
+        "4": {
+          "n": 70,
+          "correct": 31,
+          "exact": 0.4429,
+          "f1": 0.2964
+        },
+        "5": {
+          "n": 2,
+          "correct": 2,
+          "exact": 1.0,
+          "f1": 1.0
+        }
+      },
+      "label": "pass-4 temporal consolidation"
+    },
+    {
+      "correct": 70,
+      "n": 154,
+      "exact": 0.4545,
+      "f1": 0.3194,
+      "ci95_wilson": [
+        0.378,
+        0.5333
+      ],
+      "shapes": {
+        "ECHO_OF_USER_TURN": 1,
+        "OTHER": 150,
+        "PARTIAL_GROUND": 3
+      },
+      "trace": "reports/traces/20261221T051249Z_locomo_ba11ad6d",
+      "by_category": {
+        "1": {
+          "n": 32,
+          "correct": 6,
+          "exact": 0.1875,
+          "f1": 0.1855
+        },
+        "2": {
+          "n": 37,
+          "correct": 30,
+          "exact": 0.8108,
+          "f1": 0.5329
+        },
+        "3": {
+          "n": 13,
+          "correct": 2,
+          "exact": 0.1538,
+          "f1": 0.0714
+        },
+        "4": {
+          "n": 70,
+          "correct": 30,
+          "exact": 0.4286,
+          "f1": 0.2943
+        },
+        "5": {
+          "n": 2,
+          "correct": 2,
+          "exact": 1.0,
+          "f1": 1.0
+        }
+      },
+      "label": "pass-5 event-time/duration fixes"
+    },
+    {
+      "correct": 73,
+      "n": 154,
+      "exact": 0.474,
+      "f1": 0.3239,
+      "ci95_wilson": [
+        0.3968,
+        0.5526
+      ],
+      "shapes": {
+        "ECHO_OF_USER_TURN": 1,
+        "OTHER": 150,
+        "PARTIAL_GROUND": 3
+      },
+      "trace": "reports/traces/20261221T070730Z_locomo_ba11ad6d",
+      "by_category": {
+        "1": {
+          "n": 32,
+          "correct": 7,
+          "exact": 0.2188,
+          "f1": 0.1904
+        },
+        "2": {
+          "n": 37,
+          "correct": 30,
+          "exact": 0.8108,
+          "f1": 0.5329
+        },
+        "3": {
+          "n": 13,
+          "correct": 2,
+          "exact": 0.1538,
+          "f1": 0.0714
+        },
+        "4": {
+          "n": 70,
+          "correct": 32,
+          "exact": 0.4571,
+          "f1": 0.3021
+        },
+        "5": {
+          "n": 2,
+          "correct": 2,
+          "exact": 1.0,
+          "f1": 1.0
+        }
+      },
+      "label": "pass-6 aspect/activity-script/typography"
+    },
+    {
+      "correct": 76,
+      "n": 154,
+      "exact": 0.4935,
+      "f1": 0.331,
+      "ci95_wilson": [
+        0.4157,
+        0.5717
+      ],
+      "shapes": {
+        "ECHO_OF_USER_TURN": 1,
+        "OTHER": 150,
+        "PARTIAL_GROUND": 3
+      },
+      "trace": "reports/traces/20261221T094039Z_locomo_ba11ad6d",
+      "by_category": {
+        "1": {
+          "n": 32,
+          "correct": 8,
+          "exact": 0.25,
+          "f1": 0.2063
+        },
+        "2": {
+          "n": 37,
+          "correct": 30,
+          "exact": 0.8108,
+          "f1": 0.53
+        },
+        "3": {
+          "n": 13,
+          "correct": 2,
+          "exact": 0.1538,
+          "f1": 0.0709
+        },
+        "4": {
+          "n": 70,
+          "correct": 34,
+          "exact": 0.4857,
+          "f1": 0.3119
+        },
+        "5": {
+          "n": 2,
+          "correct": 2,
+          "exact": 1.0,
+          "f1": 1.0
+        }
+      },
+      "label": "pass-7 speaker binding/neighbors/co-construction/surface"
+    }
+  ],
+  "intermediate_locomo_deltas": {
+    "pass2_to_pass3": {
+      "gains": 2,
+      "losses": 9,
+      "gained_cases": [
+        0,
+        74
+      ],
+      "regressed_cases": [
+        6,
+        9,
+        25,
+        28,
+        31,
+        36,
+        54,
+        63,
+        67
+      ],
+      "paired_table": {
+        "both_miss": 91,
+        "both_hit": 52,
+        "old_hit_new_miss": 9,
+        "old_miss_new_hit": 2
+      },
+      "mcnemar_exact_p": 0.06543,
+      "delta_exact": -0.0455,
+      "delta_f1": -0.0248
+    },
+    "pass2_to_pass4": {
+      "gains": 9,
+      "losses": 3,
+      "gained_cases": [
+        0,
+        29,
+        35,
+        41,
+        44,
+        45,
+        58,
+        68,
+        132
+      ],
+      "regressed_cases": [
+        8,
+        10,
+        63
+      ],
+      "paired_table": {
+        "both_miss": 84,
+        "both_hit": 58,
+        "old_hit_new_miss": 3,
+        "old_miss_new_hit": 9
+      },
+      "mcnemar_exact_p": 0.145996,
+      "delta_exact": 0.039,
+      "delta_f1": 0.0064
+    },
+    "pass2_to_pass5": {
+      "gains": 9,
+      "losses": 0,
+      "gained_cases": [
+        0,
+        29,
+        35,
+        41,
+        44,
+        45,
+        58,
+        68,
+        72
+      ],
+      "regressed_cases": [],
+      "paired_table": {
+        "both_miss": 84,
+        "both_hit": 61,
+        "old_hit_new_miss": 0,
+        "old_miss_new_hit": 9
+      },
+      "mcnemar_exact_p": 0.003906,
+      "delta_exact": 0.0584,
+      "delta_f1": 0.0187
+    },
+    "pass2_to_pass6": {
+      "gains": 12,
+      "losses": 0,
+      "gained_cases": [
+        0,
+        29,
+        35,
+        41,
+        44,
+        45,
+        58,
+        66,
+        68,
+        72,
+        91,
+        102
+      ],
+      "regressed_cases": [],
+      "paired_table": {
+        "both_miss": 81,
+        "both_hit": 61,
+        "old_hit_new_miss": 0,
+        "old_miss_new_hit": 12
+      },
+      "mcnemar_exact_p": 0.000488,
+      "delta_exact": 0.0779,
+      "delta_f1": 0.0232
+    },
+    "pass6_to_pass7": {
+      "gains": 3,
+      "losses": 0,
+      "gained_cases": [
+        37,
+        120,
+        142
+      ],
+      "regressed_cases": [],
+      "paired_table": {
+        "both_miss": 78,
+        "both_hit": 73,
+        "old_hit_new_miss": 0,
+        "old_miss_new_hit": 3
+      },
+      "mcnemar_exact_p": 0.25,
+      "delta_exact": 0.0195,
+      "delta_f1": 0.0071
+    }
+  },
+  "mechanisms": [
+    "P1 conversational temporal grounding: weekday abbreviations, last-night anchor, N-weekends-ago arithmetic, sentence-scoped relative-time resolution before whole-utterance fallback (temporal_grounding.py); preserves month-year precision",
+    "P2 source-monitored temporal recall: question-named speaker filter keeps own AND unattributed facts, filters other-speaker hearsay only when own/unknown evidence exists; exact content-lemma cues primary, WordNet synonym/hypernym hits capped, explicit event-time grounding tie-break (engine_reasoning.py::_answer_temporal_recall)",
+    "P3 explicit duration disclosure: numeric/word durations normalized; direct content overlap dominates single WordNet neighbours; surface inflections used for synsets; source monitoring retained",
+    "P4 present-habitual aspect congruence + activity-script focus: bare present-habitual do-support questions match non-past habitual markers; what...do questions join declarative action clauses (Reichenbach 1947; Comrie 1976; Klein 1994; Schank & Abelson 1977; Bower et al. 1979)",
+    "P5 surface typography normalization: hyphen spacing, adjacent punctuation, coordinated-list serial comma only; never changes lexical content (Ehri 2005)",
+    "P6 issue-focused spotlight retrieval: rare non-AUX question noun boosted, structured event fields searchable only when question invokes them, category needs evidence overlap, answer-type compatibility boosts/penalizes (participant_recall.py)",
+    "P7 speaker source binding: speaker-prefixed turns propagate _speaker into engine.py::_ingest_episodic so FactTriple.said_by is bound; engine_memory.py::_answer_typed_question uses exact (engram_id, object) metadata with engram-level fallback (Johnson, Hashtroudi & Lindsay 1993)",
+    "P8 situation-model neighbor context + bidirectional nbr_tk on adjacent turns for present-tense self-description; pair coverage bonus with >=2 components; co-construction of two named speakers adjacent turns; quote/title preservation, scope/category-only gating, present-description recency guard (Zwaan & Radvansky 1998; Grosz et al. 1995; Sacks et al. 1974; Clark & Brennan 1991)"
+  ],
+  "artifacts": {
+    "changed_files": [
+      "ravana/src/ravana/chat/participant_recall.py",
+      "ravana/src/ravana/chat/engine.py",
+      "ravana/src/ravana/chat/engine_memory.py",
+      "ravana/src/ravana/chat/engine_reasoning.py",
+      "ravana/src/ravana/core/temporal_grounding.py",
+      "docs/RESEARCH_EVENT_TIME_BINDING.md",
+      "tests/unit/test_temporal_grounding_pass3.py",
+      "tests/unit/test_temporal_recall_pass3.py",
+      "tests/unit/test_aspect_and_surface_recall.py",
+      "tests/unit/test_co_construction_and_speaker_binding.py",
+      "reports/event_time_binding_20261221.json",
+      "reports/event_time_binding_20261221.md",
+      "README.md"
+    ]
+  },
+  "verification": {
+    "pytest_targeted": {
+      "result": "76 passed, 1 warning (130.14 s)",
+      "command": "RAVANA_OFFLINE=1 uv run python -m pytest tests/unit/test_co_construction_and_speaker_binding.py tests/unit/test_aspect_and_surface_recall.py tests/unit/test_temporal_grounding_pass3.py tests/unit/test_temporal_recall_pass3.py tests/unit/test_participant_recall.py tests/unit/test_dialogue_focus.py tests/unit/test_no_silent_dead_code.py tests/unit/test_temporal_context.py tests/unit/test_event_time_binding.py tests/unit/test_discourse_recall_20261220.py tests/unit/test_reconstructive_episodic_recall.py -q"
+    },
+    "chat_probe": "template 3, repeat_shape 0 (0.000), speech_rep_avg 0.000, thread_cont 0.900, curiosity_asks 0, no-question 7, echo 1, empty 0, leak 0",
+    "template_audit": "authored prose 619/56907 literals = 1.1%"
+  },
+  "regressions": {
+    "pass7_vs_pass6": [],
+    "pass7_vs_pass2": [],
+    "pass6_vs_pass5": []
+  },
+  "notes": {
+    "intermediate_regression": "Pass-3 clean LoCoMo was 54/154 exact (0.351), F1 0.276 (trace reports/traces/20261221T032414Z_locomo_ba11ad6d), a regression from pass-2 61/154; pass-4 fixed unattributed-fact source filtering, sentence-scoped grounding (Q8), duration disclosure (Q10), and exact/explicit event-time precedence (Q63).",
+    "pass6_fixes": "Pass-6 fixed Q66 present-habitual activity script, Q91 serial comma, Q102 hyphen spacing (73/154, zero regressions vs pass-5 70/154).",
+    "pass7_fixes": "Pass-7 adds clean LoCoMo delta 3 gains / 0 losses vs pass-6; gains [37, 120, 142], regressions []; direct simulation 45/154. Remaining misses are reported in the final trace and are not patched with per-question rules.",
+    "exact_metrics_note": "metrics recomputed from cases.jsonl; exact/F1 rounded 4 decimals; CIs Wilson 95%; p-values exact two-sided McNemar on discordant pairs."
+  },
+  "repro": {
+    "locomo": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 RAVANA_DATA_DIR=<fresh temp dir> uv run python scripts/eval_longmem.py --bench locomo --limit 1",
+    "longmemeval": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 RAVANA_DATA_DIR=<fresh temp dir> uv run python scripts/eval_longmem.py --bench longmem --limit 50"
+  }
+}

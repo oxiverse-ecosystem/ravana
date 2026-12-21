@@ -42,6 +42,16 @@ _WEEKDAYS = {
     "friday": 4, "saturday": 5, "sunday": 6,
 }
 
+# Common weekday abbreviations used in conversational text ("last Fri",
+# "last Tues").  Treated as orthographic variants of the same calendar
+# concept, not new temporal rules.
+_WEEKDAY_ALIASES = {
+    "mon": "monday", "tue": "tuesday", "tues": "tuesday",
+    "wed": "wednesday", "thu": "thursday", "thur": "thursday",
+    "thurs": "thursday", "fri": "friday", "sat": "saturday",
+    "sun": "sunday",
+}
+
 _MONTHS = {
     "january": 1, "february": 2, "march": 3, "april": 4, "may": 5,
     "june": 6, "july": 7, "august": 8, "september": 9, "october": 10,
@@ -159,6 +169,9 @@ class DateGrounder:
         # yesterday / tomorrow
         if "yesterday" in p:
             return GroundedDate(session_date - timedelta(days=1), "day", phrase)
+        if re.search(r"\blast\s+night\b", p):
+            # "last night" is the day immediately before the session date.
+            return GroundedDate(session_date - timedelta(days=1), "day", phrase)
         if "tomorrow" in p:
             return GroundedDate(session_date + timedelta(days=1), "day", phrase)
         # weekend references: "over the weekend", "last weekend", "this past
@@ -176,7 +189,7 @@ class DateGrounder:
         m = re.search(
             r"\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
             r"eleven|twelve|few|several|couple(?:\s+of)?)\s+"
-            r"(year|month|week|day)s?\s+(ago|earlier|"
+            r"(year|month|weekend|week|day)s?\s+(ago|earlier|"
             r"before|back)\b", p)
         if m and _HAVE_DATEUTIL:
             n = _num(m.group(1)) or 0
@@ -215,13 +228,16 @@ class DateGrounder:
             return GroundedDate(self._shift(session_date, unit, direction),
                                 unit, phrase)
 
-        # last/next <weekday>  ("last Tuesday", "next Monday", "on Sunday")
-        m = re.search(r"\b(last|next|this|on|the following|previous)?\s*"
-                      r"(monday|tuesday|wednesday|thursday|friday|saturday|"
-                      r"sunday)\b", p)
+        # last/next <weekday>  ("last Tuesday", "next Monday", "on Sunday",
+        # including conversational abbreviations like "last Fri"/"last Tues")
+        m = re.search(
+            r"\b(last|next|this|on|the following|previous)?\s*"
+            r"(monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+            r"mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b", p)
         if m:
             qual = (m.group(1) or "").strip()
-            wd = _WEEKDAYS[m.group(2)]
+            _wd_name = _WEEKDAY_ALIASES.get(m.group(2), m.group(2))
+            wd = _WEEKDAYS[_wd_name]
             return GroundedDate(self._resolve_weekday(session_date, wd, qual),
                                 "day", phrase)
 
@@ -406,7 +422,7 @@ class DateGrounder:
         return [m.group(0).strip() for m in pat.finditer(text)]
 
     def _shift(self, base: datetime, unit: str, n: int) -> datetime:
-        if unit == "week":
+        if unit in ("week", "weekend"):
             return base + timedelta(weeks=n)
         if unit == "day":
             return base + timedelta(days=n)
@@ -500,6 +516,20 @@ class DateGrounder:
         _year_anchor = self.resolve_year_start_anchor(text, session_date)
         if _year_anchor is not None:
             return _year_anchor
+        # Event-time anchoring follows narrative order (Friedman 1993;
+        # Zwaan & Radvansky 1998): a turn narrates its main event first and
+        # may append a subordinate duration/background clause ("since I
+        # started transitioning three years ago"). Resolving the whole
+        # utterance by regex-family priority let a later "three years ago"
+        # shadow an earlier "last week". Resolve clause-by-clause in the
+        # order the temporal expressions are mentioned instead.
+        _sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text)
+                      if s.strip()]
+        if len(_sentences) > 1:
+            for _sent in _sentences:
+                _r = self.resolve_relative(_sent, session_date)
+                if _r is not None:
+                    return GroundedDate(_r.date, _r.granularity, text)
         return self.resolve_relative(text, session_date)
 
     # ── interval math ───────────────────────────────────────────────────────

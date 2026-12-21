@@ -1624,6 +1624,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             self._date_grounder = None
         self._current_session_date = None
+        # Ordinal session index (1-based) parsed from the session marker;
+        # carried into participant_recall records so recency/set-tracking
+        # mechanisms operate on event order, not only calendar date.
+        self._current_session_num = 0
         # ATL semantic memory (hub-and-spoke, Lambon Ralph 2017): general
         # world knowledge accumulated from ConceptNet seed + online ingestion.
         # LAZY: the seed pkl (~0.5 GB in RAM) is loaded on first semantic
@@ -3324,7 +3328,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
 
     def _ingest_episodic(self, user_input: str, subject: str = "",
                          _ctx_entity: str = "",
-                         _ctx_onset=None, _ctx_granularity: str = "") -> None:
+                         _ctx_onset=None, _ctx_granularity: str = "",
+                         _speaker: str = "") -> None:
         """Store a conversational statement in the hippocampal buffer so it can
         be recalled on a later turn.
 
@@ -3365,7 +3370,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 _body = re.sub(r"\bmy\b", f"{_spk}'s", _body,
                                flags=re.IGNORECASE)
                 _body = re.sub(r"\bi\b", _spk, _body, flags=re.IGNORECASE)
-                self._ingest_episodic(_body, subject or _spk.lower())
+                self._ingest_episodic(_body, subject or _spk.lower(),
+                                      _speaker=_spk.lower())
                 return
             # Hippocampal pattern separation: a multi-sentence utterance is
             # stored as SEPARATE per-sentence traces (plus the leading
@@ -3415,7 +3421,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     self._ingest_episodic(
                         _sent, subject, _ctx_entity=_carry,
                         _ctx_onset=_carry_onset,
-                        _ctx_granularity=_carry_gran)
+                        _ctx_granularity=_carry_gran, _speaker=_speaker)
                     _ent = self._salient_discourse_entity(_sent)
                     if _ent:
                         _carry = _ent
@@ -3658,7 +3664,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # decorations — no engram means no event scoping, and no said_by means
             # the fact is unattributable however it is retrieved.
             _engram_id = None
-            _said_by = ""
+            _said_by = (_speaker or "").strip().lower()
             try:
                 # _situation_state() CREATES the model on first use; reading the
                 # attribute directly left the first turns unattributed, which the
@@ -3673,12 +3679,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             try:
                 # Speakers arrive capitalised ("Caroline: ...") on a transcript
                 # turn but lowercased after normalisation, so accept both.
-                _spk_m = re.match(r"^\s*([A-Za-z][a-z]{2,15})\s*:\s+\S",
-                                  user_input or "")
-                if _spk_m:
-                    _said_by = _spk_m.group(1).lower()
-                elif re.match(r"^\s*i\b", (user_input or "").lower()):
-                    _said_by = "user"
+                # A speaker-prefixed turn has already been deictically bound
+                # and passed down as `_speaker`; without that argument the
+                # normalised body would lose who asserted it.
+                if not _said_by:
+                    _spk_m = re.match(r"^\s*([A-Za-z][a-z]{2,15})\s*:\s+\S",
+                                      user_input or "")
+                    if _spk_m:
+                        _said_by = _spk_m.group(1).lower()
+                    elif re.match(r"^\s*i\b", (user_input or "").lower()):
+                        _said_by = "user"
                 if not _said_by:
                     # A normalised transcript turn loses its colon but keeps the
                     # speaker as the first token ("caroline has been painting").
@@ -10791,8 +10801,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             except Exception:
                 _ds = str(_d)
         _cap = getattr(self, "_pending_turn_caption", "") or ""
+        _sess = int(getattr(self, "_current_session_num", 0) or 0)
         self._participant_recall_index().add_turn(
-            spk, body, date=_ds, caption=_cap)
+            spk, body, date=_ds, caption=_cap, session=_sess)
 
     def _ingest_participant_turn(self, user_input: str) -> None:
         """Register a `Speaker: text` turn in the participant-scoped index.
@@ -12350,7 +12361,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # asked to generate a function/class we have already learned), answer
         # from the learned CodeConceptGraph and return here. Fail-safe: returns
         # None for anything else, so ordinary chat is untouched.
-        _code_ans = self._maybe_code_learn_or_generate(user_input)
+        _ql_pre = (user_input or "").strip().lower()
+        _personal_temporal = bool(re.match(
+            r"^\s*(?:when|what\s+year|what\s+date|how\s+long\s+ago)\b",
+            _ql_pre))
+        _code_ans = (None if _personal_temporal
+                     else self._maybe_code_learn_or_generate(user_input))
         if _code_ans is not None:
             # Do not clobber a more specific strategy set inside the pre-pass
             # (code_sandbox_trace): the probe reads this label to tell which path
@@ -12520,19 +12536,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self.notify_user_idle()
             return _evt
 
-        try:
-            _typed = self._answer_typed_question(user_input)
-        except Exception:
-            _typed = None
-        if _typed:
-            self._last_responses.append(_typed)
-            if len(self._last_responses) > 10:
-                self._last_responses = self._last_responses[-10:]
-            self.notify_user_idle()
-            return _typed
-
+        _temporal_recall_done = False
         _is_temporal_q = (
-            bool(re.match(r"^\s*(when|what year|what date|how long)\b", _ql_t))
+            bool(re.match(r"^\s*(when|what year|what date|how long)\b",
+                          _ql_t))
             or "how long" in _ql_t
             or bool(re.search(r"how many (day|week|month|year)s?\b", _ql_t))
         )
@@ -12548,6 +12555,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 _tresp = self._answer_temporal_recall(user_input, _t_subj)
                 if _tresp:
                     self._last_strategy = "temporal_recall"
+                    _temporal_recall_done = True
                     self._last_responses.append(_tresp)
                     if len(self._last_responses) > 10:
                         self._last_responses = self._last_responses[-10:]
@@ -12555,6 +12563,17 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     self.notify_user_idle()
                     self._identity_end_of_turn(user_input, quality_score=None)
                     return _tresp
+
+        try:
+            _typed = self._answer_typed_question(user_input)
+        except Exception:
+            _typed = None
+        if _typed:
+            self._last_responses.append(_typed)
+            if len(self._last_responses) > 10:
+                self._last_responses = self._last_responses[-10:]
+            self.notify_user_idle()
+            return _typed
 
         # SOURCE-MONITORING BOUNDARY (round 2026-10-04T0827Z). An agent-self-recall
         # ("what did you just tell me about pantographs?") asks about RAVANA's OWN
@@ -12884,10 +12903,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # return so the marker itself isn't treated as a fact/question.
         if getattr(self, "_date_grounder", None) is not None:
             _sd_marker = re.match(
-                r"^\s*\(?\s*session\s+\d+\s*[,:]?\s*dated\s+(.+?)\s*\)?\s*$",
+                r"^\s*\(?\s*session\s+(\d+)\s*[,:]?\s*dated\s+(.+?)\s*\)?\s*$",
                 user_input, re.IGNORECASE)
             if _sd_marker:
-                _sd = self._date_grounder.parse_session_date(_sd_marker.group(1))
+                try:
+                    self._current_session_num = int(_sd_marker.group(1))
+                except Exception:
+                    pass
+                _sd = self._date_grounder.parse_session_date(_sd_marker.group(2))
                 if _sd is not None:
                     self._current_session_date = _sd
                 self._last_strategy = "session_date"

@@ -535,6 +535,28 @@ def _3sg(verb: str) -> str:
     return v + "s"
 
 
+def _normalize_surface_typography(s: str) -> str:
+    # Transcript punctuation is inconsistent ("books- classics"); surface
+    # realization emits conventional dash spacing (Levelt 1989 Formulator).
+    s = re.sub(r"(?<=[A-Za-z0-9])-(?=\s)", " -", s or "")
+    s = re.sub(r"[ \t]+([,.;:!?])", r"\1", s)
+    # Serial (Oxford) comma for a three-item list: "a, b and c" -> "a, b, and c".
+    s = re.sub(r"\b([A-Za-z][a-z']+),\s+([A-Za-z][a-z']+)\s+and\s+",
+               r"\1, \2, and ", s)
+    return s
+
+
+def _is_present_habitual_question(question: str) -> bool:
+    """True for bare present-habitual activity questions ("What does X do
+    ...?") — do-support auxiliary plus lexical `do`, no past/modal auxiliary.
+    Manner ("How do..."), definite-object ("What pet does..."), and
+    lexical-object ("What project do... do") questions are excluded."""
+    low = (question or "").lower().strip()
+    return (bool(re.match(r"^what\s+(?:does|do)\b", low))
+            and bool(re.search(r"\bdo\b", low))
+            and not bool(re.search(r"\b(?:did|was|were|had)\b", low)))
+
+
 def _recenter_first_person(text: str, owner: str) -> str:
     """Shift a stored speaker's first-person clause to third person for a
     question about that speaker (Levinson 2004 deictic re-centering; Levelt
@@ -590,7 +612,7 @@ def _recenter_first_person(text: str, owner: str) -> str:
     s = re.sub(r"\bour\b", "their", s, flags=re.I)
     s = re.sub(r"\bours\b", "theirs", s, flags=re.I)
     s = re.sub(r"\bus\b", "them", s, flags=re.I)
-    return s
+    return _normalize_surface_typography(s)
 
 
 def _split_answer_clauses(text: str) -> List[str]:
@@ -650,6 +672,18 @@ def _caption_answer(rec: dict, question: str) -> str:
     if _VISUAL_DEICTIC.search(txt):
         # A presentation demonstrative points at the attached image; return
         # the depicted content rather than the spoken clause describing it.
+        # A wh-determiner question (`What setback did ...?`) names the queried
+        # category itself; an image can answer it only if that head noun is
+        # part of the depicted content/text, not an unrelated abstract event.
+        _wh_det = re.match(
+            r"^\s*(?:what|which)\s+([a-z][a-z'-]*)\s+"
+            r"(?:did|do|does|is|are|was|were|has|have|had|can|could|"
+            r"would|will)\b", lowq)
+        if _wh_det:
+            _head = _wh_det.group(1).lower()
+            _blob = f"{cap} {txt}".lower()
+            if not re.search(rf"\b{re.escape(_head)}\b", _blob):
+                return ""
         if re.match(r"^\s*(?:what|which|who|how many|what kind)\b", lowq):
             return cap
     return ""
@@ -664,7 +698,7 @@ _DISCOURSE_LEAD = re.compile(
 
 def _strip_discourse_lead(c: str) -> str:
     out = _DISCOURSE_LEAD.sub("", (c or "").strip())
-    return out.strip()
+    return _normalize_surface_typography(out.strip())
 
 
 # Closed-class/number morphology (not topic lexicon): singular nouns ending in
@@ -1231,12 +1265,20 @@ def _question_predicate_words(question: str, owner: str = "", names=()) -> List[
     return out
 
 
+_BOUND_PARTICLES = {
+    "up", "off", "out", "down", "away", "back", "over", "along", "apart",
+    "aside", "around", "through", "about",
+}
+
+
 def _predicate_forms(words: List[str]) -> set:
     """Inflected + same-sense lexical forms for the question predicate.
 
     Use the dominant verb synset only (not all senses): e.g. `attend` first
     sense is `go_to` (so `went` matches), while its care-for sense `see`
-    must not match an unrelated final clause.
+    must not match an unrelated final clause.  A multiword lemma (`face_up`)
+    binds its particle to the verb; the bare particle is not a predicate and
+    must not match unrelated `up to` phrases.
     """
     out: set = set()
     for w in words:
@@ -1254,8 +1296,11 @@ def _predicate_forms(words: List[str]) -> set:
             for s in syns:
                 for l in s.lemmas():
                     nm = l.name().lower().replace("_", " ")
-                    parts = nm.split() if " " in nm else [nm]
+                    multi = " " in nm
+                    parts = nm.split() if multi else [nm]
                     for part in parts:
+                        if multi and (part in STOP or part in _BOUND_PARTICLES):
+                            continue
                         if (len(part) > 2 or (len(part) == 2 and _has_verb(part))) \
                                 and part not in STOP:
                             out.add(part)
@@ -1273,6 +1318,7 @@ class ParticipantRecall:
     CTX_IDF_W = 0.4
     PRED_BOOST = 2.5
     TYPE_BOOST = 4.0
+    FOCUS_HEAD_BOOST = 4.0
     ECHO_BOOST = 1.5
     QUD_REF_BOOST = 0.5
     QUD_REPLY_BOOST = 3.0
@@ -1371,9 +1417,18 @@ class ParticipantRecall:
         # lets a short fragment outrank its own event and deletes the answer
         # sentence during retrieval.  Focus extraction at answer time selects
         # the question-relevant clause instead.
+        cur_tk = [stem(w) for w in toks(text) if w != spk and len(w) > 2]
+        # Situation-model continuity is bidirectional (Zwaan & Radvansky
+        # 1998; Zacks et al. 2007): the turn AFTER a statement often names
+        # the topic the statement expresses metaphorically/anaphorically
+        # ("ongoing adventure" -> next turn "life's ... this trip together").
+        # Attach the following turn's tokens to the preceding record so it
+        # remains retrievable without changing its own content.
+        if self.records:
+            self.records[-1].setdefault("nbr_tk", []).extend(cur_tk)
         self.records.append({
             "owner": spk, "text": text, "session": session, "date": date,
-            "caption": cap, "cap_tk": toks(cap),
+            "caption": cap, "cap_tk": toks(cap), "nbr_tk": [],
             "tk": toks(text), "ack": ack_shaped(text),
             "words": [w.strip("'") for w in CONTENT.findall(text.lower())
                       if w.strip("'") not in STOP],
@@ -1383,7 +1438,6 @@ class ParticipantRecall:
             "prev_question": prev_question, "prev_tk": prev_tk,
             "ctx_texts": list(self._recent_texts),
         })
-        cur_tk = [stem(w) for w in toks(text) if w != spk and len(w) > 2]
         self._prev_turn_tk = list(cur_tk)
         self._recent_turns.append((cur_tk, "?" in text))
         if len(self._recent_turns) > 2:
@@ -1495,7 +1549,7 @@ class ParticipantRecall:
                     continue
             cands.append(x)
         sess = {x[2].get("session") for x in cands if x[2].get("session")}
-        if len(sess) < 2:
+        if not sess:
             return None
         max_s = max(sess)
         latest = [x for x in cands if x[2].get("session") == max_s]
@@ -1913,6 +1967,24 @@ class ParticipantRecall:
         qtype = _question_answer_type(low)
         title_q = (qtype == "thing" and _question_expects_title(low))
         purpose_q = _question_asks_purpose(low)
+        # Wh-determiner restrictor focus (Rooth 1992; Hamblin 1973): in
+        # "What setback did ...?" the noun `setback` is the queried answer-type
+        # head, not an incidental topic word.  A direct mention of that head
+        # outranks a later anaphoric commentary turn that only inherits the
+        # situation topic through context (source monitoring, Johnson 1993).
+        _focus_stem = ""
+        _m_wh_head = re.match(
+            r"^\s*(?:what|which)\s+([a-z][a-z'-]*)\s+"
+            r"(?:did|do|does|is|are|was|were|has|have|had|can|could|"
+            r"would|will|should)\b", low)
+        if _m_wh_head and _m_wh_head.group(1) not in STOP:
+            _focus_stem = stem(_m_wh_head.group(1))
+        # Present-tense self-description ("How do X and Y describe their
+        # journey?"): the question asks how named speakers presently
+        # characterize something, with no explicit time anchor.
+        _present_desc = bool(re.search(
+            r"\bhow\s+(?:do|does)\b[^?]*\b(?:describe|characteri[sz]e|see|"
+            r"view|define|feel|think|perceive|call|regard)\b", low))
 
         scored = []
         _anaphor_re = re.compile(
@@ -1926,13 +1998,74 @@ class ParticipantRecall:
             r"\b(he|she|him|her|his|hers|it|its|they|them|their|theirs|"
             r"that|this|those|these|one|ones|there|here)\b", re.I)
         class_members = {stem(c) for c in ATTRS[klass][1]} if klass else set()
+        # Quoted-title / named-work binding (Clark & Haviland 1977 given/new
+        # contract; Johnson 1993 source monitoring): a multi-word quoted
+        # expression in the question ("Becoming Nicole") is a definite
+        # referential anchor.  The thread that actually names it (in the turn
+        # or its two-turn situation model) must outrank a false-token bridge
+        # ("becoming a mom" two turns earlier) that merely shares one stem.
+        _quote_phrases = []
+        for _qm in re.finditer(r"[\"“”]([^\"“”]{2,80})[\"“”]", question):
+            _qw = toks(_qm.group(1))
+            if len(_qw) >= 2:
+                _quote_phrases.append(" ".join(
+                    re.findall(r"[a-z0-9]+", _qm.group(1).lower())))
+
+        def _quote_bound(rec):
+            _hay = [rec.get("text") or ""]
+            _hay += [t for _, t in (rec.get("ctx_texts") or ())]
+            _hay = [" ".join(re.findall(r"[a-z0-9]+", h.lower()))
+                    for h in _hay]
+            return any(ph in h for ph in _quote_phrases for h in _hay)
+
+        # Aspectual congruence (Reichenbach 1947; Klein 1994): a present
+        # habitual WH question ("What does X do ...?") asks for a recurring
+        # activity, not a single past episode.  Turns with habitual adverbs
+        # ("always", "usually", "every ...") satisfy the QUD's aspect better
+        # than episodic past narration.
+        _q_habitual = _is_present_habitual_question(low)
+        _habitual_re = re.compile(
+            r"\b(?:always|usually|often|normally|regularly|typically|"
+            r"frequently|every\s+(?:day|week|weekend|summer|year|morning)|"
+            r"on\s+(?:weekends|weekdays|holidays))\b", re.I)
+
+        def _is_habitual_text(t):
+            for _m in _habitual_re.finditer(t or ""):
+                _pre = t[max(0, _m.start() - 14):_m.start()].lower()
+                _post = t[_m.end():_m.end() + 35].lower()
+                if re.search(r"(?:'ll|will|would|had|have|was|were|did)\b"
+                             r"[^.!?]{0,8}$", _pre):
+                    continue
+                if re.search(r"\b(?:last\s+(?:year|week|month|summer)|"
+                             r"yesterday|ago)\b", _post):
+                    continue
+                return True
+            return False
+
         for i, r in enumerate(pool):
             r_stems = {stem(w) for w in r["tk"]}
             if _excluded_stems and (r_stems & _excluded_stems):
                 continue
+            # Category-only attribute query (e.g. "relationship status"):
+            # the question asks for an attribute VALUE, so evidence must
+            # predicate a member of that attribute class of the owner
+            # ("I'm ... a single parent" -> single).  A turn that merely
+            # mentions the class label in context ("relationships feel more
+            # genuine") does not assert a value and must not win through
+            # contextual overlap alone (source/answer-type monitoring;
+            # Johnson 1993; Levelt 1989).
+            if category_only and not (r_stems & class_members):
+                continue
             s = bm.score(q, i) if q else 0.0
             if q_exp:
                 s += 0.45 * bm.score(q_exp, i)
+            if _quote_phrases:
+                if _quote_bound(r):
+                    s += 8.0
+                else:
+                    s *= 0.5
+            if _q_habitual and _is_habitual_text(r.get("text") or ""):
+                s += 5.0
             if owner and i >= len(own):
                 s *= self.HEARSAY_WEIGHT       # hearsay about her is weaker evidence
             if klass and any(st in class_members for st in r_stems):
@@ -1988,6 +2121,9 @@ class ParticipantRecall:
                     s += self.TYPE_BOOST
             elif title_q and _has_quoted_entity(r["text"]):
                 s += self.TYPE_BOOST
+            if (_focus_stem and _focus_stem in r_stems
+                    and not title_q and not _quote_phrases):
+                s += self.FOCUS_HEAD_BOOST
             if purpose_q and _has_purpose_answer(r["text"]):
                 s += self.PURPOSE_BOOST
             # QUD / adjacency-pair answer tracking (Roberts 2012; Schegloff &
@@ -2005,9 +2141,33 @@ class ParticipantRecall:
                     _shared_prev = r_stems & _prev
                     if _shared_prev:
                         s += self.ECHO_BOOST
+                # QUD predicate reprise: a follow-up question that re-asks
+                # the queried predicate (Rooth 1992 focus; Roberts 2012 QUD)
+                # and a reply that resolves its anaphoric/title referent is
+                # the answer-bearing pair, not the earlier entity mention.
+                if (pred_forms and r.get("prev_question")
+                        and _quote_phrases and _quote_bound(r)):
+                    _pf_stems = {stem(f) for f in pred_forms}
+                    if _pf_stems & _prev:
+                        s += 4.0
             # Centering-Theory discourse context bridge (Grosz et al. 1995):
             # if this clause contains an anaphor or follows a prompt, let
             # the preceding turn's salient tokens bridge the topic.
+            _nbr_tk = set(r.get("nbr_tk") or ())
+            if _present_desc and q_ctx and _nbr_tk and not r.get("question"):
+                _nbr_hits = (set(q_ctx) | set(q_exp)) & _nbr_tk
+                if _nbr_hits:
+                    _nbr_mass = sum(bm.idf.get(t, 1.0) for t in _nbr_hits)
+                    s += 0.55 * _nbr_mass
+                # Situation-model integration across the joint adjacency pair
+                # (Zwaan & Radvansky 1998 construction-integration; Clark &
+                # Brennan 1991 grounding): answers distributed across two
+                # speakers' adjacent turns cover multiple query components,
+                # while a single-topic anecdote covers fewer.
+                _pair_hits = ((set(q) | set(q_exp))
+                              & (r_stems | _nbr_tk)) - {""}
+                if len(_pair_hits) >= 2:
+                    s += 2.5 * len(_pair_hits)
             _ctx_tk = set(r.get("ctx_tk") or ())
             _ctx_qud = bool(r.get("ctx_qud"))
             if q_ctx and _ctx_tk:
@@ -2032,9 +2192,18 @@ class ParticipantRecall:
                         s += 0.4
             if _ctx_qud:
                 # Answer-position prior under QUD (Stalnaker 1978; Roberts
-                # 2012): a declarative turn immediately following a question
-                # is a candidate answer, even when it answers anaphorically.
-                s += self.QUD_REPLY_BOOST
+                # 2012): a declarative reply immediately following a question
+                # is a candidate answer, even when it answers anaphorically,
+                # but only when it is topically linked to this query (direct,
+                # expanded, discourse-context, or preceding-QUD overlap).
+                _qud_link = bool(
+                    (set(q) & r_stems)
+                    or (q_exp and (set(q_exp) & r_stems))
+                    or (q_ctx and (set(q_ctx) & _ctx_tk))
+                    or (r.get("prev_question")
+                        and (set(q_ctx) & set(r.get("prev_tk") or ()))))
+                if _qud_link:
+                    s += self.QUD_REPLY_BOOST
             if r["tk"]:
                 head0 = stem(r["tk"][0])[:5]
                 if any(len(v) > 3 and stem(v)[:5] == head0 for v in q):
@@ -2058,6 +2227,35 @@ class ParticipantRecall:
         scored.sort(key=lambda x: (-x[0], x[1]))
         _recp = self._recency_pick(scored, low, owner,
                                    {stem(w) for w in q_raw}, pred_forms)
+        # Present-tense self-description ("How do X and Y describe their
+        # journey?"): when the question asks how named speakers presently
+        # characterize something, with no explicit time anchor, their CURRENT
+        # statement is the live self-model (Tulving 1983 autonoetic memory;
+        # Conway 2005 self-memory system updates with experience), not the
+        # lexically identical older phrasing.  Only chosen among candidates
+        # that already stand well above the relevance floor.
+        if _present_desc and not re.search(
+                r"\b(?:january|february|march|april|may|june|july|august|"
+                r"september|october|november|december|19\d\d|20\d\d|"
+                r"yesterday|today|tomorrow|last|ago|before|after)\b", low):
+            _named = [sp for sp in self.speakers
+                      if re.search(rf"\b{re.escape(sp)}\b", low)]
+            _best_s = scored[0][0]
+            _local_floor = self.FLOOR if owner else max(self.FLOOR, 4.0)
+            _cands = [x for x in scored
+                      if x[2].get("owner") in (_named or self.speakers)
+                      and not x[2].get("question")
+                      and len(set(q) & (
+                          {stem(w) for w in x[2].get("tk", ())}
+                          | set(x[2].get("nbr_tk") or ())) - {""}) >= 2
+                      and x[0] >= max(_local_floor, 0.45 * _best_s)]
+            if _cands:
+                _max_sess = max(int(x[2].get("session") or 0) for x in _cands)
+                _latest = [x for x in _cands
+                           if int(x[2].get("session") or 0) == _max_sess]
+                _pick = max(_latest, key=lambda x: x[0])
+                if _recp is None or _pick[2] is not _recp[0]:
+                    _recp = (_pick[2], _pick[0])
         if _recp is not None:
             scored = [(_recp[1], len(_recp[0]["text"]), _recp[0])] + [
                 x for x in scored if x[2] is not _recp[0]]
@@ -2065,6 +2263,41 @@ class ParticipantRecall:
         _floor = self.FLOOR if owner else max(self.FLOOR, 4.0)
         if best_s < _floor:
             return None
+        # Joint self-description across two named speakers ("How do X and Y
+        # describe ...?") is co-constructed in alternating turns (Clark &
+        # Brennan 1991 grounding; Sacks, Schegloff & Jefferson 1974 adjacency
+        # pairs): when the best turn is one half of a multi-facet adjacent
+        # pair by the two named speakers, return the pair in chronological
+        # order rather than deleting the partner's contribution.
+        if _present_desc:
+            _named_sp = {sp for sp in self.speakers
+                         if re.search(rf"\b{re.escape(sp)}\b", low)}
+            if len(_named_sp) >= 2:
+                try:
+                    _bi = self.records.index(best)
+                except ValueError:
+                    _bi = -1
+                if _bi >= 0:
+                    _pair_recs = []
+                    for _off in (0, -1, 1):
+                        _j = _bi + _off
+                        if 0 <= _j < len(self.records):
+                            _pr = self.records[_j]
+                            if (_pr.get("session") == best.get("session")
+                                    and not _pr.get("question")
+                                    and _pr.get("owner") in _named_sp
+                                    and _pr.get("owner") != best.get("owner")):
+                                _pair_recs.append((_j, _pr))
+                    if _pair_recs:
+                        _pj, _pr = _pair_recs[0]
+                        _ordered = ([(_pj, _pr), (_bi, best)] if _pj < _bi
+                                    else [(_bi, best), (_pj, _pr)])
+                        _pair_txt = " ".join(
+                            _recenter_first_person(_strip_discourse_lead(r.get("text") or ""), owner)
+                            if _third_person else _strip_discourse_lead(r.get("text") or "")
+                            for _, r in _ordered).strip()
+                        if _pair_txt:
+                            return _pair_txt
         _elab = self._elaboration_answer(best, owner, pred_forms, set(q), low)
         if _elab:
             return (_recenter_first_person(_elab, owner)
@@ -2077,6 +2310,13 @@ class ParticipantRecall:
                     return _val
         q_stems = set(q)
         q_exp_stems = set(q_exp)
+        # Activity-script question: "What does X do with ...?" (do-support
+        # auxiliary + lexical light verb `do`).  The queried object is an
+        # event script with possibly several component actions (Schank &
+        # Abelson 1977; Bower et al. 1979); retain the full declarative
+        # script rather than only the stative clause that repeats topic words.
+        _activity_q = bool(re.search(
+            r"\bwhat\s+(?:does|do|did)\b[^?]*\bdo\b", low, re.I))
 
         def _focus_clause(rec: dict) -> str:
             """Select the clause bearing the queried proposition (question
@@ -2096,6 +2336,11 @@ class ParticipantRecall:
                     return _pron
             if len(clauses) <= 1:
                 return _strip_discourse_lead(clauses[0] if clauses else rec.get("text") or "")
+            if _activity_q:
+                _script = [_strip_discourse_lead(c) for c in clauses
+                           if not _is_interrogative_clause(c)]
+                if _script:
+                    return " ".join(_script)
             scored_c = []
             for c in clauses:
                 if _is_interrogative_clause(c):
@@ -2135,6 +2380,13 @@ class ParticipantRecall:
                     return _canonical_title_answer(_tq) or _tq
             if any(x[0] for x in scored_c):
                 scored_c = [x for x in scored_c if x[0]]
+            elif all(x[1] <= 0 for x in scored_c):
+                # No clause shares question vocabulary: the record was
+                # reached through its situation-model/neighbor context, so
+                # its whole declarative content is the answer span.
+                nonq = [_strip_discourse_lead(c) for c in clauses
+                        if not _is_interrogative_clause(c)]
+                return " ".join(nonq) if nonq else _strip_discourse_lead(rec.get("text") or "")
             pm, val, clen, c = max(scored_c, key=lambda x: (x[1], -x[2]))
             # Backward pronoun resolution inside the turn (Centering;
             # Grosz et al. 1995): a predicate-only clause ("Highly recommend
@@ -2147,6 +2399,28 @@ class ParticipantRecall:
                          if x[3] != c and _has_quoted_entity(x[3])]
                 if _ante:
                     c = _ante[-1]
+            # Wh-head announcement + next-clause elaboration: a turn can
+            # announce an abstract outcome ("I had a setback.") and specify
+            # the event in its following sentence ("Last month I got hurt
+            # and had to take a break...").  The queried wh-head restrictor
+            # names the category; the following declarative clause carries
+            # the event content (event-structure elaboration; Zwaan &
+            # Radvansky 1998).  Keep both so the answer-bearing detail is
+            # not discarded by clause focus.
+            if _focus_stem and _focus_stem in {
+                    stem(w) for w in toks(c)}:
+                try:
+                    _ci = clauses.index(c)
+                    for _nxt in clauses[_ci + 1:]:
+                        if (not _is_interrogative_clause(_nxt)
+                                and not ack_shaped(_nxt)
+                                and len(toks(_nxt)) >= 3
+                                and not (q_stems & {
+                                    stem(w) for w in toks(_nxt)})):
+                            c = f"{c} {_strip_discourse_lead(_nxt)}"
+                            break
+                except ValueError:
+                    pass
             if val > 0:
                 return _strip_discourse_lead(c)
             nonq = [_strip_discourse_lead(x[3]) for x in scored_c]

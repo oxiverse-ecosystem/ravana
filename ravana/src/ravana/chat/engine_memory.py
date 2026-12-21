@@ -682,15 +682,35 @@ class MemoryMixin:
         # grounded in the speaker+session episode (Kahneman, Treisman & Gibbs
         # 1992 object files; Tulving 1983 encoding specificity), not just the
         # raw utterance text.
+        # Episodic source monitoring (Johnson 1993): every clause stored for
+        # one turn shares the turn's engram, speaker and session date.  The
+        # exact (engram, text) key can miss a clause whose stored object was
+        # normalised differently; falling back to the engram's episode
+        # metadata keeps the attribution tied to who/what/where the episode
+        # was encoded rather than dropping its provenance.
         _fact_meta = {}
+        _engram_meta = {}
         for _f in (getattr(buf, "_all_facts", None) or []):
             _d = (getattr(_f, "absolute_date", None)
                   or getattr(_f, "session_date", None))
             _spk = (getattr(_f, "said_by", "") or "").strip().lower()
-            _k = (getattr(_f, "engram_id", None),
-                  (getattr(_f, "object", "") or "").lower().strip())
+            _eid = getattr(_f, "engram_id", None)
+            _k = (_eid, (getattr(_f, "object", "") or "").lower().strip())
             if _d is not None or _spk:
                 _fact_meta[_k] = (_d, _spk)
+                if _eid is not None:
+                    _pd, _ps = _engram_meta.get(_eid, (None, ""))
+                    _engram_meta[_eid] = (
+                        _pd if _pd is not None else _d,
+                        _ps or _spk)
+
+        def _meta_of(_item):
+            _m = _fact_meta.get(_item[0])
+            _em = _engram_meta.get(_item[0][0])
+            _d = (_m[0] if _m and _m[0] is not None
+                  else (_em[0] if _em else None))
+            _sp = ((_m[1] if _m else "") or (_em[1] if _em else ""))
+            return (_d, _sp) if (_d is not None or _sp) else None
         _bound = re.search(
             r"\b(before|after|in|during|since)\s+((?:19|20)\d{2})\b",
             user_input or "", re.I)
@@ -698,7 +718,7 @@ class MemoryMixin:
             _rel, _yr = _bound.group(1).lower(), int(_bound.group(2))
 
             def _in_scope(_item) -> bool:
-                _meta = _fact_meta.get(_item[0])
+                _meta = _meta_of(_item)
                 _d = _meta[0] if _meta else None
                 if _d is None:
                     return False
@@ -717,9 +737,12 @@ class MemoryMixin:
         # asked about. Measured: "how many times did I fix the gate" returned
         # 3 by counting fence repairs; the gate appears nowhere.
         _head = ""
+        # Subject after the auxiliary may be first/second person OR a named
+        # participant ("has Melanie gone ...") — both are syntactic subjects.
         _split = re.search(
             r"\b(?:did|do|does|have|has|had|can|could|would|will)\s+"
-            r"(?:i|we|you)\b\s*", user_input or "", re.I)
+            r"(?:(?:i|we|you)\b|[A-Za-z][A-Za-z'-]*\b)\s*",
+            user_input or "", re.I)
         _residue = (user_input or "")[_split.end():] if _split else ""
         if _residue:
             try:
@@ -740,7 +763,10 @@ class MemoryMixin:
         if _hm:
             _np = [w for w in re.findall(r"[a-z]{3,}", _hm.group(1).lower())
                    if not (callable(_is_fn) and _is_fn(w))]
-            if _np:
+            # "how many times ..." uses the closed-class counting unit `times`;
+            # it is not the object restrictor (the restrictor follows the verb:
+            # "... gone to the beach").
+            if _np and _np[-1] not in ("time", "times"):
                 _head_tok_pre = _np[-1]
         if not _head:
             _cands = [w for w in re.findall(r"[a-z]{3,}", (_residue or "").lower())
@@ -785,9 +811,29 @@ class MemoryMixin:
         if _asked_spk:
             _filtered_occ = []
             for _item in occ:
-                _meta = _fact_meta.get(_item[0])
+                _meta = _meta_of(_item)
                 if _meta and _meta[1] and _meta[1] != _asked_spk:
                     continue
+                # Event-role / source binding (Fillmore 1968 frames; Johnson
+                # 1993 source monitoring): a participant's turn can mention the
+                # restrictor only as an interlocutor's experience ("the beach
+                # really inspired you") — that is not an event the asked
+                # participant underwent.  If the restrictor clause addresses
+                # `you` and has no first-person stance, it is other-attributed.
+                try:
+                    _clauses_occ = re.split(r"(?<=[.!?;])\s+", str(_item[1]))
+                    _rel_cl = [c for c in _clauses_occ
+                               if _head_tok in c.lower()
+                               or (_alt and _alt in c.lower())]
+                    if _rel_cl and all(
+                            re.search(r"\b(?:you|your|yours)\b", c, re.I)
+                            and not re.search(
+                                r"\b(?:i|i['’]m|i['’]ve|i['’]d|we|we['’]re|"
+                                r"we['’]ve|my|our|me|us)\b", c, re.I)
+                            for c in _rel_cl):
+                        continue
+                except Exception:
+                    pass
                 _filtered_occ.append(_item)
             occ = _filtered_occ
         # Episode-coreference dedupe: multiple turns in the same session that
@@ -800,7 +846,7 @@ class MemoryMixin:
         for _item in occ:
             _txt = str(_item[1]).lower()
             if _head_tok in _txt or (_alt and _alt in _txt):
-                _meta = _fact_meta.get(_item[0])
+                _meta = _meta_of(_item)
                 _d = _meta[0] if _meta else None
                 if _d is not None:
                     try:
@@ -3861,6 +3907,8 @@ class MemoryMixin:
                         "event_date": getattr(ep, "event_date", None),
                         "event_precision": getattr(ep, "event_precision", ""),
                         "durations": getattr(ep, "durations", []) or [],
+                        "engram_id": getattr(ep, "engram_id", None),
+                        "said_by": getattr(ep, "said_by", ""),
                     }
         for rec in getattr(self, "_episodic_transcript", []) or []:
             _k = rec.get("content_hash") or rec.get("text", "")

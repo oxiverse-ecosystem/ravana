@@ -1597,11 +1597,15 @@ class ReasoningMixin:
         flipped = _re.sub(r"\bi\b", "you", flipped, flags=_re.IGNORECASE)
         return f"you told me earlier: {flipped}"
 
-    def _format_temporal_anchor_answer(self, dt, sdt) -> Optional[str]:
+    def _format_temporal_anchor_answer(self, dt, sdt,
+                                       source_text: str = "") -> Optional[str]:
         """Realize a recalled event date with its session-relative anchor.
 
         Shared by hippocampal-fact recall and long-term episodic-index recall
         so both stores produce the same surface form from live cognitive state.
+        When the source trace named a calendrical unit ("this week",
+        "two weekends ago"), preserve that unit in the anchor phrase rather
+        than flattening it to a generic number of weeks (Friedman 1993).
         """
         if dt is None:
             return None
@@ -1613,6 +1617,24 @@ class ReasoningMixin:
             try:
                 _delta = (sdt.date() - dt.date()).days
                 sess_str = f"{sdt.day} {sdt.strftime('%B %Y')}"
+                _src = (source_text or "").lower()
+                if _delta == 0 and re.search(r"\bthis\s+week\b", _src):
+                    return (f"you mentioned that around {when} — "
+                            f"the week of {sess_str}.")
+                _wk = re.search(
+                    r"\b(\d+|two|three|four|five|six|seven|eight|nine|ten|"
+                    r"eleven|twelve)\s+weekends?\s+ago\b", _src)
+                if _wk:
+                    _nw = {
+                        "two": 2, "three": 3, "four": 4, "five": 5,
+                        "six": 6, "seven": 7, "eight": 8, "nine": 9,
+                        "ten": 10, "eleven": 11, "twelve": 12,
+                    }.get(_wk.group(1), None)
+                    if _nw is None and _wk.group(1).isdigit():
+                        _nw = int(_wk.group(1))
+                    if _nw and _nw >= 2 and abs(_delta - 7 * _nw) <= 1:
+                        return (f"you mentioned that around {when} — "
+                                f"{_wk.group(1)} weekends before {sess_str}.")
                 if 1 <= _delta <= 6:
                     if dt.weekday() >= 5:
                         return (f"you mentioned that around {when} — "
@@ -1674,6 +1696,87 @@ class ReasoningMixin:
             r"july|august|september|october|november|december)\b", ql)
         _q_yr = re.search(r"\b((?:19|20)\d{2})\b", ql)
 
+        # Speaker/source monitoring cues: a fact about "Melanie's family"
+        # should come from Melanie's own testimony when available (Johnson
+        # 1993 source monitoring), not from a superficially overlapping turn
+        # spoken by the other participant.
+        _speaker_names = set()
+        try:
+            for _fl in self.hippocampal_buffer.facts.values():
+                for _f in _fl:
+                    _sb = str(getattr(_f, "said_by", "") or "").strip().lower()
+                    if _sb and _sb not in ("user", "i"):
+                        _speaker_names.add(_sb)
+            for _r in (self._all_episodic_records()
+                       if hasattr(self, "_all_episodic_records") else []):
+                _sb = str(_r.get("said_by") or "").strip().lower()
+                if _sb:
+                    _speaker_names.add(_sb)
+        except Exception:
+            pass
+        _q_speakers = {_s for _s in _speaker_names
+                       if re.search(rf"\b{re.escape(_s)}\b", ql)}
+        _joint_action = bool(re.search(
+            r"\btogether\b|\bwith\s+each\s+other\b", ql))
+        _neg_joint = re.compile(
+            r"\b(?:i\s+)?missed\s+(?:it|that)\b|"
+            r"\b(?:didn'?t|did\s+not|couldn'?t|could\s+not)\s+"
+            r"(?:go|make\s+it|attend)\b", re.I)
+
+        _wn_cache = {}
+
+        def _wn_forms(w):
+            if w in _wn_cache:
+                return _wn_cache[w]
+            out = {w}
+            try:
+                from nltk.corpus import wordnet as _wn
+                for _s in _wn.synsets(w)[:4]:
+                    out.update(str(l).lower().replace("_", " ")
+                               for l in _s.lemma_names())
+                    for _h in _s.hypernyms():
+                        out.update(str(l).lower().replace("_", " ")
+                                   for l in _h.lemma_names())
+                        for _hh in _h.hypernyms():
+                            out.update(str(l).lower().replace("_", " ")
+                                       for l in _hh.lemma_names())
+            except Exception:
+                pass
+            _wn_cache[w] = out
+            return out
+
+        def _cue_semantic_hits(qc, flemmas):
+            """WordNet synonym/hypernym bridge (buddy ~ friend, kid ~ child)."""
+            if any(l in flemmas for l in _wn_forms(qc)):
+                return True
+            for fl in flemmas:
+                if qc in _wn_forms(fl):
+                    return True
+            return False
+
+        def _text_cue_parts(cues, text):
+            """Return (exact_lemma_hits, capped_semantic_hits) separately.
+
+            Exact event cues must remain the primary evidence; broad WordNet
+            associates (e.g. put/talent ~ park) are only a tie-breaker when
+            exact overlap is equal and the event-time evidence also ties
+            (Friedman 1993: remember the event's own temporal reference, not
+            a semantic neighbour of an unrelated event).
+            """
+            try:
+                from ..core.event_time import content_lemmas
+                lemmas = set(content_lemmas(text or ""))
+            except Exception:
+                lemmas = set((text or "").lower().split())
+            exact = len(cues & lemmas)
+            sem = sum(1 for c in cues if c not in lemmas
+                      and len(c) >= 3 and _cue_semantic_hits(c, lemmas))
+            return exact, min(sem, 4)
+
+        def _text_cue_score(cues, text):
+            exact, sem = _text_cue_parts(cues, text)
+            return exact * 10.0 + sem
+
         # Long-term episodic availability fallback (Tulving & Pearlstone 1966;
         # Teyler & DiScenna 1986): the capacity-limited hippocampal buffer can
         # evict a fact while the event remains in the unbounded episodic index.
@@ -1704,15 +1807,23 @@ class ReasoningMixin:
                         if _q_yr and _rd.year != int(_q_yr.group(1)):
                             continue
                         _rtxt = _r.get("text") or ""
-                        _rov = len(set(content_lemmas(_rtxt)) & _ep_cues)
-                        if _rov == 0:
+                        if (_q_speakers
+                                and str(_r.get("said_by") or "").strip().lower()
+                                not in _q_speakers):
+                            continue
+                        if _joint_action and _neg_joint.search(_rtxt):
+                            continue
+                        _rexact, _rsem = _text_cue_parts(_ep_cues, _rtxt)
+                        if _rexact == 0 and _rsem == 0:
                             continue
                         _rexp = 1 if (_rsd is not None
                                       and hasattr(_rsd, "month")
                                       and _rd != _rsd) else 0
-                        _rkey = (_rov, _rexp)
+                        # Exact cue overlap first, then explicit relative-event
+                        # grounding, then semantic associates.
+                        _rkey = (_rexact, _rexp, _rsem)
                         if _ep_best is None or _rkey > _ep_best[0]:
-                            _ep_best = (_rkey, _rd, _rsd)
+                            _ep_best = (_rkey, _rd, _rsd, _rtxt)
             except Exception:
                 _ep_best = None
 
@@ -1729,29 +1840,125 @@ class ReasoningMixin:
                     r"(?:take|spend)\b", ql)):
             try:
                 from ..core.event_time import content_lemmas as _cl
-                _q_cues = set(_cl(user_input)) - {
-                    "long", "have", "had", "been", "much", "many"}
+                _name_stems = {_w for _sn in _speaker_names
+                               for _w in _cl(_sn)}
+                _q_stop = {
+                    "long", "have", "had", "been", "much", "many",
+                    "how", "has", "does", "did", "is", "was", "were",
+                    "do", "are", "am", "the", "a", "an", "my", "your",
+                    "our", "their", "his", "her", "its", "for", "you",
+                    "that", "this", "there"}
+                _q_cues = set(_cl(user_input)) - _q_stop - _name_stems
+                # WordNet needs surface inflections ("painting" -> art,
+                # "practicing" -> practice); content_lemmas stems them to
+                # paint/practic, which hides those synsets.
+                _q_sem_raw = {
+                    w for w in re.findall(r"[a-z]+", (user_input or "").lower())
+                    if len(w) >= 3 and w not in _q_stop
+                } - {sn.lower() for sn in _speaker_names}
                 _dur_re = re.compile(
                     r"\b(?:\d+|a|an|one|two|three|four|five|six|seven|eight|"
                     r"nine|ten|eleven|twelve|several|couple(?:\s+of)?)\s+"
                     r"(?:year|years|month|months|week|weeks|day|days)\b",
                     re.I)
+                _NUMD = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3,
+                         "four": 4, "five": 5, "six": 6, "seven": 7,
+                         "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+                         "twelve": 12}
+
+                def _wn_related(qcue, flemmas):
+                    """True when a fact lemma is a (near) hyponym of a query
+                    cue lemma (painting -> art), or shares a WordNet synset."""
+                    try:
+                        from nltk.corpus import wordnet as _wn
+                        _qs = _wn.synsets(qcue)
+                        if not _qs:
+                            return False
+                        _qlem = set()
+                        for _s in _qs[:4]:
+                            _qlem.update(l.replace("_", " ")
+                                         for l in _s.lemma_names())
+                            for _h in _s.hypernyms():
+                                _qlem.update(l.replace("_", " ")
+                                             for l in _h.lemma_names())
+                        for _fl in flemmas:
+                            for _s in _wn.synsets(_fl)[:4]:
+                                if _qlem & set(l.replace("_", " ")
+                                               for l in _s.lemma_names()):
+                                    return True
+                                for _h in _s.hypernyms():
+                                    if _qlem & set(
+                                            l.replace("_", " ")
+                                            for l in _h.lemma_names()):
+                                        return True
+                    except Exception:
+                        return False
+                    return False
+
                 _best_dur = None
-                _best_key = (0, 0.0)
+                _best_fact = None
+                _best_key = (0.0, 0.0)
+                _qlow = (user_input or "").lower()
                 for _fl in self.hippocampal_buffer.facts.values():
                     for _f in _fl:
                         _ftxt = f"{_f.subject} {_f.predicate} {_f.object}"
                         _dm = _dur_re.search(_f.object or _ftxt)
                         if not _dm:
                             continue
-                        _ov = len(_q_cues & set(_cl(_ftxt)))
+                        _flem = set(_cl(_ftxt))
+                        _ov = len(_q_cues & _flem)
+                        _sem = 0
                         if _ov < 2:
+                            _f_raw = {
+                                w for w in re.findall(
+                                    r"[a-z]+", _ftxt.lower())
+                                if len(w) >= 3 and w not in _q_stop
+                            }
+                            _sem = sum(1 for _qc in _q_sem_raw
+                                       if len(_qc) >= 3
+                                       and _wn_related(_qc, _f_raw))
+                        # Direct lexical evidence outweighs broad WordNet
+                        # neighbours (e.g. group~community), while a genuine
+                        # single semantic bridge (art~painting) still allows a
+                        # disclosure when no direct cue exists.
+                        if _ov == 0 and _sem < 1:
                             continue
-                        _fk = (_ov, getattr(_f, "confidence", 0.0))
+                        _score = float(3 * _ov + min(_sem, 2))
+                        _fk = (_score, getattr(_f, "confidence", 0.0))
                         if _fk > _best_key:
                             _best_key = _fk
                             _best_dur = _dm.group(0)
+                            _best_fact = _f
                 if _best_dur:
+                    _dm2 = re.match(
+                        r"\s*(\d+|a|an|one|two|three|four|five|six|seven|"
+                        r"eight|nine|ten|eleven|twelve|several|couple)"
+                        r"(?:\s+of)?\s+(year|month|week|day)s?\b",
+                        _best_dur, re.I)
+                    if _dm2:
+                        _raw_n = _dm2.group(1).lower()
+                        _unit = _dm2.group(2).lower()
+                        _numval = _NUMD.get(_raw_n)
+                        if _numval is None and _raw_n.isdigit():
+                            _numval = int(_raw_n)
+                        if _numval is not None:
+                            _dur_out = (f"{_numval} {_unit}"
+                                        f"{'s' if _numval != 1 else ''}")
+                            _sess = (getattr(_best_fact, "session_date",
+                                             None)
+                                     or getattr(self, "_current_session_date",
+                                                None))
+                            _been_q = bool(re.search(
+                                r"\bhow\s+long\s+(?:has|have)\b.+?\bbeen\b",
+                                _qlow))
+                            if (_been_q and _unit == "year"
+                                    and _sess is not None):
+                                try:
+                                    _yr = _sess.year - _numval
+                                    return (f"Since {_yr} — {_dur_out} now.")
+                                except Exception:
+                                    pass
+                            return _dur_out
                     return _best_dur
             except Exception:
                 pass
@@ -1759,7 +1966,7 @@ class ReasoningMixin:
         if not facts:
             if _ep_best is not None:
                 return self._format_temporal_anchor_answer(
-                    _ep_best[1], _ep_best[2])
+                    _ep_best[1], _ep_best[2], _ep_best[3])
             return None
 
         if _q_mon or _q_yr:
@@ -1776,38 +1983,76 @@ class ReasoningMixin:
             if _scoped:
                 facts = _scoped
 
-        # Rank dated facts by content overlap with the QUESTION.
-        _qw = {w.strip(".,!?;:'") for w in ql.split() if len(w) >= 3}
-        _qw -= {"when", "did", "what", "how", "long", "the", "was", "were",
-                "has", "have", "she", "her", "his", "him", "they", "them"}
+        # Rank dated facts by lemmatised + WordNet-semantic event cues
+        # (Friedman 1993 event time; Grosz et al. 1995 QUD focus): surface
+        # morphology and speaker names must not decide the date.
+        try:
+            from ..core.event_time import content_lemmas as _content_lemmas
+        except Exception:
+            _content_lemmas = lambda s: set((s or "").lower().split())
+        _speaker_lemmas = set()
+        for _sn in _speaker_names:
+            _speaker_lemmas.update(_content_lemmas(_sn))
+        _temporal_cues = {
+            c for c in _content_lemmas(user_input)
+            if c not in _speaker_lemmas and c not in {
+                "when", "what", "how", "long", "did", "does", "date",
+                "year", "the", "was", "were", "has", "have", "had",
+                "she", "her", "his", "him", "they", "them", "there",
+                "their", "about", "with", "each", "other", "together",
+                "go", "get", "make", "take"}}
+
+        # Source monitoring (Johnson et al. 1993): when the question names a
+        # speaker, discount traces explicitly attributed to the OTHER
+        # speaker, but keep own traces AND unattributed traces.  The fact
+        # buffer normalises first-person turns into third-person traces whose
+        # said_by is frequently empty; dropping empty-source facts erased the
+        # correct memory and left only hearsay/polluted traces (measured
+        # LoCoMo pass-3 regressions Q9/Q25/Q28/Q36/Q54/Q63/Q67).
+        if _q_speakers:
+            _own_facts = []
+            _unknown_src = []
+            _other_src = []
+            for _f in facts:
+                _sb = str(getattr(_f, "said_by", "") or "").strip().lower()
+                if not _sb or _sb in ("user", "i"):
+                    _unknown_src.append(_f)
+                elif _sb in _q_speakers:
+                    _own_facts.append(_f)
+                else:
+                    _other_src.append(_f)
+            if _own_facts or _unknown_src:
+                facts = _own_facts + _unknown_src
+        if _joint_action:
+            _jf = [f for f in facts
+                   if not _neg_joint.search(getattr(f, "object", "") or "")]
+            if _jf:
+                facts = _jf
 
         def _ov(f):
-            tw = {w.strip(".,!?;:'") for w in (f.object or "").lower().split()}
-            return len(tw & _qw)
+            return _text_cue_score(_temporal_cues, getattr(f, "object", ""))
 
         facts = sorted(facts, key=_ov, reverse=True)
         if _ov(facts[0]) == 0:
             if _ep_best is not None:
                 return self._format_temporal_anchor_answer(
-                    _ep_best[1], _ep_best[2])
+                    _ep_best[1], _ep_best[2], _ep_best[3])
             return None
         _top = _ov(facts[0])
         # Keep the HIGHEST-content-overlap fact as the date source. Do NOT
         # reshuffle ties by earliest absolute_date — that bound the wrong
         # session date to the correct event (e.g. "when did Melanie run a
         # charity race?" returned an earlier session's date). Ties broken by
-        # GloVe similarity to the question so the event that best matches the
-        # query supplies its own date.
+        # explicit grounding, then GloVe similarity to the event cues.
         _tied = [f for f in facts if _ov(f) == _top and f.absolute_date]
         if _tied and len(_tied) > 1:
             try:
-                _q_emb = self._compute_text_embedding(_qw)
+                _q_emb = self._compute_text_embedding(_temporal_cues)
                 def _gsim(f):
                     return self._cosine(
                         _q_emb,
                         self._compute_text_embedding(
-                            {w.strip(".,!?;:'\"")
-                             for w in (f.object or "").lower().split()}))
+                            set(_content_lemmas(f.object or ""))))
                 # Source specificity: a trace whose absolute date was
                 # EXPLICITLY grounded from its own text (differs from the
                 # session anchor) carries more temporal information than a
@@ -1935,6 +2180,25 @@ class ReasoningMixin:
             anchor = (getattr(self, "_current_question_date", None)
                       or getattr(self, "_current_session_date", None))
             target = facts[0].absolute_date
+            # If the recalled trace itself carries an explicit elapsed
+            # interval ("... ten years ago"), preserve that unit and number
+            # as the realized answer rather than rounding a recomputed span
+            # (Friedman 1993: remember the event's own temporal reference).
+            _ago_src = (getattr(facts[0], "object", None) or "")
+            _ago = re.search(
+                r"\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|"
+                r"eleven|twelve|a|an)\s+(year|month|week|day)s?\s+ago\b",
+                _ago_src, re.I)
+            if _ago:
+                _ago_n = {"one": 1, "two": 2, "three": 3, "four": 4,
+                          "five": 5, "six": 6, "seven": 7, "eight": 8,
+                          "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+                          "a": 1, "an": 1}.get(_ago.group(1).lower(),
+                                                _ago.group(1))
+                _mo = ""
+                if target is not None and hasattr(target, "strftime"):
+                    _mo = f" — you mentioned it around {target.strftime('%B %Y')}."
+                return (f"{_ago_n} {_ago.group(2).lower()}s ago{_mo}")
             if anchor is not None and target is not None:
                 # A zero-length span is not an answer. Measured on LongMemEval
                 # n=50: 10 of 44 graded cases returned the literal string
@@ -1957,14 +2221,13 @@ class ReasoningMixin:
         _use_ep = None
         if _ep_best is not None:
             try:
-                from ..core.event_time import content_lemmas
-                _fov = len(set(content_lemmas(best.object or "")) & _ep_cues)
+                _fexact, _fsem = _text_cue_parts(_ep_cues, best.object or "")
             except Exception:
-                _fov = _top
+                _fexact, _fsem = int(_top // 10), int(_top % 10)
             _bsd = getattr(best, "session_date", None)
             _fexp = 1 if (_bsd is not None and best.absolute_date is not None
                           and best.absolute_date != _bsd) else 0
-            if _ep_best[0] > (_fov, _fexp):
+            if _ep_best[0] > (_fexact, _fexp, _fsem):
                 _use_ep = _ep_best
         dt = _use_ep[1] if _use_ep is not None else best.absolute_date
         if dt is None:
@@ -1980,27 +2243,9 @@ class ReasoningMixin:
         # from a relative phrase (absolute != session date), report both.
         sdt = (_use_ep[2] if _use_ep is not None
                else getattr(best, "session_date", None))
-        if sdt is not None and dt is not None:
-            try:
-                _delta = (sdt.date() - dt.date()).days
-                sess_str = f"{sdt.day} {sdt.strftime('%B %Y')}"
-                if 1 <= _delta <= 6:
-                    if dt.weekday() >= 5:
-                        # Sat/Sun: the natural anchor phrase is the weekend.
-                        return (f"you mentioned that around {when} — "
-                                f"the weekend before {sess_str}.")
-                    _wd = dt.strftime('%A').lower()
-                    return (f"you mentioned that around {when} — "
-                            f"the {_wd} before {sess_str}.")
-                if 7 <= _delta <= 10:
-                    return (f"you mentioned that around {when} — "
-                            f"the week before {sess_str}.")
-                if 11 <= _delta <= 17:
-                    return (f"you mentioned that around {when} — "
-                            f"two weeks before {sess_str}.")
-            except Exception:
-                pass
-        return f"you mentioned that around {when}."
+        _src_text = (_use_ep[3] if _use_ep is not None
+                     else (getattr(best, "object", None) or ""))
+        return self._format_temporal_anchor_answer(dt, sdt, _src_text)
 
     # ── Tier 1.5: "which X happened first/last" sequence handler ──────────
     def _answer_sequence_recall(self, user_input: str) -> Optional[str]:
