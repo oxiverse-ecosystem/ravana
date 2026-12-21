@@ -1112,6 +1112,29 @@ def _has_purpose_answer(text: str) -> bool:
     return False
 
 
+_PROMOTE_DOC = """Source-constrained acceptance (Stage 1).
+
+When the top candidate was spoken by someone other than the queried participant, promote that
+participant's best record if it sits within `tau` of the winner. A re-rank, never a refusal:
+a question whose gold really is the other speaker's turn still answers when no owner record
+comes close. Basis: the intrusion/source-monitoring failure (Halamish, Goldsmith & Jacoby 2012,
+JEP:LMC 38:1037) — a fluent, topically adjacent turn from the wrong source wins on lexical overlap.
+"""
+
+
+def promote_owner(scored: list, owner: Optional[str], tau: float):
+    """Return (reordered_scored, promoted). Pure; `scored` is [(score, len, record), ...]."""
+    if not owner or not scored or scored[0][2].get("owner") == owner:
+        return scored, False
+    own = [x for x in scored if x[2].get("owner") == owner]
+    if not own:
+        return scored, False
+    if own[0][0] >= scored[0][0] - float(tau):
+        pick = own[0]
+        return [pick] + [x for x in scored if x is not pick], True
+    return scored, False
+
+
 def _is_set_valued_question(question: str, owner: str = "",
                             names=()) -> bool:
     """Does the WH-phrase ask for a set/list of entities?
@@ -2497,6 +2520,22 @@ class ParticipantRecall:
         if _recp is not None:
             scored = [(_recp[1], len(_recp[0]["text"]), _recp[0])] + [
                 x for x in scored if x[2] is not _recp[0]]
+        # STAGE 1 (docs/PLAN_LOCOMO_GAP.md §5): source-constrained acceptance.
+        # When the winner was spoken by SOMEONE OTHER than the queried
+        # participant, that is the intrusion source-monitoring predicts
+        # (Halamish, Goldsmith & Jacoby 2012, JEP:LMC 38:1037): a fluent,
+        # topically adjacent turn from the wrong source wins on lexical overlap.
+        # Promote the owner's best record when it is within `tau` of the winner.
+        # This is a RE-RANK, never a refusal — a question whose gold really is
+        # the other speaker's turn still answers when no owner record comes close.
+        _owner_promoted = False
+        if (owner and scored and scored[0][2].get("owner") != owner
+                and os.environ.get("RAVANA_OWNER_FILTER", "0") == "1"):
+            try:
+                _tau = float(os.environ.get("RAVANA_OWNER_TAU", "2.0"))
+            except Exception:
+                _tau = 2.0
+            scored, _owner_promoted = promote_owner(scored, owner, _tau)
         best_s, _, best = scored[0]
         _floor = self.FLOOR if owner else max(self.FLOOR, 4.0)
         # STAGE-0: the winner, the runner-up and the margin are what a miss has
@@ -2517,6 +2556,7 @@ class ParticipantRecall:
             winner_date=str(best.get("date") or ""),
             winner_said_by=str(best.get("owner") or ""),
             captioned=bool(best.get("caption")),
+            owner_promoted=_owner_promoted,
         )
         if best_s < _floor:
             self._ev("below_floor", owner=owner, best_s=round(float(best_s), 3),

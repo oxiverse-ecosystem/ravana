@@ -115,6 +115,31 @@ def test_set_cap_env_flag_is_respected(monkeypatch):
     assert idx.last_evidence.get("cap") == 8 or idx.last_evidence["branch"] == "single_best"
 
 
+def test_owner_filter_promotes_the_owners_record_over_the_other_speaker(monkeypatch):
+    """Stage 1: an intrusion by the other speaker is re-ranked toward the queried participant."""
+    from ravana.chat.participant_recall import promote_owner
+    car = {"owner": "caroline", "text": "you paint a sunrise"}
+    mel = {"owner": "melanie", "text": "it is calming"}
+    scored = [(9.0, 20, car), (7.0, 16, mel)]
+    # outside tau -> untouched
+    same, promoted = promote_owner(scored, "melanie", 1.0)
+    assert promoted is False and same is scored and same[0][2] is car
+    # inside tau -> the owner's record leads, nothing is dropped
+    reord, promoted = promote_owner(scored, "melanie", 2.5)
+    assert promoted is True and reord[0][2] is mel and len(reord) == 2
+    # winner already the owner -> no-op
+    same2, promoted2 = promote_owner([(9.0, 16, mel), (7.0, 20, car)], "melanie", 99.0)
+    assert promoted2 is False and same2[0][2] is mel
+    # unnamed question -> no-op
+    same3, promoted3 = promote_owner(scored, "", 99.0)
+    assert promoted3 is False and same3 is scored
+
+
+def test_owner_filter_flag_is_off_by_default():
+    import os
+    assert os.environ.get("RAVANA_OWNER_FILTER", "0") == "0"
+
+
 def test_conjunctive_gold_is_detected_and_scored_by_item():
     """The official judge needs the whole comma string in gold order; the diagnostic must see content."""
     gold = "pottery, camping, painting, swimming"
