@@ -49,6 +49,11 @@ class Frame:
     entities: List[str] = field(default_factory=list)
     goal: str = ""
     props: List[Tuple[str, str, str]] = field(default_factory=list)
+    # Engram identity (docs/IMPLEMENTATION_PLAN_MEMORY.md stage 0). A RESUMED
+    # frame is a re-entered event: it keeps its content but gets a fresh id and
+    # points at the frame it continues, because reusing the archived id
+    # resurrected a closed episode and double-counted it.
+    parent_frame_id: int = 0
 
     def absorbs(self, relation: str, subject: str, target: str) -> bool:
         """Slot substitution: same centre, new filler -> the event continues.
@@ -155,12 +160,17 @@ class SituationModel:
         if subject and not boundary:
             for i, ep in enumerate(self.episodes):
                 if ep.get("centre") == subject:
-                    restored = Frame(frame_id=ep["frame_id"],
+                    # RESUME gets a FRESH id (plan stage 0). Reusing the archived
+                    # frame_id made a re-entered event indistinguishable from the
+                    # closed one, so any count over engrams counted it twice.
+                    restored = Frame(frame_id=self._next_frame_id,
                                      turn_start=self.turn,
                                      centre=ep["centre"],
                                      relations=list(ep.get("relations", [])),
                                      entities=list(ep.get("entities", [])),
-                                     props=list(ep.get("props", [])))
+                                     props=list(ep.get("props", [])),
+                                     parent_frame_id=ep["frame_id"])
+                    self._next_frame_id += 1
                     self.frame = restored
                     self.episodes.pop(i)
                     resumed = True
@@ -174,6 +184,7 @@ class SituationModel:
                 "relations": list(self.frame.relations),
                 "entities": list(self.frame.entities),
                 "props": list(self.frame.props),
+                "parent_frame_id": self.frame.parent_frame_id,
             })
             episode_closed = True
             # classify against the frame we just CLOSED, not the fresh one --

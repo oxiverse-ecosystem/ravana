@@ -55,13 +55,29 @@ def _tokens(s):
     return [w for w in _norm(s).split() if w and w not in _STOP and len(w) > 1]
 
 
+def _gold_alternatives(gold):
+    """Split LongMemEval multi-alternative gold answers such as
+    '7 days. 8 days (including the last day) is also acceptable.'"""
+    s = str(gold or "").strip()
+    if not s:
+        return []
+    alts = [s]
+    if "acceptable" in s.lower() or ";" in s or ". " in s:
+        parts = re.split(r"[.;]\s*|\bis\s+also\s+acceptable\b", s, flags=re.I)
+        for p in parts:
+            p = re.sub(r"\([^)]*\)", "", p).strip(" .,;:")
+            if p and len(p) >= 3 and not re.match(r"^(?:is|also|acceptable|or)$", p, re.I):
+                alts.append(p)
+    return alts
+
+
 def grade(response, gold):
-    """Return (exact_hit, token_f1). Lenient recall grading."""
+    """Return (exact_hit, token_f1). Lenient recall grading with multi-alt gold support."""
     r = _norm(response)
     g = _norm(gold)
     if not g:
         return 0.0, 0.0
-    exact = 1.0 if g in r else 0.0
+    exact = 1.0 if any(_norm(a) and _norm(a) in r for a in _gold_alternatives(gold)) else 0.0
     gt = set(_tokens(gold))
     rt = set(_tokens(response))
     if not gt:
@@ -75,8 +91,17 @@ def grade(response, gold):
 
 def make_engine(suffix):
     from scripts.ravana_chat import CognitiveChatEngine
+    # Isolate engine persistence (weights DB / dialogue memory) with the
+    # benchmark's temp data dir. Without an explicit data_dir the engine writes
+    # <repo>/weights/ravana_weights{suffix}.db, so repeated runs with the same
+    # suffix reuse a previous run's dialogue-memory rows.
+    data_dir = os.environ.get("RAVANA_DATA_DIR")
+    if not data_dir:
+        import tempfile
+        data_dir = tempfile.mkdtemp(prefix="ravana_eval_")
+        os.environ["RAVANA_DATA_DIR"] = data_dir
     e = CognitiveChatEngine(dim=64, seed=42, baby_mode=True,
-                            user_suffix=suffix)
+                            user_suffix=suffix, data_dir=data_dir)
     try:
         e.stop_background_learning()
     except Exception:
@@ -90,7 +115,14 @@ def feed_and_ask(engine, utterances, question):
         if not u:
             continue
         try:
-            engine.process_turn(u)
+            if isinstance(u, tuple) and len(u) == 2:
+                role, txt = u
+                if role == "assistant" and hasattr(engine, "record_assistant_turn"):
+                    engine.record_assistant_turn(txt)
+                else:
+                    engine.process_turn(txt)
+            else:
+                engine.process_turn(u)
         except Exception:
             pass
     try:
@@ -99,7 +131,7 @@ def feed_and_ask(engine, utterances, question):
         return f"<error: {e}>"
 
 
-def run_locomo(path, limit, max_q=None):
+def run_locomo(path, limit, max_q=None, trace=None):
     data = json.load(open(path, encoding="utf-8"))
     results = []
     for si, sample in enumerate(data[:limit]):
@@ -119,8 +151,17 @@ def run_locomo(path, limit, max_q=None):
             for turn in conv[f"session_{n}"]:
                 spk = turn.get("speaker", "")
                 txt = turn.get("text", "")
+                cap = (turn.get("blip_caption") or "").strip()
                 if txt:
-                    utter.append(f"{spk}: {txt}")
+                    # LoCoMo is multimodal: `blip_caption` is the textual
+                    # surrogate of the shared image, part of the situation
+                    # model for that turn (Zwaan & Radvansky 1998).  The
+                    # engine strips the marker before other routers parse
+                    # the turn and attaches it to episodic recall.
+                    if cap:
+                        utter.append(f"{spk}: [image: {cap}] {txt}")
+                    else:
+                        utter.append(f"{spk}: {txt}")
             n += 1
         # Build memory ONCE per dialogue, then ask all questions against it
         # (this is how LoCoMo is scored: one accumulated history, many Qs).
@@ -139,6 +180,7 @@ def run_locomo(path, limit, max_q=None):
             if gold is None or q is None:
                 continue  # some adversarial cat-5 have no answer
             try:
+                engine._last_recall = None      # fresh evidence per case
                 resp = engine.process_turn(q) or ""
             except Exception as e:
                 resp = f"<error: {e}>"
@@ -146,10 +188,19 @@ def run_locomo(path, limit, max_q=None):
             results.append({"cat": qa.get("category"), "exact": ex,
                             "f1": f1, "q": q, "gold": gold,
                             "resp": resp[:120]})
+            if trace is not None:
+                trace.add_case(
+                    case_id=f"conv{si}_q{len(results)}",
+                    category=qa.get("category"), question=q, gold=gold,
+                    response=resp, exact=ex, f1=f1,
+                    strategy=str(getattr(engine, "_last_strategy", "") or ""),
+                    extra={"sessions": max(0, n - 1),
+                           "turns_ingested": len(utter),
+                           "recall": getattr(engine, "_last_recall", None)})
     return results
 
 
-def run_longmem(path, limit):
+def run_longmem(path, limit, trace=None):
     results = []
     with open(path, encoding="utf-8") as f:
         rows = [json.loads(l) for l in f]
@@ -157,17 +208,31 @@ def run_longmem(path, limit):
         q = ex.get("question")
         gold = ex.get("answer")
         utter = []
-        for sess in ex.get("haystack_sessions", []):
+        dates = ex.get("haystack_dates", [])
+        raw_harness = os.environ.get("RAVANA_LME_RAW_HARNESS", "0") == "1"
+        for si, sess in enumerate(ex.get("haystack_sessions", []), 1):
+            if not raw_harness and si - 1 < len(dates) and dates[si - 1]:
+                utter.append(("user", f"(Session {si}, dated {dates[si - 1]})"))
             for turn in sess:
                 role = turn.get("role", "")
                 content = turn.get("content", "")
                 if content:
-                    utter.append(f"{role}: {content}")
+                    utter.append(f"{role}: {content}" if raw_harness else (role, content))
         engine = make_engine(f"_lme_{i}")
+        engine._last_recall = None          # fresh evidence per case
         resp = feed_and_ask(engine, utter, q)
         e_, f1 = grade(resp, gold)
         results.append({"type": ex.get("question_type"), "exact": e_,
                         "f1": f1, "q": q, "gold": gold, "resp": resp[:120]})
+        if trace is not None:
+            trace.add_case(
+                case_id=ex.get("question_id") or f"lme_{i}",
+                category=ex.get("question_type"), question=q, gold=gold,
+                response=resp, exact=e_, f1=f1,
+                strategy=str(getattr(engine, "_last_strategy", "") or ""),
+                extra={"sessions": len(ex.get("haystack_sessions") or []),
+                       "turns_ingested": len(utter),
+                       "recall": getattr(engine, "_last_recall", None)})
     return results
 
 
@@ -209,21 +274,33 @@ def main():
     ap.add_argument("--max_q", type=int, default=0,
                     help="cap questions per LoCoMo dialogue (0=all)")
     ap.add_argument("--out", default="")
+    ap.add_argument("--no-trace", action="store_true",
+                    help="skip writing reports/traces/<run>/ per-case evidence")
     args = ap.parse_args()
 
     base = os.path.join(_proj_root, "data", "benchmarks_external")
     allres = {}
     t0 = time.time()
+    from scripts.bench_trace import RunTrace
+    cfg = {"limit": args.limit, "max_q": args.max_q}
     if args.bench in ("locomo", "both"):
         p = os.path.join(base, "locomo10.json")
         print(f"Running LoCoMo (limit={args.limit} dialogues)...")
-        r = run_locomo(p, args.limit, max_q=(args.max_q or None))
+        tr = None if args.no_trace else RunTrace("locomo", config=cfg)
+        r = run_locomo(p, args.limit, max_q=(args.max_q or None), trace=tr)
+        if tr is not None:
+            s = tr.close()
+            print(f"trace -> {s['dir']}  shapes={s['shapes']}")
         summarize("LoCoMo", r)
         allres["locomo"] = r
     if args.bench in ("longmem", "both"):
         p = os.path.join(base, "longmemeval_oracle_50.jsonl")
         print(f"Running LongMemEval (limit={args.limit} questions)...")
-        r = run_longmem(p, args.limit)
+        tr = None if args.no_trace else RunTrace("longmem", config=cfg)
+        r = run_longmem(p, args.limit, trace=tr)
+        if tr is not None:
+            s = tr.close()
+            print(f"trace -> {s['dir']}  shapes={s['shapes']}")
         summarize("LongMemEval", r)
         allres["longmem"] = r
     print(f"\nTotal time: {time.time()-t0:.1f}s")

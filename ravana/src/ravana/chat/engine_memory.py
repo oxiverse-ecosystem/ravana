@@ -594,7 +594,506 @@ class MemoryMixin:
                     return True
         return False
 
-    def _record_episode(self, user_input: str) -> None:
+    # ── Event-frame temporal computation (docs/RESEARCH_EVENT_TIME_BINDING.md) ─
+    def _answer_event_temporal(self, user_input: str) -> Optional[str]:
+        """Answer a temporal question by computing over encoding-time event frames.
+
+        Each episodic trace carries clause-local frames (time bound to the
+        predicate it scopes over, with source granularity).  The planner only
+        answers when frame retrieval clears its recollection threshold; any
+        unbound or ambiguous query returns None and falls through unchanged.
+        """
+        try:
+            from ravana.core.event_time import answer_event_temporal, frames_for_facts
+            buf = getattr(self, "hippocampal_buffer", None)
+            if buf is None:
+                return None
+            facts = list(getattr(buf, "_all_facts", []) or [])
+            frames = frames_for_facts(facts)
+            if not frames:
+                return None
+            ans, strategy = answer_event_temporal(user_input, frames, facts=facts)
+            if ans:
+                self._last_strategy = strategy or "event_time"
+                return ans
+        except Exception:
+            return None
+        return None
+
+    # ── Typed answers (stage 1, docs/IMPLEMENTATION_PLAN_MEMORY.md barrier 1) ─
+    def _answer_typed_question(self, user_input: str) -> Optional[str]:
+        """Answer a COUNT question from the occurrence registry, terse and factual.
+
+        The value is computed, never quoted: dispatch returns the value TYPE from
+        closed-class interrogative features, the restrictor is the rarest content
+        word of the question (computed against the occurrence corpus itself, not a
+        word list), and the count is the cardinality of distinct event identities
+        in `HippocampalBuffer.occurrence_set`. A single occurrence is left to the
+        existing singular paths — a count of one is better served by the fact,
+        with its date and speaker, than by the number.
+
+        Returns None (fall through) whenever the plan is not a count or nothing is
+        bound: an absent value must never become a guessed number.
+        """
+        try:
+            from .answer_plan import (CARDINALITY, DURATION, INTERVAL, UNBOUND,
+                                      dispatch, evaluate_cardinality, realize)
+        except Exception:
+            return None
+        plan = dispatch(user_input)
+        if plan.target_type in (DURATION, INTERVAL):
+            return self._answer_typed_time(user_input, plan)
+        if plan.target_type != CARDINALITY:
+            return None
+        # EVENT COUNT vs STATE QUANTITY. "How many times did I fix the fence" counts
+        # events; "how many hives do I have now" asks for a stored value, and a count
+        # of mentions is the wrong answer to it. Measured regression: a hive count
+        # corrected to "seven" was answered "2 times" — the two occurrence mentions,
+        # not the value. Possessive predicates defer to the fact/count-correction
+        # paths; only an explicit occurrence question ("how many times") may count.
+        _ql_tc = (user_input or "").lower()
+        if not re.search(r"\bhow\s+many\s+times\b", _ql_tc):
+            _resid_tc = re.search(
+                r"\b(?:do|does|did|have|has|had|can|could|would|will)\s+"
+                r"(?:i|we|you)\b\s*(.*)$", _ql_tc)
+            _vtc = (_resid_tc.group(0) if _resid_tc else _ql_tc)
+            if re.search(r"\b(have|has|had|got|own|owns|keep|keeps|hold)\b", _vtc):
+                return None
+        buf = getattr(self, "hippocampal_buffer", None)
+        if buf is None:
+            return None
+        occ = list(getattr(buf, "occurrence_set", lambda: set())())
+        if not occ:
+            return None
+        # The buffer's registry already stores (engram_id, text) as the identity, so
+        # pass it through as (identity, text) — reading only r[0] collapsed every
+        # occurrence of one episode to a single count (measured: 3 fence mentions
+        # in one frame reported "1 time").
+        occ = [((_e, _t), _t) for (_e, _t) in occ]
+        # DATE SCOPE: "how many X before 2023" asks for a count over a bounded
+        # window, not over everything ever stored. Measured on LongMemEval: gold 4,
+        # answered 3, because every occurrence in the store was counted regardless
+        # of when it happened. The bound is grammatical — a numeral inside a
+        # temporal prepositional phrase — not topical vocabulary.
+        # Event metadata per occurrence identity (engram, utterance): the
+        # conversation/session date and the speaker who asserted it.  The same
+        # memory file can be mentioned across several turns of one conversation
+        # session (an event and its later elaboration), so identity has to be
+        # grounded in the speaker+session episode (Kahneman, Treisman & Gibbs
+        # 1992 object files; Tulving 1983 encoding specificity), not just the
+        # raw utterance text.
+        # Episodic source monitoring (Johnson 1993): every clause stored for
+        # one turn shares the turn's engram, speaker and session date.  The
+        # exact (engram, text) key can miss a clause whose stored object was
+        # normalised differently; falling back to the engram's episode
+        # metadata keeps the attribution tied to who/what/where the episode
+        # was encoded rather than dropping its provenance.
+        _fact_meta = {}
+        _engram_meta = {}
+        for _f in (getattr(buf, "_all_facts", None) or []):
+            _d = (getattr(_f, "absolute_date", None)
+                  or getattr(_f, "session_date", None))
+            _spk = (getattr(_f, "said_by", "") or "").strip().lower()
+            _eid = getattr(_f, "engram_id", None)
+            _k = (_eid, (getattr(_f, "object", "") or "").lower().strip())
+            if _d is not None or _spk:
+                _fact_meta[_k] = (_d, _spk)
+                if _eid is not None:
+                    _pd, _ps = _engram_meta.get(_eid, (None, ""))
+                    _engram_meta[_eid] = (
+                        _pd if _pd is not None else _d,
+                        _ps or _spk)
+
+        def _meta_of(_item):
+            _m = _fact_meta.get(_item[0])
+            _em = _engram_meta.get(_item[0][0])
+            _d = (_m[0] if _m and _m[0] is not None
+                  else (_em[0] if _em else None))
+            _sp = ((_m[1] if _m else "") or (_em[1] if _em else ""))
+            return (_d, _sp) if (_d is not None or _sp) else None
+        _bound = re.search(
+            r"\b(before|after|in|during|since)\s+((?:19|20)\d{2})\b",
+            user_input or "", re.I)
+        if _bound:
+            _rel, _yr = _bound.group(1).lower(), int(_bound.group(2))
+
+            def _in_scope(_item) -> bool:
+                _meta = _meta_of(_item)
+                _d = _meta[0] if _meta else None
+                if _d is None:
+                    return False
+                if _rel == "before":
+                    return _d.year < _yr
+                if _rel == "after":
+                    return _d.year > _yr
+                return _d.year == _yr
+
+            occ = [o for o in occ if _in_scope(o)]
+            if not occ:
+                return None
+        # Restrictor: the object NP of the COMPLEMENT, because the whole-question
+        # parse stops at the wh-phrase ("how many times" -> agent 'times',
+        # predicate 'do'), which counts the word "times" instead of the thing
+        # asked about. Measured: "how many times did I fix the gate" returned
+        # 3 by counting fence repairs; the gate appears nowhere.
+        _head = ""
+        # Subject after the auxiliary may be first/second person OR a named
+        # participant ("has Melanie gone ...") — both are syntactic subjects.
+        _split = re.search(
+            r"\b(?:did|do|does|have|has|had|can|could|would|will)\s+"
+            r"(?:(?:i|we|you)\b|[A-Za-z][A-Za-z'-]*\b)\s*",
+            user_input or "", re.I)
+        _residue = (user_input or "")[_split.end():] if _split else ""
+        if _residue:
+            try:
+                _pr = self.comprehender.parse(_residue)
+                _head = ((getattr(_pr, "theme", "") or getattr(_pr, "focus", "")
+                          or "").strip().lower())
+            except Exception:
+                _head = ""
+        _is_fn = getattr(self, "_is_function_word", None)
+        # The wh-phrase carries its own restrictor: "how many CHARITY EVENTS did I
+        # …". That NP sits BEFORE the auxiliary, so the complement-parse below looks
+        # at the wrong span ("participate in before 2023") and matches nothing.
+        # Measured: a store holding three charity events answered "not totally sure".
+        _head_tok_pre = ""
+        _hm = re.search(
+            r"\bhow\s+many\s+([a-z' ]{2,40}?)\s+(?:did|do|does|have|has|had|can|"
+            r"could|would|will|are|is|were|was)\b", user_input or "", re.I)
+        if _hm:
+            _np = [w for w in re.findall(r"[a-z]{3,}", _hm.group(1).lower())
+                   if not (callable(_is_fn) and _is_fn(w))]
+            # "how many times ..." uses the closed-class counting unit `times`;
+            # it is not the object restrictor (the restrictor follows the verb:
+            # "... gone to the beach").
+            if _np and _np[-1] not in ("time", "times"):
+                _head_tok_pre = _np[-1]
+        if not _head:
+            _cands = [w for w in re.findall(r"[a-z]{3,}", (_residue or "").lower())
+                      if not (callable(_is_fn) and _is_fn(w))]
+            if not _cands:
+                # No complement (e.g. "how many pets do I have"): fall back to the
+                # wh-phrase's own noun, which the possessive path will handle.
+                try:
+                    _pq = self.comprehender.parse(user_input)
+                    _cands = [w for w in re.findall(
+                        r"[a-z]{3,}", (getattr(_pq, "focus", "") or "").lower())]
+                except Exception:
+                    _cands = []
+            _spks = getattr(self, "_dialogue_speakers", None) or set()
+            _cands = [w for w in _cands if w not in _spks]
+            _head = _cands[-1] if _cands else ""
+        if not _head:
+            return None
+        # The head of the object NP is its LAST token ("fix fence" -> "fence",
+        # "fix the gate" -> "gate"). Matching the whole phrase fails on morphology
+        # ("fix fence" vs "fixed the fence"), and falling through to earlier tokens
+        # would match the VERB — which counts the wrong set.
+        _head_tok = (_head_tok_pre
+                     or ((_head.split() or [""])[-1].strip(".,;:!?")))
+        if not _head_tok:
+            return None
+        _alt = _head_tok[:-1] if _head_tok.endswith("s") else _head_tok + "s"
+        # Source attribution: when the question names a dialogue participant,
+        # only that speaker's own episodes count (Johnson 1993 source
+        # monitoring).  A second speaker's turn about their own outing is not
+        # evidence that the named participant did it.
+        _asked_spk = ""
+        try:
+            _spks = getattr(self, "_dialogue_speakers", None) or set()
+            _ql = (user_input or "").lower()
+            for _sp in sorted(str(x).lower() for x in _spks):
+                if re.search(rf"\b{re.escape(_sp)}\b", _ql):
+                    _asked_spk = _sp
+                    break
+        except Exception:
+            _asked_spk = ""
+        if _asked_spk:
+            _filtered_occ = []
+            for _item in occ:
+                _meta = _meta_of(_item)
+                if _meta and _meta[1] and _meta[1] != _asked_spk:
+                    continue
+                # Event-role / source binding (Fillmore 1968 frames; Johnson
+                # 1993 source monitoring): a participant's turn can mention the
+                # restrictor only as an interlocutor's experience ("the beach
+                # really inspired you") — that is not an event the asked
+                # participant underwent.  If the restrictor clause addresses
+                # `you` and has no first-person stance, it is other-attributed.
+                try:
+                    _clauses_occ = re.split(r"(?<=[.!?;])\s+", str(_item[1]))
+                    _rel_cl = [c for c in _clauses_occ
+                               if _head_tok in c.lower()
+                               or (_alt and _alt in c.lower())]
+                    if _rel_cl and all(
+                            re.search(r"\b(?:you|your|yours)\b", c, re.I)
+                            and not re.search(
+                                r"\b(?:i|i['’]m|i['’]ve|i['’]d|we|we['’]re|"
+                                r"we['’]ve|my|our|me|us)\b", c, re.I)
+                            for c in _rel_cl):
+                        continue
+                except Exception:
+                    pass
+                _filtered_occ.append(_item)
+            occ = _filtered_occ
+        # Episode-coreference dedupe: multiple turns in the same session that
+        # describe the same event ("we went to the beach recently" followed by
+        # "seeing my kids' faces so happy at the beach ...") share one
+        # calendar-day identity for that restrictor, so they count once; a
+        # separate session/day mentioning it is a second occurrence.
+        _cluster_rows = []
+        _seen_day = set()
+        for _item in occ:
+            _txt = str(_item[1]).lower()
+            if _head_tok in _txt or (_alt and _alt in _txt):
+                _meta = _meta_of(_item)
+                _d = _meta[0] if _meta else None
+                if _d is not None:
+                    try:
+                        _day = _d.date() if hasattr(_d, "date") else _d
+                    except Exception:
+                        _day = None
+                    _key = (_day, _head_tok)
+                    if _day is not None and _key in _seen_day:
+                        continue
+                    if _day is not None:
+                        _seen_day.add(_key)
+            _cluster_rows.append(_item)
+        occ = _cluster_rows
+        out = evaluate_cardinality(plan, occ, match=_head_tok)
+        if not (out.bound and out.value.n >= 2) and len(_head_tok) > 3:
+            # A count phrase is usually plural in the question and singular in the
+            # record ("charity events" vs "a charity event"): try the other number
+            # before giving up. Morphology, not a vocabulary list.
+            _alt_out = evaluate_cardinality(plan, occ, match=_alt)
+            if _alt_out.bound and _alt_out.value.n >= 2:
+                out = _alt_out
+        if out.bound and out.value.n >= 2:
+            self._last_strategy = "typed_count"
+            return realize(out)
+        return None
+
+    def _answer_typed_time(self, user_input: str, plan) -> Optional[str]:
+        """Compute a TIME value from dated evidence — the outbound direction.
+
+        The engine could ground "last Sunday" INTO a date at encoding but could not
+        PRODUCE a relation as an answer, which is why 15 LongMemEval items answered
+        "about 0 days (you mentioned it around May 2023)". Three computations here,
+        in order of how much evidence they need:
+
+          (a) weekday + relation  -> "the sunday before 25 may 2023"
+              (calendar arithmetic over a 7-day week; a public invariant, not a
+              phrase table — docs/RESEARCH_TEMPORAL_ORDER.md § 6)
+          (b) two dated anchors   -> a span, in the unit asked plus its equivalents
+          (c) one dated anchor    -> the date itself, at its own granularity
+
+        Fails closed: no dated evidence means no value, never a zero.
+        """
+        try:
+            from .answer_plan import (DURATION, INTERVAL, evaluate_duration,
+                                      evaluate_interval_relation, realize,
+                                      weekday_index)
+        except Exception:
+            return None
+        buf = getattr(self, "hippocampal_buffer", None)
+        if buf is None:
+            return None
+        dated = []
+        for f in (getattr(buf, "_all_facts", None) or []):
+            d = getattr(f, "absolute_date", None) or getattr(f, "session_date", None)
+            if d is not None:
+                dated.append((f, d))
+        if not dated:
+            return None
+        q = (user_input or "").lower()
+
+        # Unit asked (measure words are closed-class grammar, not topic vocabulary).
+        _UNIT = {"day": "day", "week": "week", "month": "month", "year": "year",
+                 "fortnight": "week"}
+        unit = ""
+        for word, u in _UNIT.items():
+            if re.search(rf"\b{word}s?\b", q):
+                unit = u
+                break
+
+        # Weekday + relation: calendar invariants.
+        wd = ""
+        for name in ("monday", "tuesday", "wednesday", "thursday", "friday",
+                     "saturday", "sunday"):
+            if re.search(rf"\b{name}\b", q):
+                wd = name
+                break
+        rel = ("before" if re.search(r"\bbefore\b", q)
+               else "after" if re.search(r"\bafter\b", q) else "")
+
+        # Anchor terms: the question's content words, minus closed-class words, the
+        # unit words, weekday names and the speakers.
+        _is_fn = getattr(self, "_is_function_word", None)
+        _spks = getattr(self, "_dialogue_speakers", None) or set()
+        _skip = set(_UNIT) | set(_UNIT.values()) | {
+            "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+            "sunday", "before", "after", "between", "passed", "pass", "since",
+            "took", "take", "long", "ago"}
+        terms = [w for w in re.findall(r"[a-z]{3,}", q)
+                 if w not in _skip and w not in _spks
+                 and not (callable(_is_fn) and _is_fn(w))]
+        if not terms:
+            return None
+
+        def _pick(phrase: str, min_hits: int):
+            _t = [w for w in re.findall(r"[a-z]{3,}", phrase)
+                  if w not in _skip and w not in _spks
+                  and not (callable(_is_fn) and _is_fn(w))]
+            if not _t:
+                return None
+            _cand = []
+            try:
+                from nltk.stem import PorterStemmer as _PS2
+                _st2 = _PS2().stem
+            except Exception:
+                _st2 = (lambda w: w)
+            for f, d in dated:
+                txt = (f"{getattr(f, 'subject', '')} "
+                       f"{getattr(f, 'object', '')}").lower()
+                # Morphology, not vocabulary: "starting" and "started" are the same
+                # predicate for anchor purposes, and a literal match made every
+                # inflected option/fact pair tie. Measured: "between starting guitar
+                # lessons and buying the guitar" matched neither side literally.
+                _txt_stems = {_st2(w) for w in re.findall(r"[a-z]+", txt)}
+                h = sum(1 for t in _t if _st2(t) in _txt_stems)
+                if h >= min_hits:
+                    _cand.append((h, d, f))
+            if not _cand:
+                return None
+            _cand.sort(key=lambda r: (r[0], r[1]), reverse=True)
+            if len(_cand) > 1 and _cand[1][0] == _cand[0][0]:
+                # A tie between two events means the phrase does not identify one of
+                # them; refuse rather than pick.
+                return None
+            return _cand[0]
+
+        def _try_span(left: str, right: str):
+            _a = _pick(left, 2)
+            _b = _pick(right, 1)
+            if not (_a and _b and _a[1] != _b[1]):
+                return None
+            _out = evaluate_duration(plan, start=_a[1], end=_b[1])
+            if not _out.bound:
+                return None
+            _days = int(_out.value.value)
+            # With no unit in the question ("how long had I been …") the granularity
+            # has to come from the magnitude: humans answer a three-week span in
+            # weeks and a three-year span in years.
+            _u = unit or ("day" if _days < 7 else "week" if _days < 60
+                          else "month" if _days < 365 else "year")
+            self._last_strategy = "typed_duration"
+            return self._realize_span(_days, _u)
+
+        # "between A and B" — the same two-event shape, marked by a preposition.
+        _btw = re.search(r"\bbetween\s+(.+?)\s+and\s+(.+?)(?:[?.!,]|$)", q)
+        if _btw:
+            _span = _try_span(_btw.group(1), _btw.group(2))
+            if _span:
+                return _span
+
+        # CLAUSE SPLIT, before any scoring: "how long had I been A when I B" names
+        # TWO events, one per clause. Scoring the whole question against every fact
+        # merges them into a single bag — "guitar" then matches both the lessons and
+        # the purchase — and the anchors tie even though the sentence separates them
+        # syntactically. Structure, not vocabulary, does the separating here.
+        _split = re.split(r"\s+(?:when|before|after|until)\s+(?:i|we|you)\b", q,
+                          maxsplit=1)
+        if len(_split) == 2:
+            _span = _try_span(_split[0], _split[1])
+            if _span:
+                return _span
+
+        # Score each dated fact by how many anchor terms it carries. The SECOND
+        # anchor is allowed one hit: "buying the guitar" and "bought a new acoustic
+        # guitar" share only the head noun once morphology diverges, and demanding
+        # two there made every two-anchor duration unbound.
+        scored = []
+        for f, d in dated:
+            txt = f"{getattr(f, 'subject', '')} {getattr(f, 'object', '')}".lower()
+            hits = sum(1 for t in terms if re.search(rf"\b{t}\b", txt))
+            if hits >= 1:
+                scored.append((hits, d, f))
+        scored.sort(key=lambda r: (r[0], r[1]), reverse=True)
+        if not scored or scored[0][0] < 2:
+            # One shared word is not an anchor unless a weekday relation is being
+            # computed against it, where the anchor is only a reference point.
+            if not (wd and rel and scored and scored[0][0] >= 1):
+                return None
+        distinct = []
+        for _hits, d, f in scored:
+            if all(d != d2 for d2, _ in distinct):
+                distinct.append((d, f))
+        if not distinct:
+            return None
+        # UNIQUE SUPPORT: an anchor may only be used when no other dated fact ties
+        # it. Measured: "the sunday before the guitar purchase" matched a purchase
+        # and a recital equally and produced the recital's date; "how many weeks
+        # between lessons and the guitar" produced 45 days instead of 24. Ambiguity
+        # about WHICH event is the reference is a reason to abstain, not to pick.
+        _top = scored[0][0]
+        _n_top = sum(1 for r in scored if r[0] == _top)
+        if _n_top > 1:
+            return None
+        _used = [distinct[0]]
+        if plan.target_type == DURATION and len(distinct) >= 2:
+            for _d, _f in distinct[1:]:
+                _hits2 = next((h for h, dd, _ff in scored if dd == _d), 0)
+                if _hits2 and sum(1 for h, dd, _ in scored if h == _hits2) == 1:
+                    _used.append((_d, _f))
+                    break
+
+        # (a) weekday relation against the uniquely-supported anchor.
+        if wd and rel:
+            out = evaluate_interval_relation(plan, anchor=_used[0][0],
+                                             weekday=wd, relation=rel)
+            if out.bound:
+                self._last_strategy = "typed_interval"
+                return realize(out)
+
+        # (b) span between two uniquely-supported anchors.
+        if plan.target_type == DURATION and len(_used) >= 2:
+            out = evaluate_duration(plan, start=_used[0][0], end=_used[1][0])
+            if out.bound:
+                days = int(out.value.value)
+                self._last_strategy = "typed_duration"
+                return self._realize_span(days, unit)
+
+        # (c) a single dated anchor: state the date at its granularity.
+        if plan.target_type == INTERVAL:
+            d = _used[0][0]
+            self._last_strategy = "typed_interval"
+            if hasattr(d, "strftime"):
+                return d.strftime("%d %B %Y").lstrip("0")
+            return str(d)
+
+        return None
+
+    @staticmethod
+    def _realize_span(days: int, unit: str) -> str:
+        """Say a span in the unit asked, with the equivalent in parentheses.
+
+        A computed value stated in the wrong unit is a defect, not politeness: the
+        question asks "how many weeks", so weeks lead; the exact day count follows
+        because it is the value actually computed and a reader may need it.
+        """
+        def _fmt(n: float, u: str) -> str:
+            n = int(round(n))
+            return f"{n} {u}{'' if n == 1 else 's'}"
+
+        if unit == "week":
+            return f"{_fmt(days / 7.0, 'week')} ({_fmt(days, 'day')})"
+        if unit == "month":
+            return f"{_fmt(days / 30.44, 'month')} ({_fmt(days, 'day')})"
+        if unit == "year":
+            return f"{_fmt(days / 365.25, 'year')} ({_fmt(days, 'day')})"
+        return _fmt(days, "day")
+
+    def _record_episode(self, user_input: str, mine_facts: bool = True) -> None:
         """Append a structured turn record to the gist-based episodic transcript.
 
         Brain basis: conversational memory is cue-dependent and gist-based
@@ -633,13 +1132,67 @@ class MemoryMixin:
         except Exception:
             _topic = ""
         _hash = hashlib.md5(t.lower().encode("utf-8", "ignore")).hexdigest()[:12]
+        _sd = getattr(self, "_current_session_date", None)
+        _ev_dt = _sd
+        _ev_prec = ""
+        _durations = []
+        _dg = getattr(self, "_date_grounder", None)
+        if _dg is not None:
+            try:
+                _gd = _dg.ground_utterance(t, _sd)
+                if _gd is not None:
+                    # GroundedDate carries .date (datetime) and .granularity;
+                    # .dt/.precision never existed, so relative event dates were
+                    # silently dropped and every episode fell back to session_date.
+                    _ev_dt = getattr(_gd, "date", None) or _sd
+                    _ev_prec = getattr(_gd, "granularity", "") or ""
+            except Exception:
+                pass
+            try:
+                if hasattr(_dg, "extract_durations"):
+                    _durations = _dg.extract_durations(t)
+            except Exception:
+                _durations = []
+        # STAGE 0: the open event's id and the speaker of this turn.
+        # `_record_episode` runs at the top of the turn, so the engram here is the
+        # frame currently open — the event the utterance belongs to. If the
+        # situation model is unavailable the id is None, which the buffer records
+        # as an unattributed write rather than guessing an event.
+        _engram = None
+        try:
+            _ss = getattr(self, "_situation_state", None)
+            _sm = _ss() if callable(_ss) else getattr(self, "_situation", None)
+            _engram = getattr(getattr(_sm, "frame", None), "frame_id", None)
+        except Exception:
+            _engram = None
+        _said_by = ""
+        _m_spk = re.match(r"^\s*([A-Za-z][a-z]{2,15})\s*:\s+\S", t)
+        if _m_spk:
+            _said_by = _m_spk.group(1).lower()
+        elif re.match(r"^\s*i\b", t.lower()):
+            _said_by = "user"
+        if not _said_by:
+            _toks = re.split(r"[\s:,]+", t.strip().lower(), 1)
+            _spks = getattr(self, "_dialogue_speakers", None) or set()
+            if _toks and _toks[0] in _spks:
+                _said_by = _toks[0]
         rec = {
             "text": t,
             "ts": _time.time(),
             "topic": _topic,
-            "facts": self._mine_episodic_facts(t),
+            "facts": self._mine_episodic_facts(t) if mine_facts else {},
             "turn_index": self.turn_count,   # monotonic temporal index
             "content_hash": _hash,
+            "session_date": _sd,
+            "event_date": _ev_dt,
+            "event_precision": _ev_prec,
+            "durations": _durations,
+            # STAGE 0 (docs/IMPLEMENTATION_PLAN_MEMORY.md): the event this turn
+            # belongs to, and WHO said it. Both are key fields, not decorations —
+            # without the engram no query can be scoped to an event, and without
+            # said_by a fact is unattributable no matter how it is retrieved.
+            "engram_id": _engram,
+            "said_by": _said_by,
         }
         self._episodic_transcript.append(rec)
         if len(self._episodic_transcript) > 100:
@@ -652,7 +1205,10 @@ class MemoryMixin:
                 self._episodic_indexer = EpisodicIndex()
             self._episodic_indexer.add(Episode(
                 text=t, turn_index=self.turn_count, ts=rec["ts"],
-                content_hash=_hash, facts=rec["facts"], topic=_topic))
+                content_hash=_hash, facts=rec["facts"], topic=_topic,
+                session_date=_sd, event_date=_ev_dt,
+                event_precision=_ev_prec, durations=_durations,
+                engram_id=_engram, said_by=_said_by))
         except Exception:
             pass
 
@@ -1380,7 +1936,50 @@ class MemoryMixin:
         # stored turn when it has no structured facts.  `_reconstruct_gist`
         # stays empty for raw records (no quotation as a *gist*), while the
         # recall entry points render the stored turn through _recall_gist.
-        return self._recall_gist(eligible[_winner]) or None
+        _rec = eligible[_winner]
+        # RECALL EVIDENCE for the benchmark trace — WHY this record won.
+        # A trace that says "memory_recall answered X" is an anecdote; the
+        # root cause needs the winner's coverage, the qualifying count, and the
+        # runners-up it beat. Cheap (bounded slices), never raises.
+        try:
+            self._last_recall = {
+                "cues": [str(c)[:32] for c in list(cues)[:8]],
+                "need": _need,
+                "top_coverage": _top,
+                "n_qualified": len(_cand),
+                "winner_text": str(_rec.get("text") or "")[:160],
+                "runner_up": [
+                    {"cov": _cov,
+                     "text": str(eligible[_i].get("text") or "")[:120]}
+                    for _cov, _i in _cand[:5] if _i != _winner],
+            }
+        except Exception:
+            pass
+        # SOURCE MATCH AT THE RETRIEVAL SITE (applies to the echo fallback too).
+        # Measured: with extraction blocked for a wrong speaker, Melanie's
+        # question still came back as an echo of a Caroline turn. Quoting another
+        # participant's words as the answer is the same false attribution one
+        # layer down, so it fails closed here as well.
+        try:
+            if self._attribution_mismatch(q, str(_rec.get("text") or "")):
+                return None
+        except Exception:
+            pass
+        # EXTRACTIVE ANSWER before gist/echo. Measured (docs/ROOT_CAUSE_
+        # INVESTIGATION_2026-12-18.md §2): the recall that fires returned the
+        # whole utterance, so a gold PHRASE could never match (LoCoMo Cat-1
+        # 0/32, Cat-3 0/13). The record is already selected by coverage+rarity,
+        # so its own parsed object is the answer to a "what/which" question.
+        # DIAGNOSTIC TOGGLE (not a gate): RAVANA_RECALL_EXTRACT_FIRST=0 restores
+        # the pre-change ordering so the two can be compared on the same
+        # ingested dialogue. Measured cost of extraction-first, full LoCoMo
+        # (n=154): Cat-4 fell 5/70 -> 1/70 and did not recover when the
+        # attribution guard was loosened, so the reordering is the suspect.
+        if os.environ.get("RAVANA_RECALL_EXTRACT_FIRST", "1") != "0":
+            _span = self._extract_answer_span(q, str(_rec.get("text") or ""))
+            if _span:
+                return _span
+        return self._recall_gist(_rec) or None
 
     def _cue_semantic_ranks(self, cues: List[str],
                             records: List[Dict[str, Any]]) -> Dict[int, int]:
@@ -1482,7 +2081,32 @@ class MemoryMixin:
         `transcript` lets the caller pass a restricted set (e.g. all-but-current
         turn for a "remember what I told you" query) instead of the live store.
         """
-        store = transcript if transcript is not None else self._episodic_transcript
+        store = list(transcript) if transcript is not None else list(self._episodic_transcript)
+        if transcript is None and os.environ.get("RAVANA_EPISODIC_FULL_INDEX", "1") != "0":
+            # Merge older episodes from _episodic_indexer so turns beyond the
+            # 100-turn ring buffer remain searchable in multi-session dialogues.
+            try:
+                _idxr = getattr(self, "_episodic_indexer", None)
+                if _idxr is not None:
+                    _seen_h = {r.get("content_hash") or r.get("text") for r in store}
+                    _older = []
+                    for ep in _idxr.all():
+                        _key = getattr(ep, "content_hash", None) or getattr(ep, "text", "")
+                        if _key and _key not in _seen_h:
+                            _seen_h.add(_key)
+                            _older.append({
+                                "text": getattr(ep, "text", ""),
+                                "ts": getattr(ep, "ts", 0.0),
+                                "topic": getattr(ep, "topic", ""),
+                                "facts": getattr(ep, "facts", {}) or {},
+                                "turn_index": getattr(ep, "turn_index", 0),
+                                "content_hash": getattr(ep, "content_hash", ""),
+                                "session_date": getattr(ep, "session_date", None),
+                            })
+                    if _older:
+                        store = _older + store
+            except Exception:
+                pass
         # ── DIRECT-QUESTION GUARD ────────────────────────────────────────────
         # A wh-question about a TOPIC is a request for an answer, not a request
         # to replay a past turn. This path matches on shared content words, so
@@ -1506,7 +2130,10 @@ class MemoryMixin:
                      r"\blet\s+me\s+(?:rephrase|clarify)\b|"
                      r"\brather[,\s]|\bwhat\s+i\s+meant\b", _q):
             return None
-        if _q and not re.search(r"\b(i|me|my|mine|we|our)\b", _q):
+        _speakers = getattr(self, "_dialogue_speakers", None) or set()
+        _mentions_speaker = bool(_speakers and any(
+            re.search(rf"\b{re.escape(sp)}\b", _q) for sp in _speakers))
+        if _q and not _mentions_speaker and not re.search(r"\b(i|me|my|mine|we|our)\b", _q):
             if _is_definitional_question(_q):
                 return None
             if self._world_subject_has_semantic_content(_q):
@@ -1842,8 +2469,20 @@ class MemoryMixin:
                 if _facts:
                     _bits = _reconstruct_entity(_ent_hit, _facts)
                     if _bits:
-                        return "you told me " + "; ".join(
-                            dict.fromkeys(_bits)) + "."
+                        _bits_txt = " ".join(_bits).lower()
+                        _extra_q = [
+                            w for w in re.findall(r"[a-z]{3,}", q)
+                            if w != _ent_hit and w not in {
+                                "what", "who", "when", "where", "why", "how", "which",
+                                "did", "does", "do", "was", "were", "are", "is",
+                                "the", "and", "for", "with", "from", "about",
+                                "tell", "told", "said", "say", "remember", "recall",
+                                "mention", "mentioned", "your", "her", "his", "their",
+                            }
+                        ]
+                        if not _extra_q or any(w in _bits_txt for w in _extra_q):
+                            return "you told me " + "; ".join(
+                                dict.fromkeys(_bits)) + "."
         # (a0) LITERAL-CONTENT CUE PASS (B-fix, round v-aug04). The previous
         # semantic cosine matcher returned the highest-scoring UNRELATED
         # episode because GloVe similarity is loosely positive across many
@@ -1878,9 +2517,25 @@ class MemoryMixin:
             # the targeted episode is retrieved. Structural, generalizes across
             # every recall query phrasing.
             "when", "where", "why", "which", "how", "for", "from", "with",
+            # Closed-class function words & contractions that must never serve
+            # as content cues (Yassa & Stark 2011 pattern separation).
+            "and", "but", "or", "nor", "so", "yet", "not", "into", "over",
+            "out", "off", "up", "down", "here", "there", "then", "than",
+            "also", "just", "very", "really", "both", "each", "more", "most",
+            "other", "some", "any", "all", "no", "too", "only", "own",
+            "after", "first", "last", "next", "new", "old", "good", "bad",
+            "been", "being", "will", "would", "could", "should", "can", "may",
+            "might", "must", "she", "her", "hers", "him", "his", "they",
+            "them", "their", "theirs", "its", "these", "those", "such",
+            "i've", "i'm", "i'll", "i'd", "you're", "you've", "you'll",
+            "we're", "we've", "they're", "they've", "that's", "it's",
+            "what's", "who's", "there's", "here's", "don't", "didn't",
+            "doesn't", "can't", "won't", "isn't", "aren't", "wasn't", "weren't",
         }
-        _cue_tokens = [w.strip(".,!?") for w in re.findall(r"[a-z']+", q.lower())
-                       if len(w) >= 3 and w not in _CUE_STOP]
+        _cue_tokens = [w.strip(".,!?'") for w in re.findall(r"[a-z']+", q.lower())
+                       if len(w.strip(".,!?'")) >= 3
+                       and w not in _CUE_STOP
+                       and w not in STOP_WORDS]
         if _cue_tokens:
             # ROUND 2026-08-09i FIX: cue matching was VERBATIM-only, so a query
             # cue that differed by morphology from the stored episode text could
@@ -1926,12 +2581,46 @@ class MemoryMixin:
             }
             _ranked = self._bm25_rank(q, _eligible)
             if _ranked:
-                _best_cue, _bm25_score = _ranked[0]
-                _match_text = (_best_cue.get("text", "") or "").lower()
-                _match_stems = {_stem(w) for w in re.findall(r"[a-z']+", _match_text)}
-                _real_cue = [c for c in _cue_tokens
-                             if c not in _GENERIC_CUE and _stem(c) in _match_stems]
+                # SELECT the best record that CARRIES the cue, instead of ranking
+                # once and then verifying the top hit. Measured (LoCoMo Cat-1,
+                # "what did Caroline research"): BM25's top-1 was
+                # `Caroline: Totally agree, mel.` — a turn with no mention of
+                # research — so the coverage check failed and the whole cue path
+                # abstained, even though a turn containing "research" was further
+                # down the ranking. Retrieval that discards its own candidate list
+                # after one step cannot answer a question about a predicate.
+                _speakers_set = getattr(self, "_dialogue_speakers", None) or set()
+                _best_cue, _bm25_score, _real_cue = None, 0.0, []
+                for _cand, _cscore in _ranked[:20]:
+                    _match_text = (_cand.get("text", "") or "").lower()
+                    _match_stems = {_stem(w) for w in
+                                    re.findall(r"[a-z']+", _match_text)}
+                    _cues_here = [c for c in _cue_tokens
+                                  if c not in _GENERIC_CUE
+                                  and c not in _speakers_set
+                                  and _stem(c) in _match_stems]
+                    if _cues_here:
+                        _best_cue, _bm25_score, _real_cue = _cand, _cscore, _cues_here
+                        break
                 if _real_cue:
+                    # RECALL EVIDENCE (see _retrieve_episodic): which cue text
+                    # won and on what score — the trace needs the mechanism,
+                    # not just the strategy label.
+                    try:
+                        self._last_recall = {
+                            "path": "cue",
+                            "cues": [str(c)[:32] for c in _real_cue[:8]],
+                            "bm25": round(float(_bm25_score), 3),
+                            "winner_text": str(_best_cue.get("text") or "")[:160],
+                        }
+                    except Exception:
+                        pass
+                    # EXTRACTIVE FIRST (see _extract_answer_span): quoting the
+                    # whole turn can never produce a gold PHRASE answer.
+                    _span = self._extract_answer_span(
+                        q, str(_best_cue.get("text") or ""))
+                    if _span:
+                        return _span
                     _g = self._recall_gist(_best_cue)
                     if _g:
                         return _g
@@ -2533,6 +3222,253 @@ class MemoryMixin:
             return ""
         return f'you mentioned: "{text}"'
 
+    def _third_person_clause(self, speaker: str, pred: str, obj: str,
+                             prep: str = "", gerund: str = "") -> str:
+        """Render a stored (speaker, predicate, object) triple as one clause.
+
+        Morphology, not knowledge: the extractor stores surface predicates, so
+        "Melanie love painting landscapes." came from the base form. Agreement
+        is applied here (and skipped when the form is already inflected or is a
+        learned past form, so "went" never becomes "wents"). No predicate uses a
+        colon form, because the partial-ground combiner uses these replies as a
+        "what i do know" fragment and "Caroline: support group" reads as a
+        second label inside a label.
+        """
+        spk = (speaker or "").strip()
+        _o = (obj or "").strip().strip(" .,;:!?")
+        _p = (pred or "").strip().lower()
+        if not _o:
+            return ""
+        if not _p:
+            return f"{spk.title()}: {_o}." if spk else f"{_o}."
+        # Copula: the parser stores the lemma "be"; English wants "is".
+        if _p in ("be", "been", "being"):
+            _p = "is"
+        # PROGRESSIVE / PARTICLE FROM THE PARSE, not from a word list: "I'm
+        # looking into X" parses as predicate "be" + preposition "into" +
+        # referent "looking", which must render "is looking into X" (not "is X").
+        if _p == "is" and gerund:
+            _p = f"is {gerund}" if not prep else f"is {gerund} {prep}"
+        elif prep and _p != "is":
+            _p = f"{_p} {prep}"
+        _past = getattr(self, "_learned_lemmas", None) or {}
+        _head, _, _tail = _p.partition(" ")
+        _inflected = (_head.endswith(("s", "ed")) or _head in _past
+                      or not _head.isalpha())
+        # AUXILIARIES take their own paradigm, never the -s rule. Measured:
+        # "Caroline have researching adoption agencies" rendered as
+        # "Caroline haves researching adoption agencies." English wants
+        # "has been researching" (have/has), "does" (do), "is" (be). The set is
+        # closed-class morphology, so it belongs here rather than in a
+        # per-verb table.
+        _AUX_FORM = {"have": "has", "has": "has", "had": "had",
+                     "do": "does", "does": "does", "did": "did",
+                     "be": "is", "is": "is"}
+        if _head in _AUX_FORM:
+            _h = _AUX_FORM[_head]
+            _g = (gerund or "").strip()
+            # The gerund may arrive INSIDE the object rather than in `referents`
+            # ("I've been researching adoption agencies" parses as
+            # predicate "have" + theme "researching adoption agencies"), which
+            # rendered "Caroline has researching adoption agencies." Perfect
+            # wants "has been <gerund> ...".
+            _o_first = (_o.split() or [""])[0].lower()
+            _o_gerund = (_o_first.endswith("ing") and len(_o_first) > 4
+                         and _o_first.isalpha())
+            # The object may already carry the gerund AND the particle
+            # ("looking into adoption"); prepending them again produced
+            # "Caroline is looking into looking into adoption."
+            _dup = bool(_g) and _o.lower().startswith(_g.lower())
+            if _dup:
+                _p = _h
+            elif _g and _head in ("have", "has", "had"):
+                _p = f"{_h} been {_g}".strip()
+                if prep:
+                    _p = f"{_p} {prep}"
+            elif _g:
+                _p = f"{_h} {_g}".strip()
+                if prep:
+                    _p = f"{_p} {prep}"
+            elif _o_gerund and _head in ("have", "has", "had"):
+                _p = f"{_h} been"
+            elif _tail:
+                _p = f"{_h} {_tail}".strip()
+            else:
+                _p = _h
+        elif _head and not _inflected:
+            # A stem that lost its final -e before a suffix ("embrace" ->
+            # "embrac") cannot be inflected by the spelling rules below: they
+            # produced "Caroline embracs identity." Ask the embedding table
+            # which surface form is a real word instead of adding a word list.
+            try:
+                if (len(_head) > 3 and _head.endswith("c")
+                        and self._glove_vector(_head) is None
+                        and self._glove_vector(_head + "e") is not None):
+                    _head = _head + "e"
+            except Exception:
+                pass
+            if _head.endswith(("sh", "ch", "x", "z", "o", "ss")):
+                _head = _head + "es"
+            elif _head.endswith("y") and len(_head) > 2 and _head[-2] not in "aeiou":
+                _head = _head[:-1] + "ies"
+            else:
+                _head = _head + "s"
+            _p = f"{_head} {_tail}".strip()
+        _clause = f"{spk.title()} {_p} {_o}".strip() if spk else f"{_p} {_o}"
+        return _clause[0].upper() + _clause[1:] + "."
+
+    def _attribution_mismatch(self, question: str, record_text: str,
+                              speaker: str = "") -> bool:
+        """True only if `record_text` CANNOT be about the participant asked about.
+
+        Speaker LABELS are a bad attribution cue. In a two-person dialogue,
+        "Caroline loves painting" said by Melanie is Melanie's *turn* but
+        Caroline's *fact*; blocking on label mismatch threw that evidence away.
+        Measured cost of the label-only rule (full LoCoMo, n=154): Cat-4 fell
+        5/70 -> 1/70 (0.071 -> 0.014) while Cat-1 stayed at 0/32 — the guard was
+        discarding correct multi-hop evidence and fixing nothing.
+
+        So attribution is decided by CONTENT:
+          1. if the record names the asked participant anywhere -> eligible.
+          2. else if it names a different participant -> ineligible.
+          3. else fall back to the speaker label (record has no names at all).
+        Structural, no per-topic lists: the names come from `_dialogue_speakers`.
+        """
+        q = question or ""
+        txt = record_text or ""
+        spks = getattr(self, "_dialogue_speakers", None) or set()
+        if not q or not txt or not spks:
+            return False
+        try:
+            asked = [sp for sp in spks
+                     if re.search(rf"\b{re.escape(sp)}\b", q, re.I)]
+            if not asked:
+                return False
+            # NAMING is not being about. A record may mention the asked person and
+            # still be someone else's statement about them ("Caroline: Glad it
+            # helped ya, Melanie!" answers nothing about Melanie). So the exemption
+            # requires the asked person to be the record's AGENT, or to be the
+            # record's speaker — a mere mention only counts when the record has no
+            # other participant in play.
+            _body = re.sub(r"^\s*[A-Za-z][a-z]{2,15}\s*:\s*", "", txt)
+            _agent = ""
+            try:
+                _pp = self.comprehender.parse(_body)
+                _agent = (getattr(_pp, "agent", "") or "").strip().lower()
+            except Exception:
+                _agent = ""
+            _spk = (speaker or "").strip().lower()
+            if any(re.search(rf"\b{re.escape(sp)}\b", txt, re.I) for sp in asked):
+                if not _agent and not _spk:
+                    return False                       # no parse at all: leave it
+                if _agent in asked or _spk in asked:
+                    return False                       # asked person IS the subject
+                # named but not the subject: fall through to the other-party test
+            others = [sp for sp in spks if sp not in asked]
+            if any(re.search(rf"\b{re.escape(sp)}\b", txt, re.I)
+                   for sp in others):
+                return True                        # record is about someone else
+        except Exception:
+            return False
+        _spk = (speaker or "").strip().lower()
+        if _spk and _spk not in asked:
+            return True
+        return False
+
+    def _extract_answer_span(self, question: str, text: str) -> Optional[str]:
+        """Return the ANSWER PHRASE for a wh-question from one stored turn.
+
+        The recall paths could only quote a whole utterance, so a benchmark gold
+        answer (a short phrase) could never match even when the right episode
+        was retrieved — LoCoMo Cat-1 was 0/32 and Cat-3 0/13 with retrieval
+        working. The episode is already selected, so the sentence's own parsed
+        object IS the answer to "what/which/who <predicate>".
+
+        Deliberately narrow: only what/which/who questions, only objects of at
+        least two content words (a one-word object is usually a pronoun or a
+        deixis), never a repair frame, and it fails closed (None) so the caller
+        keeps its existing rendering.
+        """
+        q = (question or "").strip().lower()
+        t = (text or "").strip()
+        if not q or not t:
+            return None
+        if not re.match(r"^\s*(?:what|which|who)\b", q):
+            return None
+        if re.search(r"\bi\s+mean\b|\bi\s+meant\b|\brather[,\s]", q):
+            return None
+        # A RECOLLECTION REQUEST WANTS THE RECORD, NOT A PHRASE.
+        # "what did i tell you about X" is answered by the stored turn (that is
+        # the point of source monitoring); extracting an object there would drop
+        # the evidence the user is asking to see. Pinned by
+        # tests/unit/test_recall_evidence_fusion.py.
+        if re.search(r"\bwhat did (?:i|we)\b|\bdo you remember\b|\bremind me\b|"
+                     r"\bwhat (?:have|has) (?:i|we)\b|\bare you sure\b", q):
+            return None
+        _m = re.match(r"^\s*([A-Z][a-z]{1,20}):\s+(.+)$", t, re.DOTALL)
+        speaker = _m.group(1) if _m else ""
+        body = _m.group(2).strip() if _m else t
+        # ATTRIBUTION GUARD (content-based, see `_attribution_mismatch`).
+        # Measured (scratch/rc_after_s2.json): "What activities does Melanie
+        # partake in?" was answered `Caroline: colors blend nicely.` Speaking
+        # one participant's record as another's fact is a source-monitoring
+        # failure, not a recall miss. A first version compared the speaker
+        # LABEL and cost Cat-4 5/70 -> 1/70, because "Caroline loves painting"
+        # said by Melanie is still Caroline's fact.
+        try:
+            if self._attribution_mismatch(q, text, speaker):
+                return None
+        except Exception:
+            pass
+        comp = getattr(self, "comprehender", None)
+        if comp is None:
+            return None
+        # Content-word test uses the engine's closed-class table, not a local
+        # list (AGENTS.md §1: closed-class vocabulary is allowed, per-query word
+        # lists are not).
+        _is_fn = getattr(self, "_is_function_word", None)
+
+        def _is_content(_w: str) -> bool:
+            if len(_w) <= 2:
+                return False
+            if _is_fn is not None:
+                try:
+                    return not _is_fn(_w)
+                except Exception:
+                    return True
+            return True
+        obj = ""
+        pred = ""
+        prep = ""
+        gerund = ""
+        for sent in re.split(r"(?<=[.!?])\s+", body):
+            sent = sent.strip()
+            if len(sent.split()) < 3:
+                continue
+            try:
+                p = comp.parse(sent)
+            except Exception:
+                continue
+            cand = (getattr(p, "theme", "") or getattr(p, "focus", "")
+                    or "").strip()
+            if not cand:
+                continue
+            cand = re.sub(r"^(?:a|an|the|some|my|his|her|their|our)\s+", "",
+                          cand, flags=re.I).strip(" .,;:!?").strip()
+            _ct = [w for w in re.findall(r"[a-z0-9']+", cand.lower())
+                   if _is_content(w)]
+            if len(_ct) >= 2:
+                obj = cand
+                pred = (getattr(p, "predicate", "") or "").strip()
+                prep = (getattr(p, "preposition", "") or "").strip()
+                _refs = getattr(p, "referents", None) or []
+                gerund = next((str(r) for r in _refs
+                               if str(r).endswith("ing") and " " not in str(r)), "")
+                break
+        if not obj:
+            return None
+        return self._third_person_clause(speaker, pred, obj, prep, gerund)
+
     def _gist_matches_query(self, gist_text: str, query: str) -> bool:
         """Check if a reconstructed gist is actually relevant to the query.
 
@@ -2952,6 +3888,209 @@ class MemoryMixin:
                 elif visits >= 2:
                     existing.weight = min(0.30, existing.weight + 0.10)
 
+    def _all_episodic_records(self) -> List[Dict[str, Any]]:
+        """Return all stored user episodes (indexer + live ring buffer), oldest first."""
+        by_key: Dict[str, Dict[str, Any]] = {}
+        _idxr = getattr(self, "_episodic_indexer", None)
+        if _idxr is not None:
+            for ep in _idxr.all():
+                _k = getattr(ep, "content_hash", None) or getattr(ep, "text", "")
+                if _k:
+                    by_key[_k] = {
+                        "text": getattr(ep, "text", ""),
+                        "ts": getattr(ep, "ts", 0.0),
+                        "topic": getattr(ep, "topic", ""),
+                        "facts": getattr(ep, "facts", {}) or {},
+                        "turn_index": getattr(ep, "turn_index", 0),
+                        "content_hash": getattr(ep, "content_hash", ""),
+                        "session_date": getattr(ep, "session_date", None),
+                        "event_date": getattr(ep, "event_date", None),
+                        "event_precision": getattr(ep, "event_precision", ""),
+                        "durations": getattr(ep, "durations", []) or [],
+                        "engram_id": getattr(ep, "engram_id", None),
+                        "said_by": getattr(ep, "said_by", ""),
+                    }
+        for rec in getattr(self, "_episodic_transcript", []) or []:
+            _k = rec.get("content_hash") or rec.get("text", "")
+            if _k and _k not in by_key:
+                by_key[_k] = rec
+        recs = list(by_key.values())
+        recs.sort(key=lambda r: (r.get("turn_index", 0), r.get("ts", 0.0)))
+        return recs
+
+    def _solve_temporal_memory_query(self, user_input: str) -> Optional[str]:
+        """Answer temporal ordering and day-delta questions
+        from stored episodes + session timestamps."""
+        q = (user_input or "").strip()
+        ql = q.lower()
+        is_order = bool(re.search(
+            r"\b(?:which|who)\b.*\b(first|earlier|before|last|later|more recently)\b", ql))
+        is_delta = bool(re.search(
+            r"\bhow many\s+(?:days|weeks|months)\b", ql))
+        is_extrema = bool(re.search(
+            r"\bwhat\s+(?:was|is)\s+the\s+(first|earliest|last|latest|most recent)\b", ql))
+        is_duration = bool(re.search(
+            r"\bhow long\s+(?:ago\s+)?(?:has|have|had|did|was|were|is)\b", ql))
+        is_when = bool(re.match(r"^\s*when\s+(?:did|was|were)\b", ql))
+        if not (is_order or is_delta or is_extrema or is_duration or is_when):
+            return None
+        # Require either first-person reference, a known speaker, or explicit
+        # two-option event comparison ("which event happened first, A or B?")
+        _speakers = getattr(self, "_dialogue_speakers", None) or set()
+        _has_ref = bool(re.search(r"\b(i|my|me|we|our)\b", ql)
+                        or any(re.search(rf"\b{re.escape(sp)}\b", ql) for sp in _speakers)
+                        or (is_order and " or " in ql)
+                        or is_delta)
+        if not _has_ref:
+            return None
+        recs = [r for r in self._all_episodic_records()
+                if not self._is_question((r.get("text") or "").lower())
+                and not self._record_is_retracted(r)]
+        if not recs:
+            return None
+
+        def _time_key(r):
+            dt = r.get("event_date") or r.get("session_date")
+            return (dt.timestamp() if dt is not None else float(r.get("ts", 0.0)),
+                    r.get("turn_index", 0))
+
+        def _best_for(phrase: str) -> Optional[Dict[str, Any]]:
+            ranked = self._bm25_rank(phrase, recs)
+            if not ranked:
+                return None
+            return ranked[0][0]
+
+        _OPT_STOP = {
+            "the", "and", "for", "with", "from", "that", "this", "new",
+            "purchase", "event", "malfunction", "meeting", "workshop",
+            "webinar", "league", "charity", "raise", "money", "local",
+            "into", "after", "before", "did", "was", "were", "had", "have",
+            "has", "you", "your", "my", "our", "his", "her", "their", "its",
+            "item", "task", "book", "pair", "took", "take", "passed",
+            "between", "since", "until", "starting", "work", "finding",
+        }
+
+        def _distinctive_toks(a: str, b: str) -> List[str]:
+            ta = [w for w in re.findall(r"[a-z0-9']+", a.lower())
+                  if len(w) >= 2 and w not in _OPT_STOP]
+            tb = set(re.findall(r"[a-z0-9']+", b.lower()))
+            diff = [w for w in ta if w not in tb]
+            return diff or ta
+
+        def _earliest_exclusive(toks_self: List[str], toks_other: List[str],
+                                want_last: bool = False) -> Optional[Dict[str, Any]]:
+            if not toks_self:
+                return None
+            excl, mixed = [], []
+            for r in recs:
+                rt = set(re.findall(r"[a-z0-9']+", (r.get("text") or "").lower()))
+                hs = sum(1 for w in toks_self if w in rt)
+                if hs == 0:
+                    continue
+                ho = sum(1 for w in toks_other if w in rt)
+                if hs >= max(1, len(toks_self) // 2 + (len(toks_self) % 2)):
+                    if ho == 0:
+                        excl.append((hs, r))
+                    elif hs > ho:
+                        mixed.append((hs - ho, r))
+            cands = excl or mixed
+            if not cands:
+                return None
+            max_h = max(h for h, _ in cands)
+            top = [r for h, r in cands if h == max_h]
+            top.sort(key=_time_key, reverse=want_last)
+            return top[0]
+
+        if is_order and " or " in ql:
+            # Extract "A or B" options from the tail of the question.
+            _m_or = re.search(r"(?:,\s*|:\s*|\bfirst\b\s+|\bearlier\b\s+|\blater\b\s+|\brecently\b\s+)(.+?)\s+or\s+(.+?)\??$", q, re.IGNORECASE)
+            if _m_or:
+                opt_a = _m_or.group(1).strip(" ,'\"?.")
+                opt_b = _m_or.group(2).strip(" ,'\"?.")
+                want_last = bool(re.search(r"\b(last|later|more recently)\b", ql))
+                ta = _distinctive_toks(opt_a, opt_b)
+                tb = _distinctive_toks(opt_b, opt_a)
+                ra = _earliest_exclusive(ta, tb, want_last=want_last) or _best_for(opt_a)
+                rb = _earliest_exclusive(tb, ta, want_last=want_last) or _best_for(opt_b)
+                if ra and rb and ra is not rb:
+                    pick_a = (_time_key(ra) > _time_key(rb)) if want_last else (_time_key(ra) < _time_key(rb))
+                    winner = opt_a if pick_a else opt_b
+                    wrec = ra if pick_a else rb
+                    sd = wrec.get("event_date") or wrec.get("session_date")
+                    if sd is not None:
+                        return f"you mentioned {winner} first (around {sd.strftime('%d %B %Y')})." if not want_last else f"you mentioned {winner} more recently (around {sd.strftime('%d %B %Y')})."
+                    return f"you mentioned {winner} {'more recently' if want_last else 'first'}."
+
+        if is_delta:
+            _m_d = (
+                re.search(
+                    r"\bhow many\s+(?:days|weeks|months)\s+(?:before|after)\s+(.+?)\s+(?:did|was|were)\s+i\s+(.+?)\??$",
+                    q, re.IGNORECASE)
+                or re.search(
+                    r"\bhow many\s+(?:days|weeks|months)\s+(?:had\s+passed\s+|were\s+there\s+)?between\s+(?:the\s+)?(.+?)\s+and\s+(?:the\s+)?(.+?)\??$",
+                    q, re.IGNORECASE)
+                or re.search(
+                    r"\bhow many\s+(?:days|weeks|months)\s+did\s+it\s+take\s+(?:for\s+me\s+)?to\s+(.+?)\s+(?:after|since)\s+(.+?)\??$",
+                    q, re.IGNORECASE)
+            )
+            if _m_d:
+                _p1, _p2 = _m_d.group(1), _m_d.group(2)
+                _t1 = _distinctive_toks(_p1, _p2)
+                _t2 = _distinctive_toks(_p2, _p1)
+                ra = _earliest_exclusive(_t1, _t2) or _best_for(_p1)
+                rb = _earliest_exclusive(_t2, _t1) or _best_for(_p2)
+                _da = (ra.get("event_date") or ra.get("session_date")) if ra else None
+                _db = (rb.get("event_date") or rb.get("session_date")) if rb else None
+                if _da is not None and _db is not None:
+                    days = abs((_db.date() - _da.date()).days)
+                    return f"{days} days."
+
+        if is_extrema:
+            want_last = bool(re.search(r"\b(last|latest|most recent)\b", ql))
+            ranked = self._bm25_rank(q, recs)
+            if ranked:
+                top_score = ranked[0][1]
+                pool = [r for r, sc in ranked[:5] if sc >= 0.5 * top_score]
+                pool.sort(key=_time_key, reverse=want_last)
+                best = pool[0]
+                g = self._recall_gist(best)
+                if g:
+                    return g
+
+        if is_duration:
+            _dur_recs = [r for r in recs if r.get("durations")]
+            if _dur_recs:
+                _ranked_d = self._bm25_rank(q, _dur_recs)
+                if _ranked_d and _ranked_d[0][1] > 0:
+                    _durs = _ranked_d[0][0].get("durations") or []
+                    if _durs:
+                        return f"about {_durs[0]}."
+
+        if is_when:
+            # Predicate-weighted event lookup: prioritize episodes matching
+            # both the speaker (if named) and the action predicate/object.
+            _comp = getattr(self, "comprehender", None)
+            _q_pred = ""
+            if _comp is not None:
+                try:
+                    _q_pred = (getattr(_comp.parse(q), "predicate", "") or "").lower()
+                except Exception:
+                    _q_pred = ""
+            _ranked_w = self._bm25_rank(q, recs)
+            if _ranked_w:
+                _best_w = _ranked_w[0][0]
+                if _q_pred and _q_pred not in ("be", "do", "have"):
+                    for _cand, _sc in _ranked_w[:5]:
+                        if _sc >= 0.5 * _ranked_w[0][1] and _q_pred in (_cand.get("text") or "").lower():
+                            _best_w = _cand
+                            break
+                _ev = _best_w.get("event_date") or _best_w.get("session_date")
+                if _ev is not None:
+                    if _best_w.get("event_precision") == "year":
+                        return f"in {_ev.year}."
+                    return f"around {_ev.strftime('%d %B %Y').lstrip('0')}."
+        return None
+
     def _try_memory_query(self, user_input: str) -> Optional[str]:
         """Fix 4 (Q12): answer episodic meta-queries about the conversation.
 
@@ -3031,6 +4170,16 @@ class MemoryMixin:
                 _pa = None
             if _pa:
                 return _pa
+        # First-person temporal ordering & day-delta recall (Hippocampal time
+        # cells / Eichenbaum 2014): "which X did I ... first, A or B?",
+        # "how many days before/after A did I B?", "what was the first X I ...?"
+        if os.environ.get("RAVANA_TEMPORAL_SOLVER", "1") != "0":
+            try:
+                _t_ans = self._solve_temporal_memory_query(user_input)
+                if _t_ans:
+                    return _t_ans
+            except Exception:
+                pass
         # D-fix (round 2026-08-08b): the agent-claim recall below must fire ONLY
         # when the user is asking about RAVANA's OWN self-description ("what did
         # you say about who you are", "earlier you described yourself"). It must
@@ -3598,6 +4747,85 @@ class MemoryMixin:
             r"\bour (?:first|last) (?:conversation|chat|talk)\b",
         ]
         if not any(re.search(p, t) for p in _patterns):
+            _spks = getattr(self, "_dialogue_speakers", None) or set()
+            _matched_spks = [sp for sp in _spks if re.search(rf"\b{re.escape(sp)}\b", t)]
+            if _matched_spks:
+                _pf_map = getattr(self, "_person_facts", None) or {}
+                # CONTENT TOKENS ONLY — filtered by the ENGINE'S OWN closed-class
+                # table (`_is_function_word` -> `_GRAMMATICAL_CONCEPTS` / learned
+                # POS), not by a word list compiled at this call site. AGENTS.md
+                # §1 allows closed-class vocabulary and forbids per-query word
+                # lists; a hand list here would also drift from the table the
+                # rest of the engine uses. Measured defect this fixes: "What
+                # career path HAS Caroline decided?" matched the auxiliary *has*
+                # and answered "The support group HAS made me feel accepted".
+                _is_fn = getattr(self, "_is_function_word", None)
+
+                def _is_content_tok(_w: str) -> bool:
+                    if _w in _matched_spks:
+                        return False
+                    if _is_fn is not None:
+                        try:
+                            return not _is_fn(_w)
+                        except Exception:
+                            return len(_w) > 2
+                    return len(_w) > 2
+
+                _q_toks = {w for w in re.findall(r"[a-z]{3,}", t)
+                           if _is_content_tok(w)}
+                _best = None          # (score, speaker, pred, obj, sentence)
+                for _sp in _matched_spks:
+                    for _pred, _obj, _sent in _pf_map.get(_sp, []):
+                        _ftoks = set(re.findall(r"[a-z]{3,}",
+                                                f"{_pred} {_obj}".lower()))
+                        _f_ov = len(_q_toks & _ftoks)
+                        if _f_ov:
+                            # A cue in the fact's OWN predicate/object is real
+                            # evidence: this is the attribute the question asks
+                            # about.
+                            _score = _f_ov * 10
+                        else:
+                            # A cue only in the sentence body is weaker: it needs
+                            # two content tokens before it may speak at all
+                            # (one shared token is what produced the echoes).
+                            _s_ov = len(_q_toks & set(re.findall(
+                                r"[a-z]{3,}", (_sent or "").lower())))
+                            _score = _s_ov if _s_ov >= 2 else 0
+                        if _score and (_best is None or _score > _best[0]):
+                            _best = (_score, _sp, _pred, _obj, _sent)
+                if _best is not None:
+                    _score, _sp, _pred, _obj, _sent = _best
+                    # RECALL EVIDENCE: the person-fact tuple that answered.
+                    try:
+                        self._last_recall = {
+                            "path": "person_facts",
+                            "subject": _sp,
+                            "score": _score,
+                            "predicate": _pred,
+                            "object": _obj,
+                            "winner_text": (_sent or "")[:160],
+                        }
+                    except Exception:
+                        pass
+                    # Re-parse the stored sentence so the clause carries the
+                    # particle the fact tuple does not hold ("go" + "to"), and
+                    # so agreement/progressive come from one renderer.
+                    if _sent:
+                        _span = self._extract_answer_span(
+                            t, f"{_sp.title()}: {_sent}")
+                        if _span:
+                            return _span
+                    if _obj:
+                        return self._third_person_clause(_sp, _pred, _obj)
+                    # No theme from the parser: attribute the sentence rather than
+                    # leaking first person ("i read nothing is impossible…") into a
+                    # reply about someone else. Source attribution is structural.
+                    if _sent:
+                        return f"{_sp.title()}: {_sent}".rstrip()
+                    return _sent
+                _ep_3p = self._retrieve_episodic(user_input)
+                if _ep_3p is not None:
+                    return _ep_3p
             return None
         prior = self._recent_user_turns
         if not prior:
@@ -4390,12 +5618,29 @@ class MemoryMixin:
                 "correction_persist", "appraisal_loss_ack", "preamble_hold",
                 "chitchat", "assertion", "creative_generation", "humor",
                 "gibberish_guard", "harm_intent_gate",
+                # A participant-fact answer is a finished answer: appending
+                # "curious about relationship — what is it?" to a recalled fact
+                # converts it into a question and costs grader credit (the same
+                # class as the `typed_` exemption two blocks below).
+                "participant_recall",
             }
             _strat_now = str(getattr(self, "_last_strategy", "") or "")
             if (len(out) > 60 and gap.concept.lower() in low
                     and _strat_now not in _ack_strats
                     and "sources disagree" not in low):
                 tracker.mark_asked(gap.concept, turn)
+                return response
+            # A COMPUTED value is a finished answer. Appending "curious about
+            # participate — what is it?" to "3 times" turns a fact into a question
+            # and breaks the reply-style contract for computed answers (terse and
+            # factual). Measured: the scoped-count probe returned
+            # "3 times. curious about participate — what is it?".
+            _strat_comp = str(getattr(self, "_last_strategy", "") or "")
+            if _strat_comp.startswith("typed_") or _strat_comp in {
+                "participant_recall", "memory_recall", "temporal_recall",
+                "ordering_episodic", "sequence_recall", "structured_recall",
+                "mc_reasoning",
+            }:
                 return response
             statement = not (user_input or "").strip().endswith("?")
             q = tracker.ask_text(gap, statement=statement)

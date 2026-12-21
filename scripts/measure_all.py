@@ -31,7 +31,7 @@ FAST = [
 ]
 FULL = [
     ("recitation", "scripts/probe_recitation_audit.py"),
-    ("repair", "scripts/probe_repair_engine.py"),
+    ("repair", "scripts/repair_probe.py"),
 ]
 
 
@@ -75,6 +75,9 @@ def metric_of(name: str, blob: dict):
     if name == "recitation":
         return blob.get("recited_rate")
     if name == "repair":
+        s = blob.get("R1_fixed")
+        if isinstance(s, str) and "/" in s:
+            return int(s.split("/")[0])
         return blob.get("repaired")
     return None
 

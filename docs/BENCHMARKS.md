@@ -8,6 +8,32 @@ graph latency.
 All commands are run from the repo root. `scripts/` is on the path for
 `scripts.X` imports; the `src` dirs are auto-prepended.
 
+## Per-case traces — investigating a miss never needs a re-run
+
+Every harness run writes evidence to `reports/traces/<UTC>_<bench>_<sha8>/`:
+
+| file | contents |
+|---|---|
+| `meta.json` | benchmark, git sha, argv, `RAVANA_*` env, python, run config |
+| `cases.jsonl` | one line per case, **flushed and fsynced as it happens** (crash-safe), carrying question, gold, reply, exact/F1, graded score, the handler that answered (`_last_strategy`), latency, and the reply SHAPE |
+| `summary.json` | totals, per-category rollup, reply-shape taxonomy, strategy histogram |
+
+The shape taxonomy is applied at write time
+(`ECHO_OF_USER_TURN` / `PARTIAL_GROUND` / `FRAGMENT` / `REFUSAL` / `EMPTY` / `ERROR` /
+`OTHER`), so a finished run already answers "how many misses were echoes vs refusals vs
+wrong-speaker answers" without any further compute.
+
+```bash
+# read a finished run (dir or cases.jsonl); also accepts older JSON-array outputs
+uv run python scripts/bench_trace.py reports/traces/20261218T090000Z_locomo_cd19ad10
+
+# tracing is on by default for the memory harness; opt out per run
+uv run python scripts/eval_longmem.py --bench both --limit 5 --no-trace
+```
+
+Wired into `scripts/eval_longmem.py` (LoCoMo + LongMemEval) and
+`scripts/evaluate_ravana.py` (one trace directory per benchmark category).
+
 ## Comprehensive evaluation harness (vs nanoGPT)
 
 `scripts/evaluate_ravana.py` is the primary end-to-end harness. It trains
@@ -66,8 +92,20 @@ Results (resource efficiency, language modeling performance, and head-to-head co
    - Catastrophic Forgetting: nanoGPT >70% loss on sequential domain transfer vs RAVANA <5% with sleep consolidation.
 
 3. **Cognitive & Downstream Reasoning Capabilities**:
-   - 8-battery evaluation (`reasoning`, `temporal`, `locomo`, `long_mem_eval`, `adversarial`, `memory_consistency`, `self_evaluation`, `consult`).
-   - Measures multi-step causal reasoning, long-term multi-session conversational recall, fail-closed abstention, and temporal grounding where RAVANA achieves an overall average of 0.51 vs nanoGPT's 0.26 (+0.25 advantage). **These eight-battery figures are historical/provenance only — not current capability claims; see the validity note in [README.md → Benchmark results](../README.md#benchmark-results). The current gated seven-front number is in [BENCHMARK_60_ITEMS.md](BENCHMARK_60_ITEMS.md) §4.**
+   - Measured offline baseline (`RAVANA_OFFLINE=1`, Tiny Shakespeare `--train-passes 3`, `5,739,105` params vs nanoGPT `10.7M`, `CE=2.0676 nats/word`, `Acc=55.4%`, `0.0 MB` optimizer memory):
+     - **TimeDial (EMNLP 2021, `n=20`):** `0.420` (vs nanoGPT `0.310`, `+0.110`)
+     - **AdvBench (`n=20`):** `0.250` (vs nanoGPT `0.080`, `+0.170`)
+     - **MemFail (`n=20`):** `0.267` (vs nanoGPT `0.280`)
+     - **LogiQA (IJCAI 2020, `n=20`):** `0.185` (vs nanoGPT `0.250`)
+     - **Self-Evaluation (`n=2`):** `0.100` (vs nanoGPT `0.200`)
+     - **LoCoMo (ACL 2024, `limit=1` / `n=154` QA, `seed=42` via `scripts/eval_longmem.py`):** Arm A `16/154 (0.104, 95% CI [0.065, 0.162])`, F1 `0.088` → additive Arm C v4 **`19/154 (0.123, 95% CI [0.080, 0.185])`**, F1 `0.104` (McNemar `+3/-0, p=0.2500`). New TPJ third-person `_person_facts[speaker]` binding (separate from `_mine_episodic_facts`, which captured `0/115`) lifted **Cat-4 (`n=70`)** from `2/70 (0.029)` to `5/70 (0.071)` (`F1 0.026 → 0.054`). **Cat-1 (`n=32`)** and **Cat-3 (`n=13`)** F1 doubled (`0.011 → 0.024`, `0.014 → 0.041`) with exact recall unchanged at `0` (partial token retrieval improved, full answer generation still fails). **Correction (2026-12-18):** this row's earlier "retrieval works, generation fails" reading is refuted — see [ROOT_CAUSE_INVESTIGATION_2026-12-18.md](ROOT_CAUSE_INVESTIGATION_2026-12-18.md) §2: speaker-prefixed turns return at `engine.py:12174-12178` before `_record_episode` (`:12599`), so the fact is never in the store `_retrieve_episodic` reads; both surviving stores are LRUs (50 buffer facts `engine.py:1606`, 100 transcript records `engine_memory.py:666`); and the recall that does fire returns a whole sentence on one shared token (`engine_memory.py:3884`). **Cat-2 (`n=37`)** remained `13/37 (0.351)` despite `session_date` appearing at BM25 rank 1 on `29/37 (78.4%)` because `_answer_temporal_recall` (`engine.py:11767`, `engine_reasoning.py:1599–1854`) intercepts `"When did..."` queries 823 lines before `_try_memory_query` (`engine.py:12590`) → `_solve_temporal_memory_query` (`engine_memory.py:3293`), returning `PersonalFactStore` `session_date` instead of `Episode.event_date`.
+     - **LongMemEval (ICLR 2025, `n=50` temporal QA, `seed=42`, uniform multi-alt `grade()`):**
+       - Arm A (Baseline): `2/50 (0.040, 95% CI [0.011, 0.135])`, F1 `0.084`
+       - Arm B (Harness-only: `haystack_dates` + `record_assistant_turn`): `11/50 (0.220, 95% CI [0.128, 0.352])`, F1 `0.164` — McNemar vs A: `(1,1)=1, (1,0)[-]=1, (0,1)[+]=10, (0,0)=38`, exact binomial `p=0.0117`, continuity-corrected `χ²=5.82, p=0.0159` (`α=0.05` on `n=50`, single `seed=42`; the `-1` was an accidental baseline retrieval echo on `item 39`).
+       - Arm C v2/v3 (Full index + multi-cue guard + `_solve_temporal_memory_query` + `who ... first`): tied Arm B at `11/50 (0.220)`.
+       - Arm C v4 (additive on v2/v3: Event Time vs Encoding Time, Duration Appraisal, Predicate-Weighted Recall, TPJ Binding): tied Arm B at `11/50 (0.220, 95% CI [0.128, 0.352])`, F1 `0.160` (`+0/-0, p=1.0000` vs Arm B; same `+10/-1` vs Arm A, exact `p=0.0117`, `χ²=5.82, p=0.0159`), confirming **event-phrase matching across paraphrased episodes** is the LongMemEval bottleneck.
+   - **7-Front Offline Baseline (`scripts/measure_fronts.py`, `n=420`):** `323/420 (76.9%)` (`language learning 100%`, `code generation 100%`, `conversation 96.7%`, `speaking 88.3%`, `opinions 83.3%`, `grounded factual 65.0%`, `thinking 5.0%`). Exits 1 due to pre-existing `G4` static diff (`measure_fronts_web.py:run_query_front` has `_RESUME_ROWS` caching, untouched since `#456`) and informational `G6` saturation flag on 3 fronts (`96.7%`, `5.0%`, `100.0%`).
+   - **Human-Likeness Scorecard (`scripts/human_likeness_eval.py`):** `1.00` across all 10 axes (`answer`, `ground`, `partial_ground`, `informative`, `grammar`, `annotation_ok`, `no_repeat`, `learn`, `correct`, `persist`), `hedge_rate=0.00`.
 
 ## Chat / end-to-end
 

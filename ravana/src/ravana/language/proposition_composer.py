@@ -830,21 +830,37 @@ class PropositionComposer:
         return sum(vals) / len(vals)
 
     def _identity_words(self, subject: str) -> set:
-        """Content words of the subject's OWN identity claims (its hypernyms).
+        """Content words of the subject's OWN identity claims (its hypernyms
+        and their supporting definitional evidence).
 
-        A property that shares nothing with what the concept IS is usually a
-        capture error: "tree is white" / "river is also known as processes"
-        share no content word with "tall perennial plant" / "natural stream".
-        Measured motivation: 6 of 10 hand-listed false compositions were of
-        exactly this shape, and every lexical/semantic gate passed them.
+        A property that shares nothing with what the concept IS (neither its
+        hypernym nor its definitional context) is usually a capture error:
+        "tree is white" / "river is also known as processes" / "degree of
+        gravity sorrow". Including supported `is_a` evidence lets legitimate
+        causes/properties from the concept's own definition ("star causes
+        light", "sun provides nuclear fusion") corroborate without opening the
+        door to off-sense literary captures.
         """
         s = (subject or "").strip().lower()
         out = set()
         for e in self.by_subject.get(s, [])[:60]:
             if e.get("relation") in ("is_a", "subclass_of") and not e.get("conflicts_with"):
-                out |= {w for w in re.findall(r"[a-z]{3,}",
-                                              (e.get("target") or "").lower())
+                tgt = (e.get("target") or "").lower()
+                ev = (e.get("evidence") or "").lower()
+                out |= {w for w in re.findall(r"[a-z]{3,}", tgt)
                         if w not in _SPEC_STOP}
+                if ev and _subject_supported(s, ev) and _target_supported(tgt, ev):
+                    # Only the definitional main clause (the copular predicate
+                    # before a comma/participle/relative clause) supports the
+                    # identity. Subsequent clauses are incidental details, not
+                    # what the concept IS: "risk is a possibility, but ..." must
+                    # not license "risk has level uncertainty effects".
+                    _def = re.split(
+                        r"[,;]|\b(?:which|that|who|where|when|while|because|"
+                        r"although|though)\b",
+                        ev, maxsplit=1)[0]
+                    out |= {w for w in re.findall(r"[a-z]{3,}", _def)
+                            if w not in _SPEC_STOP}
         return out
 
     def _inherited_support(self, subject: str, relation: str,

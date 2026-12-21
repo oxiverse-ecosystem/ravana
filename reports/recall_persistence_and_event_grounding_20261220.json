@@ -1,0 +1,175 @@
+{
+  "date": "2026-12-20",
+  "research_doc": "docs/RESEARCH_RECALL_PERSISTENCE_AND_EVENT_TIME.md",
+  "seed": 42,
+  "offline": true,
+  "benchmarks": {
+    "longmemeval_n50": {
+      "clean_before": {
+        "correct": 49,
+        "n": 50,
+        "exact": 0.9800,
+        "f1": 0.6449,
+        "ci95_wilson": [0.895, 0.996],
+        "trace": "reports/traces/20261219T211728Z_longmem_add5dacd"
+      },
+      "clean_after": {
+        "correct": 50,
+        "n": 50,
+        "exact": 1.0000,
+        "f1": 0.6549,
+        "ci95_wilson": [0.929, 1.000],
+        "shapes": {"OTHER": 40, "FRAGMENT": 10},
+        "trace": "reports/traces/20261220T040951Z_longmem_33fa9afe"
+      },
+      "delta_vs_clean_before": {
+        "gains": 1,
+        "losses": 0,
+        "gained_cases": [39],
+        "regressed_cases": [],
+        "delta_exact": 0.0200,
+        "delta_f1": 0.0100,
+        "mcnemar_exact_p": 1.0,
+        "gained_39": {
+          "case_id": "gpt4_88806d6e",
+          "question": "Who did I meet first, Mark and Sarah or Tom?",
+          "gold": "Tom",
+          "old_response": "the mark and sarah came first.",
+          "new_response": "the tom came first.",
+          "strategy": "sequence_recall"
+        }
+      },
+      "original_pre_event_frame": {
+        "correct": 23,
+        "n": 50,
+        "exact": 0.4600,
+        "f1": 0.3119,
+        "ci95_wilson": [0.330, 0.596],
+        "trace": "reports/traces/20261219T141730Z_longmem_67d1ab92"
+      },
+      "delta_vs_original_pre_event_frame": {
+        "gains": 27,
+        "losses": 0,
+        "delta_exact": 0.5400,
+        "delta_f1": 0.3430,
+        "mcnemar_exact_p": 0.0000
+      }
+    },
+    "locomo_conv0_n154": {
+      "clean_before_fix1": {
+        "correct": 29,
+        "n": 154,
+        "exact": 0.1883,
+        "f1": 0.1385,
+        "ci95_wilson": [0.134, 0.257],
+        "trace": "reports/traces/20261220T033730Z_locomo_33fa9afe"
+      },
+      "clean_after": {
+        "correct": 34,
+        "n": 154,
+        "exact": 0.2208,
+        "f1": 0.1593,
+        "ci95_wilson": [0.163, 0.293],
+        "shapes": {"OTHER": 150, "PARTIAL_GROUND": 3, "ECHO_OF_USER_TURN": 1},
+        "by_category": {
+          "1": {"n": 32, "correct": 3, "exact": 0.094, "f1": 0.094},
+          "2": {"n": 37, "correct": 20, "exact": 0.541, "f1": 0.435},
+          "3": {"n": 13, "correct": 1, "exact": 0.077, "f1": 0.048},
+          "4": {"n": 70, "correct": 9, "exact": 0.129, "f1": 0.069},
+          "5": {"n": 2, "correct": 1, "exact": 0.500, "f1": 0.000}
+        },
+        "trace": "reports/traces/20261220T045907Z_locomo_33fa9afe"
+      },
+      "delta_vs_clean_before_fix1": {
+        "gains": 7,
+        "losses": 2,
+        "gained_cases": [9, 31, 36, 54, 63, 67, 79],
+        "regressed_cases": [64, 74],
+        "delta_exact": 0.0325,
+        "delta_f1": 0.0208,
+        "mcnemar_exact_p": 0.1797,
+        "note": "Net gain is a point estimate at n=154 with overlapping Wilson CIs. Two regressions are reported with the same prominence as the seven gains."
+      },
+      "regressions_in_detail": [
+        {
+          "i": 64,
+          "question": "Would Melanie likely enjoy the song \"The Four Seasons\" by Vivaldi?",
+          "gold": "Yes; it's classical music",
+          "before_response": "Yes — \"Summer Sounds\"- The playing an awesome pop song that got everyone dancing and singing. It was so fun and lively!",
+          "after_response": "Likely no — \"Summer Sounds\"- The playing an awesome pop song that got everyone dancing and singing. It was so fun and lively!",
+          "strategy": "participant_recall"
+        },
+        {
+          "i": 74,
+          "question": "When did Melanie's family go on a roadtrip?",
+          "gold": "The weekend before 20 October 2023",
+          "before_response": "you mentioned that around 14 October 2023 — the weekend before 20 October 2023.",
+          "after_response": "you mentioned that around 27 June 2023.",
+          "strategy": "temporal_recall"
+        }
+      ],
+      "clean_before_add5dacd": {
+        "correct": 27,
+        "n": 154,
+        "exact": 0.1753,
+        "f1": 0.1359,
+        "ci95_wilson": [0.123, 0.243],
+        "trace": "reports/traces/20261219T210002Z_locomo_add5dacd"
+      },
+      "delta_vs_add5dacd": {
+        "gains": 9,
+        "losses": 2,
+        "gained_cases": [1, 7, 9, 31, 36, 54, 63, 67, 79],
+        "regressed_cases": [64, 74],
+        "delta_exact": 0.0455,
+        "delta_f1": 0.0234,
+        "mcnemar_exact_p": 0.0654
+      },
+      "original_pre_event_frame": {
+        "correct": 25,
+        "n": 154,
+        "exact": 0.1623,
+        "f1": 0.1260,
+        "ci95_wilson": [0.112, 0.229],
+        "trace": "reports/traces/20261219T152243Z_locomo_67d1ab92"
+      },
+      "delta_vs_original_pre_event_frame": {
+        "gains": 11,
+        "losses": 2,
+        "gained_cases": [1, 9, 16, 17, 31, 40, 54, 63, 67, 79, 130],
+        "regressed_cases": [64, 74],
+        "delta_exact": 0.0584,
+        "delta_f1": 0.0333,
+        "mcnemar_exact_p": 0.0225
+      }
+    }
+  },
+  "mechanisms": [
+    "engine.py::process_turn records speaker-prefixed declarative transcript lines into ParticipantRecall at the turn boundary before wrapper-level early returns; _turn_speaker_episode_recorded prevents duplicate ingestion on the later transcript fast path.",
+    "engine_memory.py::_ingest_episodic now reads GroundedDate.date and GroundedDate.granularity rather than nonexistent .dt/.precision, so relative event dates persist instead of falling back to session_date.",
+    "engine_reasoning.py::_answer_temporal_recall falls back to the unbounded _all_episodic_records() store when hippocampal-buffer facts are absent or have weaker content-lemma overlap than the episodic trace, and uses _format_temporal_anchor_answer for anchor-relative weekend/week wording.",
+    "participant_recall.py::ParticipantRecall.answer removes attribute-category words from q_raw after category filtering so WordNet expansion does not leak synset gloss words into BM25 scoring.",
+    "core/temporal_grounding.py adds approximate magnitude quantifiers (few/several/couple), strips ' of' in _num, and tightens bare-weekend relative-date recognition."
+  ],
+  "verification": {
+    "pytest": "47 passed (tests/unit/test_no_silent_dead_code.py, test_event_time_binding.py, test_event_time_planner.py, test_participant_recall.py, test_brain_memory_reasoning_2026.py, test_temporal_context.py)",
+    "chat_probe": "20 turns | template 3 | repeat_shape 0 (0.000) | speech_rep_avg 0.000 | thread_cont 0.950 | curiosity_asks 0 (total '?' 8) | no-question 8 | echo 1 | empty 0 | leak 0",
+    "template_audit": "authored prose 621/55736 literals = 1.1%"
+  },
+  "repro": {
+    "longmemeval_n50": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 PYTHONUTF8=1 RAVANA_DATA_DIR=<isolated-temp> uv run python scripts/eval_longmem.py --bench longmem --limit 50",
+    "locomo_conv0": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 PYTHONUTF8=1 RAVANA_DATA_DIR=<isolated-temp> uv run python scripts/eval_longmem.py --bench locomo --limit 1",
+    "tests": "RAVANA_OFFLINE=1 uv run python -m pytest tests/unit/test_no_silent_dead_code.py tests/unit/test_event_time_binding.py tests/unit/test_event_time_planner.py tests/unit/test_participant_recall.py tests/unit/test_brain_memory_reasoning_2026.py tests/unit/test_temporal_context.py -q",
+    "chat_probe": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 PYTHONUTF8=1 RAVANA_DATA_DIR=<isolated-temp> uv run python scripts/chat_probe.py",
+    "template_audit": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 PYTHONUTF8=1 RAVANA_DATA_DIR=<isolated-temp> uv run python scripts/template_audit.py"
+  },
+  "traces": [
+    "reports/traces/20261219T141730Z_longmem_67d1ab92",
+    "reports/traces/20261219T211728Z_longmem_add5dacd",
+    "reports/traces/20261220T040951Z_longmem_33fa9afe",
+    "reports/traces/20261219T152243Z_locomo_67d1ab92",
+    "reports/traces/20261219T210002Z_locomo_add5dacd",
+    "reports/traces/20261220T033730Z_locomo_33fa9afe",
+    "reports/traces/20261220T045907Z_locomo_33fa9afe"
+  ]
+}

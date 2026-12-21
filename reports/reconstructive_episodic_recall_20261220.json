@@ -1,0 +1,257 @@
+{
+  "date": "2026-12-20",
+  "research_docs": [
+    "docs/RESEARCH_EVENT_TIME_BINDING.md",
+    "docs/RESEARCH_DISCOURSE_RECALL_20261220.md",
+    "docs/RESEARCH_RECONSTRUCTIVE_EPISODIC_RECALL.md"
+  ],
+  "seed": 42,
+  "offline": true,
+  "isolation": "fresh RAVANA_DATA_DIR per run; scripts/eval_longmem.py::make_engine passes explicit data_dir; captions stripped to structured metadata before non-participant ingestion",
+  "git_sha_measured": "fbea01ee + working-tree event-grounded recall mechanisms",
+  "benchmarks": {
+    "locomo_conv0_n154": {
+      "before": {
+        "correct": 48,
+        "n": 154,
+        "exact": 0.3117,
+        "f1": 0.2169,
+        "ci95_wilson": [
+          0.2439,
+          0.3887
+        ],
+        "shapes": {
+          "ECHO_OF_USER_TURN": 1,
+          "OTHER": 150,
+          "PARTIAL_GROUND": 3
+        },
+        "trace": "reports/traces/20261220T085621Z_locomo_d35f12dd",
+        "by_category": {
+          "1": {
+            "n": 32,
+            "correct": 4,
+            "exact": 0.125,
+            "f1": 0.147
+          },
+          "2": {
+            "n": 37,
+            "correct": 20,
+            "exact": 0.5405,
+            "f1": 0.4352
+          },
+          "3": {
+            "n": 13,
+            "correct": 2,
+            "exact": 0.1538,
+            "f1": 0.073
+          },
+          "4": {
+            "n": 70,
+            "correct": 21,
+            "exact": 0.3,
+            "f1": 0.1663
+          },
+          "5": {
+            "n": 2,
+            "correct": 1,
+            "exact": 0.5,
+            "f1": 0.0
+          }
+        },
+        "remaining_miss_by_strategy": {
+          "code_learning": 1,
+          "internal_knowledge": 2,
+          "memory_recall": 6,
+          "participant_recall": 79,
+          "temporal_recall": 15,
+          "typed_interval": 3
+        }
+      },
+      "after": {
+        "correct": 54,
+        "n": 154,
+        "exact": 0.3506,
+        "f1": 0.2541,
+        "ci95_wilson": [
+          0.2798,
+          0.4288
+        ],
+        "shapes": {
+          "ECHO_OF_USER_TURN": 1,
+          "OTHER": 150,
+          "PARTIAL_GROUND": 3
+        },
+        "trace": "reports/traces/20261220T171939Z_locomo_fbea01ee",
+        "by_category": {
+          "1": {
+            "n": 32,
+            "correct": 5,
+            "exact": 0.1562,
+            "f1": 0.1622
+          },
+          "2": {
+            "n": 37,
+            "correct": 20,
+            "exact": 0.5405,
+            "f1": 0.4352
+          },
+          "3": {
+            "n": 13,
+            "correct": 2,
+            "exact": 0.1538,
+            "f1": 0.073
+          },
+          "4": {
+            "n": 70,
+            "correct": 25,
+            "exact": 0.3571,
+            "f1": 0.2127
+          },
+          "5": {
+            "n": 2,
+            "correct": 2,
+            "exact": 1.0,
+            "f1": 1.0
+          }
+        },
+        "remaining_miss_by_strategy": {
+          "code_learning": 1,
+          "internal_knowledge": 2,
+          "memory_recall": 4,
+          "participant_recall": 74,
+          "temporal_recall": 15,
+          "typed_count": 1,
+          "typed_interval": 3
+        }
+      },
+      "delta": {
+        "gains": 7,
+        "losses": 1,
+        "gained_cases": [
+          4,
+          71,
+          101,
+          103,
+          110,
+          112,
+          152
+        ],
+        "regressed_cases": [
+          40
+        ],
+        "paired_table": {
+          "both_miss": 99,
+          "both_hit": 47,
+          "old_hit_new_miss": 1,
+          "old_miss_new_hit": 7
+        },
+        "mcnemar_exact_p": 0.0703125,
+        "delta_exact": 0.0389,
+        "delta_f1": 0.0372
+      }
+    },
+    "longmemeval_n50": {
+      "before": {
+        "correct": 50,
+        "n": 50,
+        "exact": 1.0,
+        "f1": 0.6549,
+        "ci95_wilson": [
+          0.9287,
+          1.0
+        ],
+        "shapes": {
+          "FRAGMENT": 10,
+          "OTHER": 40
+        },
+        "trace": "reports/traces/20261220T092751Z_longmem_d35f12dd",
+        "by_category": {
+          "temporal-reasoning": {
+            "n": 50,
+            "correct": 50,
+            "exact": 1.0,
+            "f1": 0.6549
+          }
+        },
+        "remaining_miss_by_strategy": {}
+      },
+      "after": {
+        "correct": 50,
+        "n": 50,
+        "exact": 1.0,
+        "f1": 0.6549,
+        "ci95_wilson": [
+          0.9287,
+          1.0
+        ],
+        "shapes": {
+          "FRAGMENT": 10,
+          "OTHER": 40
+        },
+        "trace": "reports/traces/20261220T153640Z_longmem_fbea01ee",
+        "by_category": {
+          "temporal-reasoning": {
+            "n": 50,
+            "correct": 50,
+            "exact": 1.0,
+            "f1": 0.6549
+          }
+        },
+        "remaining_miss_by_strategy": {}
+      },
+      "delta": {
+        "gains": 0,
+        "losses": 0,
+        "gained_cases": [],
+        "regressed_cases": [],
+        "paired_table": {
+          "both_miss": 0,
+          "both_hit": 50,
+          "old_hit_new_miss": 0,
+          "old_miss_new_hit": 0
+        },
+        "mcnemar_exact_p": 1.0,
+        "delta_exact": 0.0,
+        "delta_f1": 0.0
+      }
+    }
+  },
+  "mechanisms": [
+    "M1 source-grounded owner resolution: subject/agent normally owns the memory, while a prepositional object of with/to/from/for is the other participant; alphabetical speaker fold removed (ravana/src/ravana/chat/participant_recall.py)",
+    "M2 event-complete retrieval and contrastive sets: turns return full event-complete text for contrastive/list questions; set-valued multi-turn integration uses word-boundary tokens instead of substring matching",
+    "M3 multimodal situation-model binding: Caption structure from LoCoMo blip_caption is ingested as structured metadata (not raw text); demonstrative/creation questions resolve depicted NP, visible sign/text quoted from caption; leading image frame stripped before temporal/count ingestion (ravana/src/ravana/chat/engine.py, scripts/eval_longmem.py, participant_recall.py)",
+    "M4 event-time anchoring: explicit month/year/date expressions in questions anchor retrieval to records whose session date matches (Friedman 1993; Zwaan & Radvansky 1998)",
+    "M5 recommendation/title binding: participant recall resolves a recommended/book title from the dialogue recommendation turn (e.g. Becoming Nicole) using dialogue focus plus participant index, no Q->A table",
+    "M6 identity predication weighting: categorical predication anchors (I am / identify as) outrank incidental mentions of the category word",
+    "M7 polar verification with source monitoring: yes/no questions verify owner-scoped evidence and return Yes/No while third-party actions are denied",
+    "M8 contrastive exclusion, notation compounds (road trip <-> roadtrip), predicate-compatible focus, and mixed-turn gating for question/assertion hybrid turns",
+    "M9 owner-aware third-person recentering and pure-question/mixed-turn filtering kept source attribution strict"
+  ],
+  "artifacts": {
+    "changed_files": [
+      "ravana/src/ravana/chat/participant_recall.py",
+      "ravana/src/ravana/chat/engine.py",
+      "scripts/eval_longmem.py",
+      "docs/RESEARCH_RECONSTRUCTIVE_EPISODIC_RECALL.md",
+      "tests/unit/test_event_grounded_recall_20261220.py",
+      "reports/reconstructive_episodic_recall_20261220.json",
+      "reports/reconstructive_episodic_recall_20261220.md",
+      "README.md"
+    ]
+  },
+  "verification": {
+    "pytest_targeted": {
+      "result": "80 passed",
+      "command": "RAVANA_OFFLINE=1 RAVANA_DATA_DIR=<fresh-temp> uv run python -m pytest tests/unit/test_no_silent_dead_code.py tests/unit/test_participant_recall.py tests/unit/test_dialogue_focus.py tests/unit/test_discourse_recall_20261220.py tests/unit/test_reconstructive_episodic_recall.py tests/unit/test_event_grounded_recall_20261220.py tests/unit/test_temporal_context.py tests/unit/test_event_time_binding.py tests/unit/test_event_time_planner.py tests/unit/test_brain_memory_reasoning_2026.py -q"
+    },
+    "chat_probe": "20 turns | template 3 | repeat_shape 0 (0.000) | speech_rep_avg 0.000 | thread_cont 0.900 | curiosity_asks 0 (total '?' 9) | no-question 7 | echo 1 | empty 0 | leak 0",
+    "template_audit": "authored prose 621/56581 literals = 1.1%"
+  },
+  "regressions": [
+    "LoCoMo case 40"
+  ],
+  "notes": {
+    "intermediate_locomo_trace": "reports/traces/20261220T151315Z_locomo_fbea01ee measured 51/154 exact (0.331) with raw caption text leaking into temporal/count ingestion; fixed the speaker-prefixed caption parser and re-ran the final clean trace above",
+    "remaining_gap": "See docs/RESEARCH_RECONSTRUCTIVE_EPISODIC_RECALL.md section 4: clause-level paraphrase/inference, multimodal scene-affect binding, QUD answer-type tracking, cross-session timeline reconstruction, and non-verbatim LoCoMo gold phrasing remain open; no lookup tables or canned replies were added."
+  }
+}

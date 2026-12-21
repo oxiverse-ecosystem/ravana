@@ -1,0 +1,64 @@
+{
+  "date": "2026-12-19",
+  "research_doc": "docs/RESEARCH_BRAIN_MEMORY_REASONING_2026.md",
+  "seed": 42,
+  "offline": true,
+  "benchmarks": {
+    "logiqa_n20": {
+      "old": 0.185,
+      "new": 0.550,
+      "nanogpt": 0.250,
+      "delta_vs_old": 0.365,
+      "delta_vs_nanogpt": 0.300,
+      "trace": "reports/traces/20261219T084050Z_reasoning_67d1ab92"
+    },
+    "timedial_n20": {
+      "old": 0.420,
+      "new": 0.605,
+      "nanogpt": 0.310,
+      "delta_vs_old": 0.185,
+      "delta_vs_nanogpt": 0.295,
+      "trace": "reports/traces/20261219T084240Z_temporal_67d1ab92"
+    },
+    "memfail_n20": {
+      "old": 0.267,
+      "new": 0.367,
+      "nanogpt": 0.280,
+      "delta_vs_old": 0.100,
+      "delta_vs_nanogpt": 0.087
+    },
+    "eval_5bench_overall": {
+      "old": 0.2443,
+      "new": 0.324,
+      "nanogpt": 0.224,
+      "delta_vs_old": 0.0797,
+      "delta_vs_nanogpt": 0.100
+    },
+    "longmemeval_n50": {
+      "old_exact": 0.340,
+      "new_exact": 0.340,
+      "old_f1": 0.218,
+      "new_f1": 0.257,
+      "fragments_old": 8,
+      "fragments_new": 0,
+      "trace": "reports/traces/20261219T080050Z_longmem_67d1ab92"
+    },
+    "locomo_conv0_n154": {
+      "old_exact": 0.1299,
+      "new_exact": 0.1623,
+      "old_f1": 0.1129,
+      "new_f1": 0.1260,
+      "cat3_exact": 0.1538,
+      "cat4_exact": 0.1143,
+      "cat2_f1": 0.3320,
+      "fragments_old": 9,
+      "fragments_new": 0,
+      "trace": "reports/traces/20261219T120213Z_locomo_67d1ab92"
+    },
+    "thinking_front_n60": {
+      "old": 0.05,
+      "new": 0.05,
+      "note": "Falsifier fired: bypassing internal_knowledge and reviving subject-seeding kept thinking at 5% (3/60) because only 97/1413 causal edges are provenance-trusted."
+    }
+  }
+}

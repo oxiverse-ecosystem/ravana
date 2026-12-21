@@ -42,6 +42,16 @@ _WEEKDAYS = {
     "friday": 4, "saturday": 5, "sunday": 6,
 }
 
+# Common weekday abbreviations used in conversational text ("last Fri",
+# "last Tues").  Treated as orthographic variants of the same calendar
+# concept, not new temporal rules.
+_WEEKDAY_ALIASES = {
+    "mon": "monday", "tue": "tuesday", "tues": "tuesday",
+    "wed": "wednesday", "thu": "thursday", "thur": "thursday",
+    "thurs": "thursday", "fri": "friday", "sat": "saturday",
+    "sun": "sunday",
+}
+
 _MONTHS = {
     "january": 1, "february": 2, "march": 3, "april": 4, "may": 5,
     "june": 6, "july": 7, "august": 8, "september": 9, "october": 10,
@@ -55,11 +65,15 @@ _NUMWORDS = {
     "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
     "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
     "twelve": 12,
+    # Approximate magnitude quantifiers ("a few months ago", "several weeks
+    # ago", "a couple of days ago").  They denote an interval, not a point,
+    # so use the conventional midpoint estimate (2-4 -> 3).
+    "few": 3, "several": 3, "couple": 2,
 }
 
 
 def _num(tok: str) -> Optional[int]:
-    tok = tok.strip().lower()
+    tok = tok.strip().lower().replace(" of", "")
     if tok.isdigit():
         return int(tok)
     return _NUMWORDS.get(tok)
@@ -155,13 +169,16 @@ class DateGrounder:
         # yesterday / tomorrow
         if "yesterday" in p:
             return GroundedDate(session_date - timedelta(days=1), "day", phrase)
+        if re.search(r"\blast\s+night\b", p):
+            # "last night" is the day immediately before the session date.
+            return GroundedDate(session_date - timedelta(days=1), "day", phrase)
         if "tomorrow" in p:
             return GroundedDate(session_date + timedelta(days=1), "day", phrase)
         # weekend references: "over the weekend", "last weekend", "this past
         # weekend" → the most recent Saturday strictly before the session
         # date (the weekend the speaker just lived through).
         if re.search(r"\b(?:over|last|this past|during)\s+(?:the\s+)?weekend\b"
-                     r"|\bweekend\b.{0,12}\b(?:was|got|went|did)\b", p):
+                     r"|\bweekend\s+(?:was|got|went|did)\b", p):
             _wd = session_date.weekday()  # Mon=0..Sun=6; Sat=5
             _back = (_wd - 5) % 7
             _back = _back or 7
@@ -171,7 +188,8 @@ class DateGrounder:
         # "N <unit> ago"  /  "N <unit> from now" / "in N <unit>"
         m = re.search(
             r"\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
-            r"eleven|twelve)\s+(year|month|week|day)s?\s+(ago|earlier|"
+            r"eleven|twelve|few|several|couple(?:\s+of)?)\s+"
+            r"(year|month|weekend|week|day)s?\s+(ago|earlier|"
             r"before|back)\b", p)
         if m and _HAVE_DATEUTIL:
             n = _num(m.group(1)) or 0
@@ -179,9 +197,22 @@ class DateGrounder:
             return GroundedDate(
                 self._shift(session_date, unit, -n),
                 unit if unit != "day" else "day", phrase)
+        # "for [about/around/nearly/over] N <unit>(s)" -> state started N units ago
+        m = re.search(
+            r"\bfor\s+(?:about\s+|around\s+|nearly\s+|over\s+)?"
+            r"(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
+            r"eleven|twelve|few|several|couple(?:\s+of)?)\s+"
+            r"(year|month|week|day)s?\b", p)
+        if m and _HAVE_DATEUTIL:
+            n = _num(m.group(1)) or 1
+            unit = m.group(2)
+            return GroundedDate(
+                self._shift(session_date, unit, -n),
+                unit if unit != "day" else "day", phrase)
         m = re.search(
             r"\b(?:in|after)\s+(\d+|a|an|one|two|three|four|five|six|seven|"
-            r"eight|nine|ten|eleven|twelve)\s+(year|month|week|day)s?\b", p)
+            r"eight|nine|ten|eleven|twelve|few|several|couple(?:\s+of)?)\s+"
+            r"(year|month|week|day)s?\b", p)
         if m and _HAVE_DATEUTIL:
             n = _num(m.group(1)) or 0
             unit = m.group(2)
@@ -197,13 +228,16 @@ class DateGrounder:
             return GroundedDate(self._shift(session_date, unit, direction),
                                 unit, phrase)
 
-        # last/next <weekday>  ("last Tuesday", "next Monday", "on Sunday")
-        m = re.search(r"\b(last|next|this|on|the following|previous)?\s*"
-                      r"(monday|tuesday|wednesday|thursday|friday|saturday|"
-                      r"sunday)\b", p)
+        # last/next <weekday>  ("last Tuesday", "next Monday", "on Sunday",
+        # including conversational abbreviations like "last Fri"/"last Tues")
+        m = re.search(
+            r"\b(last|next|this|on|the following|previous)?\s*"
+            r"(monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+            r"mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b", p)
         if m:
             qual = (m.group(1) or "").strip()
-            wd = _WEEKDAYS[m.group(2)]
+            _wd_name = _WEEKDAY_ALIASES.get(m.group(2), m.group(2))
+            wd = _WEEKDAYS[_wd_name]
             return GroundedDate(self._resolve_weekday(session_date, wd, qual),
                                 "day", phrase)
 
@@ -374,8 +408,21 @@ class DateGrounder:
 
         return None
 
+    def extract_durations(self, text: str) -> list:
+        """Extract duration / elapsed-interval phrases (e.g. '4 years',
+        '10 years ago', 'about 2 months') from an utterance."""
+        if not text:
+            return []
+        pat = re.compile(
+            r"\b(?:about\s+|around\s+|nearly\s+|over\s+)?"
+            r"(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+            r"\s+(?:year|month|week|day)s?(?:\s+ago)?\b",
+            re.IGNORECASE,
+        )
+        return [m.group(0).strip() for m in pat.finditer(text)]
+
     def _shift(self, base: datetime, unit: str, n: int) -> datetime:
-        if unit == "week":
+        if unit in ("week", "weekend"):
             return base + timedelta(weeks=n)
         if unit == "day":
             return base + timedelta(days=n)
@@ -469,6 +516,20 @@ class DateGrounder:
         _year_anchor = self.resolve_year_start_anchor(text, session_date)
         if _year_anchor is not None:
             return _year_anchor
+        # Event-time anchoring follows narrative order (Friedman 1993;
+        # Zwaan & Radvansky 1998): a turn narrates its main event first and
+        # may append a subordinate duration/background clause ("since I
+        # started transitioning three years ago"). Resolving the whole
+        # utterance by regex-family priority let a later "three years ago"
+        # shadow an earlier "last week". Resolve clause-by-clause in the
+        # order the temporal expressions are mentioned instead.
+        _sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text)
+                      if s.strip()]
+        if len(_sentences) > 1:
+            for _sent in _sentences:
+                _r = self.resolve_relative(_sent, session_date)
+                if _r is not None:
+                    return GroundedDate(_r.date, _r.granularity, text)
         return self.resolve_relative(text, session_date)
 
     # ── interval math ───────────────────────────────────────────────────────

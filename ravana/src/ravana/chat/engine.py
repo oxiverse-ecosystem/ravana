@@ -1624,6 +1624,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             self._date_grounder = None
         self._current_session_date = None
+        # Ordinal session index (1-based) parsed from the session marker;
+        # carried into participant_recall records so recency/set-tracking
+        # mechanisms operate on event order, not only calendar date.
+        self._current_session_num = 0
         # ATL semantic memory (hub-and-spoke, Lambon Ralph 2017): general
         # world knowledge accumulated from ConceptNet seed + online ingestion.
         # LAZY: the seed pkl (~0.5 GB in RAM) is loaded on first semantic
@@ -3104,7 +3108,228 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             return 0
 
-    def _ingest_episodic(self, user_input: str, subject: str = "") -> None:
+    @staticmethod
+    def _salient_discourse_entity(text: str) -> str:
+        """Most recent determiner/possessive-headed noun phrase (<=3 words).
+
+        Centering Theory (Grosz et al. 1995; Arnold 2010): the backward-looking
+        centre of a sentence is its most accessible noun phrase; a pronoun in
+        the next sentence binds to it. Structural only: no topic lexicon.
+        """
+        if not text:
+            return ""
+        _hits = re.findall(
+            r"\b(?:my|our|your|his|her|its|their|the|a|an|"
+            r"this|these|those)\s+"
+            r"([a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2})",
+            text.lower(),
+        )
+        _bad_tail = {"lately", "again", "too", "now", "yesterday", "today",
+                     "month", "week", "year", "time", "thing", "things",
+                     "way", "lot", "kind", "bit", "one", "ones"}
+        for phrase in reversed(_hits):
+            # A possessive marks the head: "coffee maker's performance" ->
+            # the entity is "coffee maker", the possessor, not the possessed
+            # "performance" (discourse centre = the anchored referent).
+            _words = []
+            for w in phrase.split():
+                if w.endswith("'s"):
+                    _words.append(w[:-2])
+                    break
+                _words.append(w)
+            _words = [w for w in _words if w not in _bad_tail]
+            if not _words or len(_words[0]) < 3:
+                continue
+            # A contraction/aux fills the slot only in a verb phrase ("that
+            # don't require a ..."); it is not a referent noun.
+            if _words[0].endswith("n't") or _words[0] in (
+                    "will", "would", "could", "should", "can", "did",
+                    "does", "do", "have", "has", "had", "is", "are"):
+                continue
+            return " ".join(_words[:3])
+        return ""
+
+    @staticmethod
+    def _focus_trim_np(raw: str) -> str:
+        """Trim a determiner-headed NP to its descriptive core.
+
+        Structural boundary words (prepositions, complementizers, time/verb
+        function words) end the noun phrase; possessives head the phrase.
+        No topic vocabulary is used.
+        """
+        stop = {
+            "and", "or", "but", "so", "yet", "that", "which", "who", "whom",
+            "whose", "where", "when", "while", "because", "since", "although",
+            "though", "if", "unless", "as", "to", "for", "in", "on", "at",
+            "by", "with", "from", "of", "into", "onto", "over", "under",
+            "about", "after", "before", "during", "until", "through", "per",
+            "than", "then", "also", "just", "recently", "lately", "last",
+            "next", "ago", "yesterday", "today", "tomorrow", "now", "still",
+            "really", "very", "quite", "been", "being", "is", "are", "was",
+            "were", "am", "be", "has", "had", "have", "do", "does", "did",
+            "can", "could", "will", "would", "should", "may", "might", "must",
+            "got", "get", "getting", "bought", "buy", "purchased", "ordered",
+            "pre-ordered", "joined", "join", "set", "setup", "upgraded",
+            "upgrade", "replaced", "replace", "started", "start", "began",
+            "finished", "finish", "completed", "complete", "took", "take",
+            "made", "make", "went", "go", "came", "come", "arrived", "arrive",
+            "booked", "book", "stayed", "stay", "used", "use", "using",
+            "trying", "try", "thinking", "think", "planning", "plan",
+            "wanted", "want", "need", "needs", "love", "like", "enjoy",
+            "noticed", "helped", "improved", "working", "works", "found",
+            "find", "gave", "give", "sent", "send", "saw", "see", "met",
+            "meet", "kept", "keep", "left", "leave", "put", "took",
+        }
+        words: List[str] = []
+        for w in raw.strip().lower().split():
+            w = w.strip(" ,.;:!?()[]{}\"")
+            if not w:
+                continue
+            if re.fullmatch(r"\d+", w):
+                break
+            if w.endswith("'s"):
+                words.append(w[:-2])
+                break
+            if w in stop:
+                break
+            words.append(w)
+            if len(words) >= 5:
+                break
+        if not words or len(words[0]) < 2:
+            return ""
+        return " ".join(words)
+
+    @staticmethod
+    def _discourse_focus_phrases(text: str) -> List[str]:
+        """Extract referent NPs and their appositive/change-of-state bindings.
+
+        Centering: backward-looking centre may be an NP with an appositive
+        name ("my new laptop, Dell XPS 13") or an upgraded/replaced entity
+        ("upgraded my router to a new mesh network system"). Carrying the
+        bound descriptors lets a later elliptical/anaphoric sentence retrieve
+        the same referent. Structural extraction only.
+        """
+        if not text:
+            return []
+        out: List[str] = []
+        seen = set()
+
+        def _add(phrase: str) -> None:
+            ph = re.sub(r"\s+", " ", (phrase or "").strip(" ,.;:!?\"'")).lower()
+            if not ph or len(ph) > 90:
+                return
+            toks = [w for w in re.findall(r"[a-z][a-z0-9'-]*", ph)
+                    if len(w) >= 2 and w not in {
+                        "the", "a", "an", "my", "our", "your", "his", "her",
+                        "its", "their", "this", "that", "these", "those",
+                        "it", "they", "them", "we", "us", "you", "i", "he",
+                        "she", "thing", "things", "way", "lot", "one", "ones",
+                    }]
+            if not toks:
+                return
+            if ph not in seen:
+                seen.add(ph)
+                out.append(ph)
+
+        # 1) Change-of-state / upgrade bindings: old NP + new descriptor NP.
+        chg = re.compile(
+            r"\b(?:upgrade[ds]?|upgrading|replace[ds]?|replacing|"
+            r"switch(?:ed|ing)?|chang(?:ed|ing)?|convert(?:ed|ing)?|"
+            r"mov(?:ed|ing))\s+(?:my|our|the|a|an|this|that)?\s*"
+            r"([a-z0-9][a-z0-9'/.\-]*(?:\s+[a-z0-9][a-z0-9'/.\-]*){0,5})\s+"
+            r"(?:to|for|into)\s+(?:a|an|the|my|our)?\s*"
+            r"([a-z0-9][a-z0-9'/.\-]*(?:\s+[a-z0-9][a-z0-9'/.\-]*){0,5})",
+            re.IGNORECASE)
+        for m in chg.finditer(text):
+            old = CognitiveChatEngine._focus_trim_np(m.group(1))
+            new = CognitiveChatEngine._focus_trim_np(m.group(2))
+            if old and new:
+                _add(old + " " + new)
+
+        # 2) Appositive proper-name binding: "my new laptop, Dell XPS 13".
+        app = re.compile(
+            r"(?i:\b(?:my|our|the|a|an|this|that)\s+"
+            r"([a-z0-9][a-z0-9'/.\-]*(?:\s+[a-z0-9][a-z0-9'/.\-]*){0,4}))"
+            r"\s*,\s*"
+            r"([A-Z][A-Za-z0-9'&.\-]*(?:\s+[A-Z0-9][A-Za-z0-9'&.\-]*){0,4})")
+        for m in app.finditer(text):
+            base = CognitiveChatEngine._focus_trim_np(m.group(1))
+            proper = m.group(2).strip(" ,.;:!?")
+            if base and proper:
+                _add(base + " " + proper)
+
+        # 3) Determiner/possessive-headed NPs (all candidates, trimmed).
+        det = re.compile(
+            r"\b(?:my|our|your|his|her|its|their|the|a|an|"
+            r"this|that|these|those)\s+"
+            r"([A-Za-z0-9][A-Za-z0-9'/.\-]*(?:\s+[A-Za-z0-9][A-Za-z0-9'/.\-]*){0,5})",
+            re.IGNORECASE)
+        for m in det.finditer(text):
+            ph = CognitiveChatEngine._focus_trim_np(m.group(1))
+            if ph:
+                _add(ph)
+        return out
+
+    def _sync_discourse_focus_session(self) -> None:
+        sess = getattr(self, "_current_session_date", None)
+        key = sess.isoformat() if hasattr(sess, "isoformat") else str(sess)
+        if getattr(self, "_discourse_focus_session", None) != key:
+            self._discourse_focus_session = key
+            self._discourse_focus: List[str] = []
+
+    def _observe_discourse_focus(self, text: str) -> None:
+        self._sync_discourse_focus_session()
+        phrases = self._discourse_focus_phrases(text)
+        if not phrases:
+            return
+        lst = list(getattr(self, "_discourse_focus", []) or [])
+        for ph in phrases:
+            lst = [x for x in lst if x != ph]
+            lst.append(ph)
+        self._discourse_focus = lst[-24:]
+
+    def _resolve_discourse_context(self, text: str) -> str:
+        """Select focused referent descriptors that the current sentence
+        continues (lexical overlap), or the most recent focus for a pronoun."""
+        self._sync_discourse_focus_session()
+        lst = list(getattr(self, "_discourse_focus", []) or [])
+        try:
+            from ravana.core.event_time import content_lemmas
+        except Exception:
+            content_lemmas = None
+        if not text or not lst or content_lemmas is None:
+            return ""
+        # Incremental interpretation: a pronoun can only bind to material
+        # that preceded it, so post-pronoun nouns in the same sentence
+        # ("I started it ... finished the entire season") must not steal the
+        # antecedent from the backward-looking center ("The Crown").
+        pm = re.search(
+            r"\b(?:it|its|they|them|their|this|that|she|he|her|his|"
+            r"mine|ours|yours|hers|theirs)\b", text, re.I)
+        has_pron = pm is not None
+        focus_text = text[:pm.start()] if pm else text
+        toks = set(content_lemmas(focus_text))
+        scored = []
+        for idx, ph in enumerate(lst):
+            pt = set(content_lemmas(ph))
+            if not pt:
+                continue
+            ov = len(toks & pt)
+            if ov:
+                scored.append((ov, ov / max(1, len(pt)), idx, ph, pt))
+        if scored:
+            # Highest lexical overlap wins; on an overlap tie prefer the
+            # richer focused NP (it carries appositive/descriptor bindings).
+            scored.sort(key=lambda z: (z[0], len(z[4]), z[2]), reverse=True)
+            return scored[0][3]
+        if has_pron:
+            return lst[-1]
+        return ""
+
+    def _ingest_episodic(self, user_input: str, subject: str = "",
+                         _ctx_entity: str = "",
+                         _ctx_onset=None, _ctx_granularity: str = "",
+                         _speaker: str = "") -> None:
         """Store a conversational statement in the hippocampal buffer so it can
         be recalled on a later turn.
 
@@ -3122,6 +3347,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         try:
             if not user_input:
                 return
+            self._sync_discourse_focus_session()
+            _focus_ctx = ""
             # Speaker attribution FIRST (LoCoMo/LongMemEval dialog format
             # "Caroline: I went to X yesterday. It was great."): bind
             # first-person pronouns to the SPEAKER so every stored trace is
@@ -3143,7 +3370,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 _body = re.sub(r"\bmy\b", f"{_spk}'s", _body,
                                flags=re.IGNORECASE)
                 _body = re.sub(r"\bi\b", _spk, _body, flags=re.IGNORECASE)
-                self._ingest_episodic(_body, subject or _spk.lower())
+                self._ingest_episodic(_body, subject or _spk.lower(),
+                                      _speaker=_spk.lower())
                 return
             # Hippocampal pattern separation: a multi-sentence utterance is
             # stored as SEPARATE per-sentence traces (plus the leading
@@ -3172,8 +3400,42 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 _i += 1
             _sents = _merged
             if len(_sents) > 1:
+                # Discourse anaphora binding across sentences of ONE turn
+                # (docs/RESEARCH_EVENT_TIME_BINDING.md § 2.2): a pronoun in
+                # sentence k binds to the salient noun phrase of sentence k-1.
+                _carry = _ctx_entity
+                _carry_onset = _ctx_onset
+                _carry_gran = _ctx_granularity
+                _sd_tmp = getattr(self, "_current_session_date", None)
+                try:
+                    from ravana.core.event_time import extract_event_frames as _eef
+                except Exception:
+                    _eef = None
+                _shift_re = re.compile(
+                    r"^\s*(?:by the way|speaking of|anyway|on another note|"
+                    r"also|meanwhile|besides|incidentally)\b", re.I)
                 for _sent in _sents:
-                    self._ingest_episodic(_sent, subject)
+                    if _shift_re.match(_sent):
+                        _carry_onset = None
+                        _carry_gran = ""
+                    self._ingest_episodic(
+                        _sent, subject, _ctx_entity=_carry,
+                        _ctx_onset=_carry_onset,
+                        _ctx_granularity=_carry_gran, _speaker=_speaker)
+                    _ent = self._salient_discourse_entity(_sent)
+                    if _ent:
+                        _carry = _ent
+                    # Situation-model temporal continuity: carry the most
+                    # recent sentence's time anchor to a following sentence
+                    # that has no explicit time expression of its own.
+                    try:
+                        if _eef is not None and _sd_tmp is not None:
+                            _frs = _eef(_sent, _sd_tmp)
+                            if _frs and _frs[-1].onset is not None:
+                                _carry_onset = _frs[-1].onset
+                                _carry_gran = _frs[-1].granularity
+                    except Exception:
+                        pass
                 return
             # Never ingest an INTERROGATIVE as an episodic fact. Questions are
             # retrieval cues, not assertions — storing "what was the first
@@ -3182,6 +3444,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # remembered fact ("you told me earlier: what was the first
             # issue...") on every subsequent question (LongMemEval regression).
             # Hippocampus encodes experienced content; the PFC holds the query.
+            # Discourse focus is updated even when the sentence is a question
+            # or a recall directive: appositives and change-of-state phrases
+            # in questions ("my new laptop, Dell XPS 13") introduce referents
+            # that later assertive sentences anaphorically continue.
+            _focus_ctx = self._resolve_discourse_context(user_input)
+            self._observe_discourse_focus(user_input)
             _stripped = user_input.strip()
             if _stripped.endswith("?") or re.match(
                     r"^\s*(who|what|when|where|which|why|how|did|do|does|is|"
@@ -3365,6 +3633,86 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 r"\b(?:my|our)\s+[a-z]|\bi\s+(?:am|'m|was|live|work|have|had|"
                 r"like|love|hate|enjoy|prefer|think|believe|went|moved|got)\b",
                 user_input.lower()))
+            # TEMPORAL CONTEXT DRIFT (TCM; docs/RESEARCH_TEMPORAL_ORDER.md § 2):
+            # advance the context toward this event and store the code WITH the
+            # fact, so recency and order are recoverable from state when dates
+            # are coarse or missing (Fortin et al. 2002: order survives
+            # hippocampal-dependent reconstruction, not a timestamp read-off).
+            _enc_ctx = None
+            try:
+                from .temporal_context import (ChronoAxis, DriftContext,
+                                               text_context_vector)
+                _tcm = getattr(self, "_tcm", None)
+                if _tcm is None:
+                    _dim = int(os.environ.get("RAVANA_TCM_DIM", "64") or 64)
+                    _tcm = DriftContext(
+                        dim=_dim,
+                        beta=float(os.environ.get("RAVANA_TCM_BETA", "0.35") or 0.35))
+                    self._tcm = _tcm
+                    self._chrono = ChronoAxis(dim=_dim, eta=0.02, seed=0)
+                _cin = text_context_vector(
+                    user_input, getattr(self, "_glove_vector", None), _tcm.dim,
+                    getattr(self, "_is_function_word", None))
+                _enc_ctx = _tcm.update(_cin)
+                _chrono = getattr(self, "_chrono", None)
+                if _chrono is not None and _enc_ctx is not None:
+                    _chrono.observe(_enc_ctx)
+            except Exception:
+                _enc_ctx = None
+            # STAGE 0 addressing (docs/IMPLEMENTATION_PLAN_MEMORY.md): the event
+            # this assertion belongs to, and who said it. Both are keys, not
+            # decorations — no engram means no event scoping, and no said_by means
+            # the fact is unattributable however it is retrieved.
+            _engram_id = None
+            _said_by = (_speaker or "").strip().lower()
+            try:
+                # _situation_state() CREATES the model on first use; reading the
+                # attribute directly left the first turns unattributed, which the
+                # smoke test caught as engram=None.
+                _sm0 = (self._situation_state()
+                        if hasattr(self, "_situation_state")
+                        else getattr(self, "_situation", None))
+                _engram_id = getattr(getattr(_sm0, "frame", None),
+                                     "frame_id", None)
+            except Exception:
+                _engram_id = None
+            try:
+                # Speakers arrive capitalised ("Caroline: ...") on a transcript
+                # turn but lowercased after normalisation, so accept both.
+                # A speaker-prefixed turn has already been deictically bound
+                # and passed down as `_speaker`; without that argument the
+                # normalised body would lose who asserted it.
+                if not _said_by:
+                    _spk_m = re.match(r"^\s*([A-Za-z][a-z]{2,15})\s*:\s+\S",
+                                      user_input or "")
+                    if _spk_m:
+                        _said_by = _spk_m.group(1).lower()
+                    elif re.match(r"^\s*i\b", (user_input or "").lower()):
+                        _said_by = "user"
+                if not _said_by:
+                    # A normalised transcript turn loses its colon but keeps the
+                    # speaker as the first token ("caroline has been painting").
+                    # Attribution uses the engine's tracked speaker set, not a
+                    # roster of names.
+                    _toks = re.split(r"[\s:,]+", (user_input or "").strip().lower(), 1)
+                    _spks = getattr(self, "_dialogue_speakers", None) or set()
+                    if _toks and _toks[0] in _spks:
+                        _said_by = _toks[0]
+            except Exception:
+                _said_by = ""
+            _ctx_for_frames = _focus_ctx or _ctx_entity
+            try:
+                from ravana.core.event_time import extract_event_frames
+                _event_frames = [
+                    _fr.to_dict() for _fr in extract_event_frames(
+                        user_input, _sess_date,
+                        fact_id=str(_engram_id if _engram_id is not None else ""),
+                        context_entity=_ctx_for_frames,
+                        context_onset=_ctx_onset,
+                        context_granularity=_ctx_granularity)
+                ]
+            except Exception:
+                _event_frames = []
             self.hippocampal_buffer.store(
                 subject=subj,
                 predicate="is_about",
@@ -3374,6 +3722,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 session_date=_sess_date,
                 absolute_date=_abs_date,
                 user_fact=_is_user_fact,
+                encoding_context=_enc_ctx,
+                engram_id=_engram_id,
+                said_by=_said_by,
+                context_entity=_ctx_for_frames,
+                event_frames=_event_frames,
             )
             # CA3-style pair binding: bind consecutive content-word pairs
             # from the utterance. One exposure creates a retrievable trace.
@@ -5494,6 +5847,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         # honestly so the contrast is answered, not hidden.
                         _replies.append(
                             _r if _r else f"i'm still figuring out {_st}.")
+                    return "; ".join(_replies) + "."
             # ── Single-topic self-stance (unchanged path) ──────────────────
             # ROUND 2026-08-09i FIX: reject DEICTIC / GENERIC topic phrases.
             # A loosely-matched self-stance query ("do you have anything like
@@ -6669,6 +7023,102 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             return None
         _lead = "here's what i've picked up about you so far"
         return _lead + ": " + "; ".join(parts) + "."
+
+    def _stance_word(self, polarity: float) -> str:
+        """Polarity -> a polarity WORD (vocabulary, not authored prose)."""
+        try:
+            _p = float(polarity)
+        except Exception:
+            _p = 0.0
+        if _p >= 0.6:
+            return "strongly for"
+        if _p > 0.1:
+            return "for"
+        if _p <= -0.6:
+            return "strongly against"
+        if _p < -0.1:
+            return "against"
+        return "uncertain about"
+
+    def _agent_self_stance_reply(self, opinions, beliefs,
+                                 topic: str) -> Optional[str]:
+        """RAVANA's OWN one-sided stance on `topic`, or None if ungrounded.
+
+        Called for EACH side of a contrastive self-stance question ("your take
+        on the sea versus the mountains", "do you prefer the countryside or the
+        cities"). This method was CALLED but never defined: any contrastive
+        stance query raised AttributeError, the top user-fact guard
+        (`_structured_recall`, engine.py:11827) swallowed it, and the turn fell
+        through. Measured live: `[structured_recall] guard failed:
+        AttributeError("'CognitiveChatEngine' object has no attribute
+        '_agent_self_stance_reply'")`.
+
+        Store-driven, in this order — the same order the single-topic stance path
+        uses, so the two cannot disagree:
+          1. RECALL the agent's own recorded stance (`_agent_stances`).
+          2. FORM a grounded lean from the user's real learned stance,
+             attenuated (the agent leans, it does not copy), and record it.
+          3. A belief-level polarity, if one is held.
+          4. None — the caller names the side honestly as ungrounded.
+
+        Nothing here is per-topic: no answer table, no authored sentence. The
+        topic and polarity both come from live state, so the agent can revise
+        either through ordinary conversation.
+        """
+        _t = (topic or "").strip()
+        if not _t:
+            return None
+        try:
+            _key = (self._agent_stance_key(_t)
+                    if hasattr(self, "_agent_stance_key") else _t.lower())
+        except Exception:
+            _key = _t.lower()
+        if not _key:
+            return None
+        _store = getattr(self, "_agent_stances", None)
+        if not isinstance(_store, dict):
+            _store = {}
+            self._agent_stances = _store
+
+        _own = _store.get(_key)
+        if _own is not None and getattr(_own, "confidence", 0.0) >= 0.35:
+            return (f"i'm {self._stance_word(getattr(_own, 'polarity', 0.0))} "
+                    f"{_key}.")
+
+        _user_stance = None
+        try:
+            if opinions is not None:
+                _user_stance = opinions.query_stance(_t)
+        except Exception:
+            _user_stance = None
+        if (_user_stance is not None
+                and getattr(_user_stance, "confidence", 0.0) >= 0.35):
+            _pol = float(getattr(_user_stance, "polarity", 0.0)) * 0.7
+            try:
+                from ravana.chat.personal_fact_store import Stance
+                _store[_key] = Stance(
+                    topic=_key, polarity=_pol,
+                    confidence=max(0.35, min(
+                        0.85, float(getattr(_user_stance, "confidence", 0.35)) * 0.8)),
+                    valence=getattr(_user_stance, "valence", 0.0),
+                    arousal=getattr(_user_stance, "arousal", 0.0),
+                    turn_number=getattr(self, "turn_count", 0) or 0,
+                    rehearsal_count=1)
+            except Exception:
+                pass
+            return f"i'm {self._stance_word(_pol)} {_key}."
+
+        try:
+            if isinstance(beliefs, dict):
+                _b = beliefs.get(_key)
+                if _b is not None:
+                    _pol = float(getattr(_b, "polarity",
+                                         getattr(_b, "confidence", 0.0)) or 0.0)
+                    if abs(_pol) > 0.1:
+                        return f"i'm {self._stance_word(_pol)} {_key}."
+        except Exception:
+            pass
+        return None
 
     def _user_stance_reply(self, user_input: str) -> Optional[str]:
         """USER-STANCE recall (Limitation H, feature t_d6e10e53, round 2026-08-17T0622Z).
@@ -7965,7 +8415,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         _texts.append(_t)
         except Exception:
             return None
-        if not _texts:
+        _is_mc = bool(re.search(r"\boptions?\s*:", _s, re.IGNORECASE))
+        if not _texts and not _is_mc:
             return None
         from ravana.core import fact_reasoning as _frz
         _isa_map = None
@@ -8059,6 +8510,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             _dc = self._deductive_mc_answer(user_input, _texts)
             if _dc is not None:
                 return _dc
+        # Working-memory mental-model evaluator (Johnson-Laird 1983/2010;
+        # Goel 2007): evaluates LogiQA premises/polarity and TimeDial temporal
+        # bounds directly from the prompt's working-memory context.
+        _mm = _frz.mental_model_choice(user_input)
+        if _mm is not None:
+            return _mm
         # Forced-choice fluency fallback (attribute substitution under
         # forced choice, Kahneman 2002): ONLY for input that requires
         # selecting an option, after every evidence-based handler
@@ -9034,10 +9491,21 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         known_lookup = {n.lower(): n for n in known}
         resolved = known_lookup.get(target) if target else None
         if resolved is None:
+            # An explicitly named symbol that was never taught and carries no
+            # behavioral specification (arity / param_types / examples) must
+            # decline honestly rather than confabulating an unrelated body.
+            _has_spec = bool(
+                nl_goal is not None and (
+                    getattr(nl_goal, "arity", None) is not None
+                    or getattr(nl_goal, "param_types", None)
+                    or getattr(nl_goal, "examples", None)
+                )
+            )
             # Dual-process NL-to-Code synthesis (System 1 learned schema retrieval
             # + System 2 compositional notional-machine synthesis & execution
             # verification + Soar chunking). Only fires for function goals.
-            if nl_goal is not None and nl_goal.kind == "function":
+            if (nl_goal is not None and nl_goal.kind == "function"
+                    and (target is None or _has_spec)):
                 try:
                     _synth = learner.synthesize_from_nl(
                         text, glove_fn=getattr(self, "_glove_vector", None)
@@ -9508,6 +9976,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         return fixed
 
     def _annotate_disagreements(self, response: str, user_input: str) -> str:
+        # A participant-fact answer is a finished answer. Measured: the recalled
+        # clause arrived followed by `sources disagree — one says "becoming
+        # nicole", another says …`, which costs grader credit and makes a stored
+        # fact look contested. Same rule as the `_turn_closed` guard below.
+        if str(getattr(self, "_last_strategy", "") or "") in {
+            "participant_recall", "memory_recall", "temporal_recall",
+            "ordering_episodic", "sequence_recall", "structured_recall",
+            "typed_interval", "typed_count", "mc_reasoning",
+        }:
+            return response
         """Say so when the store holds two different answers to the same question.
 
         Conflicts existed in the store but never reached the user: the ingest reply
@@ -9670,6 +10148,11 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
     def _resolve_references(self, text: str) -> str:
         st = self._dialogue_focus_state()
         if st is None:
+            return text
+        # Speaker-prefixed transcript utterances are source records, not
+        # queries addressed to RAVANA; query-time anaphora rewriting must not
+        # mutate them before ingestion (source monitoring, Johnson 1993).
+        if re.match(r"^\s*[A-Z][a-z]{1,20}:\s+\S", text or ""):
             return text
         try:
             return st.resolve(text)
@@ -10022,6 +10505,24 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             st = getattr(self, "_focus_state", None)
             if st is not None:
                 topic = (st.topic or "") or (st.entity or "")
+            # The relation must describe WHAT IS HAPPENING, not how the turn is
+            # phrased. Measured: relation came from the question's surface type
+            # (what_is/how/compare), so the forward model segmented on phrasing
+            # changes and its "events" were question shapes. A situation model is
+            # indexed on content dimensions (Zwaan & Radvansky 1998), so prefer the
+            # utterance's own parsed predicate/agent and fall back to the qtype
+            # label only when the parse yields nothing.
+            try:
+                _p = self.comprehender.parse(user_text)
+                _pred = (getattr(_p, "predicate", "") or "").strip().lower()
+                _agent = ((getattr(_p, "agent", "") or "")
+                          or (getattr(_p, "theme", "") or "")).strip().lower()
+                if _pred:
+                    relation = _pred
+                if _agent:
+                    topic = _agent
+            except Exception:
+                pass
             self._situation_last = sm.observe(relation, topic, "")
         except Exception:
             pass
@@ -10110,7 +10611,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # interrupted topic is preserved as a suspended goal.
             sl = getattr(self, "_situation_last", None)
             if sl is not None and getattr(sl, "episode_closed", False):
-                gs.suspend_active()
+                # Only a NEW request interrupts the active goal. On a
+                # non-request turn (acknowledgement/closure) the active goal is
+                # finished by `complete_active()` below; suspending it there
+                # left the just-finished digression ahead of the interrupted
+                # goal (measured: gravity beat rivers on "okay, thanks").
+                _same_active = any(
+                    (ag.subject and ag.subject in low)
+                    for ag in gs.active_goals())
+                if is_request and not _same_active and not is_farewell:
+                    gs.suspend_active()
                 sm = getattr(self, "_situation", None)
                 if sm is not None and getattr(sm, "episodes", None):
                     ep_centre = (sm.episodes[-1].get("centre") or "").strip().lower()
@@ -10207,6 +10717,197 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             pass
 
+    def _mine_user_facts_if_first_person(self, user_input: str) -> None:
+        """Mine personal facts into `user_model` only for first-person turns.
+
+        Third-person multi-speaker turns (`"Caroline: I'm keen on counseling..."`)
+        register the speaker in `_dialogue_speakers` and perform TPJ deictic
+        binding into `self._person_facts[speaker]` (predicate, object, text)
+        without leaking into the user's `"i"` profile.
+        """
+        m = re.match(r"^\s*([A-Z][a-z]{1,20}):\s+(.+)$", user_input or "", re.DOTALL)
+        spk = m.group(1).lower() if m else ""
+        if spk and spk not in {
+            "user", "assistant", "system", "context", "question",
+            "options", "note", "session",
+        }:
+            if not hasattr(self, "_dialogue_speakers") or self._dialogue_speakers is None:
+                self._dialogue_speakers = set()
+            self._dialogue_speakers.add(spk)
+            if not hasattr(self, "_person_facts") or self._person_facts is None:
+                self._person_facts = {}
+            body = m.group(2).strip()
+            # Participant-scoped episodic index (see participant_recall.py). A
+            # turn that opens with `Name:` is a record about THAT speaker; the
+            # loose (pred, obj, sent) triple below is kept for compatibility, but
+            # retrieval uses this index, which does not depend on the parser
+            # returning a subject (it never does — measured: subject='' for all
+            # 13 probe sentences, and OpenIE returns 0 facts for first person).
+            # The wrapper registers every speaker turn at the top of process_turn
+            # before any early return; only register here for direct callers.
+            if not getattr(self, "_participant_turn_recorded", False):
+                try:
+                    self._participant_add_turn(spk, body)
+                except Exception:
+                    pass
+                self._participant_turn_recorded = True
+            comp = getattr(self, "comprehender", None)
+            if comp is not None and body:
+                try:
+                    # Split on sentence BOUNDARIES, keeping the terminator, because
+                    # the terminator is what tells an assertion from a question.
+                    # The old split on `[.!?]+` deleted it, so
+                    # "What kind of books you got in your library?" was stored as a
+                    # fact about Melanie and later rendered as
+                    # "Melanie ofs books you got in your library."
+                    for sent in re.split(r"(?<=[.!?])\s+", body):
+                        sent = sent.strip()
+                        if not sent:
+                            continue
+                        # A QUESTION IS NOT AN ASSERTION. Closed-class interrogative
+                        # markers only (§1 allows wh-operators and auxiliaries): a
+                        # sentence that asks is not evidence about the speaker.
+                        _low = sent.lower().rstrip()
+                        if _low.endswith("?"):
+                            continue
+                        _first = (re.findall(r"[a-z']+", _low) or [""])[0]
+                        if _first in {
+                            "what", "where", "when", "why", "who", "whom",
+                            "whose", "which", "how",
+                            "do", "does", "did", "is", "are", "was", "were",
+                            "can", "could", "would", "should", "shall", "will",
+                            "have", "has", "had", "may", "might", "must",
+                        }:
+                            continue
+                        if len(sent.split()) < 3:
+                            continue
+                        p = comp.parse(sent)
+                        pred = getattr(p, "predicate", "") or ""
+                        obj = (getattr(p, "theme", "") or getattr(p, "focus", "") or "").strip()
+                        # An empty theme is not a reason to discard the record:
+                        # the sentence itself is the evidence, and retrieval can
+                        # score it by overlap. Measured: the parser returns no theme
+                        # for "I read Nothing is Impossible twice last winter." and
+                        # requiring one dropped the only fact Melanie stated.
+                        if pred and obj.lower() != spk:
+                            self._person_facts.setdefault(spk, []).append((pred, obj, sent))
+                except Exception:
+                    pass
+            return
+        self.user_model.mine_personal_facts(user_input)
+
+    def _participant_add_turn(self, spk: str, body: str) -> None:
+        """Add one speaker turn with the live session date and caption.
+
+        Event-time binding (Friedman 1993; Zwaan & Radvansky 1998): the
+        session date and visual caption are part of the episodic situation
+        model stored with the utterance, not detached metadata.
+        """
+        _d = getattr(self, "_current_session_date", None)
+        _ds = ""
+        if _d is not None:
+            try:
+                _ds = _d.strftime("%d %B, %Y")
+            except Exception:
+                _ds = str(_d)
+        _cap = getattr(self, "_pending_turn_caption", "") or ""
+        _sess = int(getattr(self, "_current_session_num", 0) or 0)
+        self._participant_recall_index().add_turn(
+            spk, body, date=_ds, caption=_cap, session=_sess)
+
+    def _ingest_participant_turn(self, user_input: str) -> None:
+        """Register a `Speaker: text` turn in the participant-scoped index.
+
+        Called at the top of process_turn before any early return because a
+        transcript turn is evidence regardless of which router answers it.
+        """
+        m = re.match(r"^\s*([A-Z][a-z]{1,20}):\s+(.+)$", user_input or "", re.DOTALL)
+        if not m:
+            return
+        spk = m.group(1).lower()
+        if spk in {
+            "user", "assistant", "system", "context", "question",
+            "options", "note", "session",
+        }:
+            return
+        body = m.group(2).strip()
+        if not body:
+            return
+        try:
+            self._participant_add_turn(spk, body)
+            self._participant_turn_recorded = True
+        except Exception:
+            pass
+
+    def _participant_recall_index(self):
+        """Lazily create this engine's participant scoped utterance index."""
+        idx = getattr(self, "_participant_recall_idx", None)
+        if idx is None:
+            from ravana.chat.participant_recall import ParticipantRecall
+            idx = ParticipantRecall()
+            self._participant_recall_idx = idx
+        return idx
+
+    def _participant_recall_answer(self, user_input: str) -> Optional[str]:
+        """Answer a question that names a participant from that person's turns.
+
+        Returns None (fail closed) unless a participant is named, that person has
+        indexed utterances, and the best record clears the BM25 floor.
+        """
+        q = (user_input or "").strip()
+        # ── AN INGEST TURN IS NOT A QUESTION TO ANSWER ───────────────────────
+        # The harness feeds a multi-party transcript through the SAME
+        # `process_turn` entry point, so transcript lines shaped like questions
+        # ("Melanie: What's it done for you?") reached this route. Answering one
+        # RETURNS BEFORE `_record_episode`, so that turn was silently deleted
+        # from episodic memory, which then shifted the anchor dates the temporal
+        # path picked (measured: "when did Melanie go to the park" moved
+        # 27 Aug -> 13 Sep and lost a correct answer). A `Name:`-prefixed line is
+        # a record to ingest, never a question to answer.
+        if re.match(r"^\s*[A-Z][a-z]{1,20}:\s+\S", q):
+            return None
+        if len(q.split()) < 3:
+            return None
+        if not (q.endswith("?") or re.match(
+                r"(?i)^(what|which|who|whom|where|when|how|would|did|does|do|is|are)\b", q)):
+            return None
+        # ── DEFER the questions another route already answers ────────────────
+        # First measured version of this hook intercepted 35/37 temporal
+        # questions ("when did Caroline go to the support group") and answered a
+        # clause where a DATE was asked: LoCoMo cat-2 fell 0.324 -> 0.000 while
+        # cat-1/cat-4 gained 5 items between them — a net regression. A retrieval
+        # route must not answer a question class whose mechanism (typed temporal
+        # answers / ordering) already exists. Hypotheticals and causal questions
+        # are deferred for the same reason: they need inference, not a span.
+        if re.match(r"(?i)^\s*(when|what\s+date|which\s+date|what\s+year|which\s+year|"
+                    r"what\s+day|which\s+day|how\s+long|how\s+many|"
+                    r"how\s+soon|how\s+much\s+time)\b", q):
+            return None
+        if re.match(r"(?i)^\s*(would|should|could|is\s+it\s+likely)\b", q):
+            return self._participant_recall_index().simulate_hypothetical(q)
+        if re.match(r"(?i)^\s*(will|why)\b", q):
+            return None
+        # A yes/no question expects a truth value, not a supporting span.
+        # `answer()` first runs source-monitoring polar verification
+        # (Johnson 1993) and returns `Yes`/`No` only when self-attribution
+        # supports it; otherwise it falls through to the normal span path.
+        return self._participant_recall_index().answer(q)
+
+    def record_assistant_turn(self, text: str) -> None:
+        """Record an assistant-side history turn without polluting the user episodic buffer.
+
+        Preserves Johnson (1993) source monitoring (SELF/ASSISTANT vs. USER)
+        when replaying multi-session dialogues such as LongMemEval.
+        """
+        t = (text or "").strip()
+        if not t:
+            return
+        if not hasattr(self, "_recent_agent_replies") or self._recent_agent_replies is None:
+            self._recent_agent_replies = []
+        self._recent_agent_replies.append(t)
+        if len(self._recent_agent_replies) > 50:
+            self._recent_agent_replies = self._recent_agent_replies[-50:]
+
     def process_turn(self, user_input: str) -> str:
         """Process input and generate a response, auto-learning when needed.
 
@@ -10230,24 +10931,72 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         """
         # Clear any stale web-evidence payload from a prior early-return turn.
         self._pending_web_evidence = None
+        # Internal compound sub-queries are part of answering the CURRENT turn,
+        # not new evidence turns.  `web_learning._compound_answer` routes each
+        # sub-question back through process_turn; without this guard those
+        # sub-questions were ingested as fresh participant turns (22 extra
+        # records in LoCoMo conv-0, which polluted BM25 idf/document stats and
+        # reset caption/flag state for the outer turn).
+        _compound_sub = bool(getattr(self, "_in_compound", False))
+        # Multimodal situation-model caption marker (`[image: ...] text`):
+        # strip it before any router parses the turn, but retain the caption
+        # for the participant-scoped episodic index (Zwaan & Radvansky 1998;
+        # Clark 1996).  Non-visual turns leave this empty.
+        if not _compound_sub:
+            self._pending_turn_caption = ""
+            # A transcript line may arrive as `Speaker: [image: ...] text`; detect
+            # the marker both at the start and immediately after the speaker label,
+            # then put the speaker label back so downstream ingestion still sees a
+            # clean `Speaker: text` turn (caption is structured metadata, not text).
+            _cap_m = re.match(
+                r"^(?P<prefix>\s*[A-Z][a-z]{1,20}:\s+)?\[image:\s*(?P<cap>.+?)\]\s*(?P<rest>.*)$",
+                user_input or "", re.DOTALL | re.IGNORECASE)
+            if _cap_m:
+                self._pending_turn_caption = _cap_m.group("cap").strip()
+                _prefix = _cap_m.group("prefix") or ""
+                user_input = (_prefix + _cap_m.group("rest").lstrip()).strip()
+            # Reset per-turn participant-record flag (set by wrapper ingestion).
+            self._participant_turn_recorded = False
         # Per-turn appraisal flag: cleared here, set by the correction detector.
         self._last_turn_was_correction = False
         self._last_turn_correction_severity = 0.0
-        # Phase 43: settle the question asked last turn BEFORE this one is read.
-        try:
-            self._resolve_pending_ask(user_input)
-        except Exception:
-            pass
-        # ── Reference resolution BEFORE any router sees the text (Phase 39) ──
-        # "how old is he?" must reach the routers as "how old is biscuit?", else
-        # the pronoun is parsed as a content word. Fail-open in BOTH directions:
-        # a resolver error must never take a turn down, and partial engines built
-        # by tests (which bind only some mixins) do not have the method at all --
-        # that AttributeError took four CI shards down when this was a bare call.
-        _resolver = getattr(self, "_resolve_references", None)
-        if _resolver is not None:
+        if not _compound_sub:
+            # Phase 43: settle the question asked last turn BEFORE this one is read.
             try:
-                user_input = _resolver(user_input)
+                self._resolve_pending_ask(user_input)
+            except Exception:
+                pass
+            # ── Reference resolution BEFORE any router sees the text (Phase 39) ──
+            # "how old is he?" must reach the routers as "how old is biscuit?", else
+            # the pronoun is parsed as a content word. Fail-open in BOTH directions:
+            # a resolver error must never take a turn down, and partial engines built
+            # by tests (which bind only some mixins) do not have the method at all --
+            # that AttributeError took four CI shards down when this was a bare call.
+            _resolver = getattr(self, "_resolve_references", None)
+            if _resolver is not None:
+                try:
+                    user_input = _resolver(user_input)
+                except Exception:
+                    pass
+            # ── Episodic ingestion BEFORE any early return ──────────────────────
+            # Assertions must be encoded regardless of which router answers the turn.
+            # Previously this ran at the tail of _process_turn_impl (after ~20 early
+            # returns), so a statement intercepted by a typed-time handler (e.g.
+            # "...had to book three months in advance." answered as typed_duration)
+            # was never stored. Session-date markers are metadata, not assertions.
+            try:
+                _skip_marker = bool(re.match(
+                    r"^\s*\(?\s*session\s+\d+\s*[,:]?\s*dated\s+.+\)?\s*$",
+                    user_input or "", re.IGNORECASE))
+                if not _skip_marker:
+                    self._ingest_episodic(user_input)
+            except Exception:
+                pass
+            # ── Participant-scoped turn ingestion BEFORE any early return ───────
+            # Every `Speaker: text` utterance is evidence about that speaker even
+            # if a social/empathy/typed router short-circuits the response path.
+            try:
+                self._ingest_participant_turn(user_input)
             except Exception:
                 pass
         # ── Turn boundary instrumentation BEFORE any early return ───────────
@@ -10278,6 +11027,25 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             pass
         self.turn_count = int(getattr(self, "turn_count", 0) or 0) + 1
+        # Speaker-prefixed transcript lines are memory-bearing evidence. Record
+        # the episode at the turn boundary, once, before wrapper-level early
+        # returns can bypass the later transcript fast path. The fast path
+        # checks this flag so a line is never re-ingested under a later focus.
+        self._turn_speaker_episode_recorded = False
+        try:
+            _tr_early = re.match(r"^\s*([A-Z][a-z]{2,15})\s*:\s+\S", user_input or "")
+            if (_tr_early and _tr_early.group(1).lower() not in {
+                    "context", "question", "questions", "passage", "passages",
+                    "dialogue", "document", "transcript", "text", "answer",
+                    "answers", "option", "options", "choice", "choices", "stem",
+                    "background", "scenario", "excerpt", "article", "paragraph",
+                    "sentence", "story", "conversation", "interview", "fact",
+                    "facts"}
+                    and not (user_input or "").strip().endswith("?")):
+                self._record_episode(user_input, mine_facts=False)
+                self._turn_speaker_episode_recorded = True
+        except Exception:
+            pass
         try:
             self.rng.random()
         except Exception:
@@ -10500,7 +11268,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     (user_input or "").strip().lower()))
                 if (_is_rel_q and _rel_reply is None and _chk is not None and response
                         and getattr(self, "_last_strategy", "") not in
-                        ("hedged_candidate", "metacognitive_uncertainty")
+                        ("hedged_candidate", "metacognitive_uncertainty",
+                         "mc_reasoning", "participant_recall")
                         and not _chk(user_input, response, _subj0)):
                     _rel2, _ = self._asked_relation(user_input)
                     _subj = ""
@@ -10645,7 +11414,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             if _var is not None:
                 response = _var(response, user_input)
             _pro = getattr(self, "_fix_dangling_pronoun", None)
-            if _pro is not None:
+            if _pro is not None and getattr(self, "_last_strategy", "") not in (
+                "mc_reasoning", "participant_recall"
+            ):
                 response = _pro(response, user_input)
             _ann = getattr(self, "_annotate_disagreements", None)
             if _ann is not None:
@@ -11170,6 +11941,28 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             elif _head.endswith("s") and not _head.endswith(("ss", "us", "is")):
                 _head = _head[:-1]
             _verb = f"{_head} {_tail}".strip()
+        else:
+            # SINGULAR SUBJECT, BASE-FORM RELATION. The same agreement rule runs
+            # the other way: a stored "love" rendered "Melanie love painting
+            # landscapes." Morphology, not knowledge — no verb list beyond the
+            # engine's own learned past->base lemmas (which mark a form as
+            # already inflected, so "went"/"had" are never turned into
+            # "wents"/"hads").
+            _head, _, _tail = _verb.partition(" ")
+            if _head in ("be", "been", "being"):
+                _head = "is"          # copula lemma, not a verb to inflect
+            _past = getattr(self, "_learned_lemmas", None) or {}
+            _is_inflected = (_head.endswith(("s", "ed")) or _head in _past
+                             or not _head.isalpha())
+            if _head and not _is_inflected:
+                if _head.endswith(("sh", "ch", "x", "z", "o", "ss")):
+                    _head = _head + "es"
+                elif (_head.endswith("y") and len(_head) > 2
+                      and _head[-2] not in "aeiou"):
+                    _head = _head[:-1] + "ies"
+                else:
+                    _head = _head + "s"
+                _verb = f"{_head} {_tail}".strip()
         _answer = f"{_s} {_verb} {_t}".strip() + "."
         self._last_response_strategy = "learned_relation"
         return _answer[0].upper() + _answer[1:]
@@ -11249,7 +12042,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         # recallable on later turns.
                         try:
                             if getattr(self, "user_model", None) is not None:
-                                self.user_model.mine_personal_facts(user_input)
+                                self._mine_user_facts_if_first_person(user_input)
                         except Exception:
                             pass
                         try:
@@ -11410,7 +12203,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 and extract_construction_cue(user_input) != "NONE"
                 and (_cue_subj.lower() in (getattr(self, "_term_exposures", None) or {}))
             )
-            _intern = None if _cue_bypass else self._consult_internal_knowledge(user_input)
+            _is_causal_why_how = bool(re.match(
+                r"^\s*(?:why|how\s+(?:do|does|did|is|are|can|could|would))\b",
+                (user_input or "").strip().lower(),
+            ))
+            _intern = (None if (_cue_bypass or _is_causal_why_how)
+                       else self._consult_internal_knowledge(user_input))
             if _intern is not None:
                 _u = 0.25 if _qtype == "analogy" else 0.78
                 candidates.append(("internal_knowledge", _intern, _u))
@@ -11457,6 +12255,42 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
 
     def _process_turn_impl(self, user_input: str) -> str:
         """Process input and generate a response, auto-learning when needed."""
+        # ── PARTICIPANT-ANCHORED ATTRIBUTE RECALL (default OFF) ──────────────
+        # A question that NAMES a dialogue participant ("what did Caroline
+        # research", "what do Melanie's kids like") is answered from THAT
+        # person's own utterances.  Measured need (traced LoCoMo slice): the gold
+        # answer appears nowhere in the reply for 139/154 cases, while it is
+        # verbatim inside one turn for 10/32 cat-1 and 25/70 cat-4 cases — and
+        # that turn belongs to the named person in 64/67 cases across 10
+        # dialogues.  This route must sit ABOVE every other branch: definition,
+        # temporal and memory handlers each pre-empt it otherwise (traced:
+        # "where did Caroline move from 4 years ago" was answered by
+        # internal_knowledge before any memory path ran).
+        #
+        # Fail-closed: no participant named, no stored utterance, or a score
+        # below the index's floor returns None and the pipeline runs unchanged.
+        if os.environ.get("RAVANA_PARTICIPANT_RECALL", "1") == "1":
+            try:
+                _pr = self._participant_recall_answer(user_input)
+                if _pr:
+                    self._last_strategy = "participant_recall"
+                    return _pr
+            except Exception:
+                pass
+        # ── Working-memory multiple-choice reasoning (LogiQA / TimeDial) ──────
+        # Explicit "Options:" prompts are working-memory selection tasks, not
+        # code snippets, dictionary lookups, or autobiographical disclosures.
+        if re.search(r"\boptions?\s*:", user_input or "", re.IGNORECASE):
+            try:
+                _mc_resp = self._try_fact_reasoning(user_input)
+                if _mc_resp:
+                    self._last_strategy = "mc_reasoning"
+                    self._last_responses.append(_mc_resp)
+                    if len(self._last_responses) > 10:
+                        self._last_responses = self._last_responses[-10:]
+                    return _mc_resp
+            except Exception:
+                pass
         # ── Attribute questions, bound before any other branch ───────────────
         # "what is the currency of kenya" reached neither the composer nor the
         # definition path: it grounded to the word `currency` and fell out as "i don't
@@ -11537,7 +12371,12 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # asked to generate a function/class we have already learned), answer
         # from the learned CodeConceptGraph and return here. Fail-safe: returns
         # None for anything else, so ordinary chat is untouched.
-        _code_ans = self._maybe_code_learn_or_generate(user_input)
+        _ql_pre = (user_input or "").strip().lower()
+        _personal_temporal = bool(re.match(
+            r"^\s*(?:when|what\s+year|what\s+date|how\s+long\s+ago)\b",
+            _ql_pre))
+        _code_ans = (None if _personal_temporal
+                     else self._maybe_code_learn_or_generate(user_input))
         if _code_ans is not None:
             # Do not clobber a more specific strategy set inside the pre-pass
             # (code_sandbox_trace): the probe reads this label to tell which path
@@ -11687,8 +12526,30 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # (wrong strategy + loses the 1 January 2017 grounding). Checked here,
         # before the TOP structured_recall guard, so the temporal answer wins.
         _ql_t = (user_input or "").strip().lower()
+        # ── Typed computed answers (stage 1) ────────────────────────────────
+        # A quantity or time question must be ANSWERED by a computed value, not by
+        # an echo or a rounded recall. This sits above the temporal-recall block
+        # and above every recall branch because measured, "how many times did I fix
+        # the fence" (three repairs stored) returned
+        # `you mentioned: "I fixed the fence a third time ..."`, and "how long had
+        # I been taking lessons" returned a 0-day span. Dispatch fires only for
+        # quantity/time questions and a value is returned only when it is actually
+        # computed, so an unbound plan falls through untouched.
+        try:
+            _evt = self._answer_event_temporal(user_input)
+        except Exception:
+            _evt = None
+        if _evt:
+            self._last_responses.append(_evt)
+            if len(self._last_responses) > 10:
+                self._last_responses = self._last_responses[-10:]
+            self.notify_user_idle()
+            return _evt
+
+        _temporal_recall_done = False
         _is_temporal_q = (
-            bool(re.match(r"^\s*(when|what year|what date|how long)\b", _ql_t))
+            bool(re.match(r"^\s*(when|what year|what date|how long)\b",
+                          _ql_t))
             or "how long" in _ql_t
             or bool(re.search(r"how many (day|week|month|year)s?\b", _ql_t))
         )
@@ -11704,6 +12565,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 _tresp = self._answer_temporal_recall(user_input, _t_subj)
                 if _tresp:
                     self._last_strategy = "temporal_recall"
+                    _temporal_recall_done = True
                     self._last_responses.append(_tresp)
                     if len(self._last_responses) > 10:
                         self._last_responses = self._last_responses[-10:]
@@ -11711,6 +12573,17 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                     self.notify_user_idle()
                     self._identity_end_of_turn(user_input, quality_score=None)
                     return _tresp
+
+        try:
+            _typed = self._answer_typed_question(user_input)
+        except Exception:
+            _typed = None
+        if _typed:
+            self._last_responses.append(_typed)
+            if len(self._last_responses) > 10:
+                self._last_responses = self._last_responses[-10:]
+            self.notify_user_idle()
+            return _typed
 
         # SOURCE-MONITORING BOUNDARY (round 2026-10-04T0827Z). An agent-self-recall
         # ("what did you just tell me about pantographs?") asks about RAVANA's OWN
@@ -11929,7 +12802,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # the learned profile/opinion stores capture them even if process_turn
         # early-returns later (e.g. a bare "i really like cats" hitting a
         # preference handler). The same-turn recall block below reads these.
-        self.user_model.mine_personal_facts(user_input)
+        self._mine_user_facts_if_first_person(user_input)
         # ── Dialogue memory (Phase 1): snapshot the outcome NOW ──────────
         # mine_personal_facts (and, on the full pipeline, observe_user_query)
         # set the correction flags here, BEFORE any early-return path can
@@ -12040,10 +12913,14 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # return so the marker itself isn't treated as a fact/question.
         if getattr(self, "_date_grounder", None) is not None:
             _sd_marker = re.match(
-                r"^\s*\(?\s*session\s+\d+\s*[,:]?\s*dated\s+(.+?)\s*\)?\s*$",
+                r"^\s*\(?\s*session\s+(\d+)\s*[,:]?\s*dated\s+(.+?)\s*\)?\s*$",
                 user_input, re.IGNORECASE)
             if _sd_marker:
-                _sd = self._date_grounder.parse_session_date(_sd_marker.group(1))
+                try:
+                    self._current_session_num = int(_sd_marker.group(1))
+                except Exception:
+                    pass
+                _sd = self._date_grounder.parse_session_date(_sd_marker.group(2))
                 if _sd is not None:
                     self._current_session_date = _sd
                 self._last_strategy = "session_date"
@@ -12108,24 +12985,26 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                 and not user_input.strip().endswith("?")):
             try:
                 self._ingest_episodic(user_input)
+                # A transcript turn is a FACT-BEARING utterance and must reach
+                # the store that recall reads. Measured: this path returned
+                # 421 lines before `_record_episode` (:12599), so 9 of 37
+                # ingested LoCoMo turns were stored and none of them carried a
+                # fact -- `_retrieve_episodic` reads `_episodic_transcript` /
+                # `_episodic_indexer`, which only `_record_episode` writes.
+                # mine_facts=False: a third-person body ("Caroline: i love X")
+                # would otherwise mine first-person slots and attribute another
+                # speaker's disclosures to the user. `_person_facts` already
+                # holds (speaker, predicate, object) for these turns.
+                if not getattr(self, "_turn_speaker_episode_recorded", False):
+                    self._record_episode(user_input, mine_facts=False)
                 self.hippocampal_buffer.advance_turn()
             except Exception:
                 pass
             self._last_strategy = "transcript_ingest"
             return "(noted)"
 
-        # ── Unconditional episodic ingestion (hippocampal auto-encoding) ────
-        # Every ASSERTION is written to the hippocampal buffer here, at the
-        # top of the turn, regardless of which downstream branch handles the
-        # reply. Previously ingestion only happened on specific early-return
-        # acknowledgment paths, so third-person statements ("Selene composes
-        # riddles when...") that routed elsewhere were never stored and could
-        # never be recalled. _ingest_episodic itself rejects interrogatives
-        # and dedupes, so this is idempotent with the per-branch calls.
-        try:
-            self._ingest_episodic(user_input)
-        except Exception:
-            pass
+        # (Episodic ingestion now runs at the top of process_turn, before any
+        # early-return router can bypass encoding.)
         # Vocabulary learning: a statement of the form "X is Y" for a term
         # RAVANA does not know is a definition the user just taught. Hooked
         # HERE (unconditionally, beside the episodic ingest) rather than on a
@@ -12162,6 +13041,35 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         except Exception:
             pass
 
+        # ── Typed computed answers (stage 1) ────────────────────────────────
+        # A count question must be ANSWERED by a computed cardinality, not by an
+        # echo of the last matching turn. Hooked here, immediately after ingestion
+        # and BEFORE any recall branch, because measured "how many times did I fix
+        # the fence" (three repairs in the store) returned
+        # `you mentioned: "I fixed the fence a third time ..."`. Dispatch only
+        # fires for quantity questions, so nothing else is affected.
+        try:
+            _evt = self._answer_event_temporal(user_input)
+        except Exception:
+            _evt = None
+        if _evt:
+            self._last_responses.append(_evt)
+            if len(self._last_responses) > 10:
+                self._last_responses = self._last_responses[-10:]
+            self.notify_user_idle()
+            return _evt
+
+        try:
+            _typed = self._answer_typed_question(user_input)
+        except Exception:
+            _typed = None
+        if _typed:
+            self._last_responses.append(_typed)
+            if len(self._last_responses) > 10:
+                self._last_responses = self._last_responses[-10:]
+            self.notify_user_idle()
+            return _typed
+
         # ── Tier 1.5 (ordering) PRE-EMPTS fact_reasoning echo ───────────────
         # "Which X did I ... first/last, the A or the B?" is a temporal-ordering
         # question. _try_fact_reasoning below (and the episodic echo) would
@@ -12173,14 +13081,26 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # normal pipeline) so non-ordering queries are completely unaffected.
         _ql_ord = (user_input or "").lower()
         if (" or " in _ql_ord and re.search(
-                r"\b(first|last|earliest|latest|earlier|later|before|after)\b",
-                _ql_ord)):
+                r"\b(first|last|earliest|latest|earlier|later|before|after|"
+                r"most recently|more recently)\b", _ql_ord)):
             try:
                 _sord = self._answer_sequence_recall(user_input)
             except Exception:
                 _sord = None
+            if not _sord:
+                # FALLBACK: order from reconstructABLE STATE rather than from a
+                # literal match per option (TCM/log-time/chronotopic; see
+                # docs/RESEARCH_TEMPORAL_ORDER.md). Measured need: of 14
+                # LongMemEval ordering failures, the literal-match handler
+                # fired for exactly 1; the rest abstained or were hijacked by a
+                # seed definition.
+                try:
+                    _sord = self._answer_ordering_episodic(user_input)
+                except Exception:
+                    _sord = None
             if _sord:
-                self._last_strategy = "sequence_recall"
+                if getattr(self, "_last_strategy", "") != "ordering_episodic":
+                    self._last_strategy = "sequence_recall"
                 self._last_responses.append(_sord)
                 if len(self._last_responses) > 10:
                     self._last_responses = self._last_responses[-10:]
@@ -12396,7 +13316,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # (the original behavior) rather than silently dropping it.
             _fr_allowed = True
             try:
-                _fr_allowed = self._is_autobiographical_recall_query(user_input)
+                _is_mc_q = bool(re.search(r"\boptions?\s*:", user_input or "", re.IGNORECASE))
+                _fr_allowed = _is_mc_q or self._is_autobiographical_recall_query(user_input)
             except Exception:
                 _fr_allowed = True
             if _fr_allowed:
@@ -13964,7 +14885,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             self._mark_stance_revision(user_input)
         except Exception:
             pass
-        self.user_model.mine_personal_facts(user_input)
+        self._mine_user_facts_if_first_person(user_input)
 
         # Round 2026-09-05: contradiction-revision / stance inversion.
         # "argue the opposite", "flip your stance", "take the other

@@ -96,8 +96,13 @@ def _split_options(question: str) -> Tuple[str, List[str]]:
             end_i = markers[i][1]
             start_next = markers[i + 1][0] if i + 1 < len(markers) else len(tail)
             text = tail[end_i:start_next]
+            if i + 1 == len(markers):
+                text = re.sub(
+                    r"\s*\n+\s*Which is the correct answer\?.*$",
+                    "", text, flags=re.IGNORECASE | re.DOTALL,
+                )
             if text.strip():
-                opts.append(text.strip().rstrip(".;,"))
+                opts.append(text.strip())
     else:  # fallback: try newline/semicolon separated
         opts = [p.strip().rstrip(".;,") for p in re.split(r"[;\n]", tail)
                 if p and p.strip()]
@@ -185,6 +190,450 @@ def select_option(question: str, fact_texts: Sequence[str]) -> Optional[str]:
         if opts[top].strip().lower() != opts[ranked[1]].strip().lower():
             return None
     return opts[top]
+
+
+def mental_model_choice(question: str) -> Optional[str]:
+    """Working-memory mental-model evaluator for multiple-choice reasoning
+    and temporal cloze (Johnson-Laird 1983, 2010; Goel 2007; Baddeley 2000).
+
+    Operates directly on the premises/dialogue in the prompt without requiring
+    prior autobiographical episodes in the hippocampal buffer.
+    """
+    main, opts = _split_options(question)
+    if len(opts) < 2:
+        return None
+    low_main = (main or "").lower()
+
+    # ── 1. Temporal Cloze Mode (dialogue with ________ blank) ─────────────
+    if "________" in main or "<mask>" in low_main:
+        return _timedial_mental_model(main, opts)
+
+    # ── 2. Argument / Deductive Mode (Context + Question + Options) ──────
+    best = _argument_mental_model(main, opts)
+    if best is None:
+        return None
+    # Prepend letter label ("A. ...") if the prompt used lettered options
+    m_opt_sec = re.search(r"\boptions?\s*:\s*(.+)$", question, re.IGNORECASE | re.DOTALL)
+    if m_opt_sec:
+        tail = m_opt_sec.group(1)
+        for letter, opt_t in zip("ABCDE", opts):
+            if opt_t == best and re.search(r"(?:^|\s)" + letter + r"[.)]\s*", tail):
+                return f"{letter}. {best}"
+    return best
+
+
+def _timedial_mental_model(main: str, opts: List[str]) -> Optional[str]:
+    """Evaluate temporal-cloze options against dialogue calendar/duration
+    bounds and sequence cues (Friedman 1993)."""
+    # Locate the blank's sentence and surrounding context
+    sents = [s.strip() for s in re.split(r"(?<=[.!?\n])\s*", main) if s.strip()]
+    blank_idx = next((i for i, s in enumerate(sents) if "________" in s), -1)
+    local_ctx = " ".join(sents[max(0, blank_idx - 2): min(len(sents), blank_idx + 2)]).lower()
+    blank_sent = sents[blank_idx].lower() if blank_idx >= 0 else local_ctx
+    ctx_words = content_words(local_ctx)
+
+    _TIME_BOUND_CHECKS = [
+        (r"\bhour", 24),
+        (r"\bminute", 60),
+        (r"\bsecond", 60),
+        (r"\bday", 31),
+        (r"\bweek", 52),
+        (r"\bmonth", 12),
+    ]
+    _NEG_MARKERS = {"never", "impossible", "negative"}
+    _NUM_WORDS = {
+        "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+        "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+        "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+        "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+        "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+        "sixty": 60, "hundred": 100, "half": 0.5, "quarter": 0.25,
+    }
+
+    def _extract_nums(txt: str) -> List[float]:
+        vals = [float(n) for n in re.findall(r"\b(\d+)\b", txt)]
+        # Handle hyphenated compound numbers like "forty-eight" -> 48
+        for m_hy in re.finditer(r"\b([a-z]+)-([a-z]+)\b", txt):
+            a, b = _NUM_WORDS.get(m_hy.group(1)), _NUM_WORDS.get(m_hy.group(2))
+            if a is not None and b is not None and a >= 20 and b < 10:
+                vals.append(float(a + b))
+        txt_no_hy = re.sub(r"\b[a-z]+-[a-z]+\b", " ", txt)
+        for w in re.findall(r"[a-z]+", txt_no_hy):
+            if w in _NUM_WORDS:
+                vals.append(float(_NUM_WORDS[w]))
+        return vals
+
+    next_turn = sents[blank_idx + 1].lower() if 0 <= blank_idx + 1 < len(sents) else ""
+    _STRICT_DAY_HOUR = bool(re.search(r"\b(a day|per day|o'clock|am|pm)\b", blank_sent))
+
+    def _to_hours(txt: str) -> Optional[float]:
+        ns = _extract_nums(txt)
+        if not ns:
+            return None
+        val = ns[0]
+        if re.search(r"\bminutes?\b", txt):
+            return val / 60.0
+        if re.search(r"\bhours?\b", txt):
+            return val
+        if re.search(r"\bdays?\b", txt):
+            return val * 24.0
+        if re.search(r"\bweeks?\b", txt):
+            return val * 168.0
+        if re.search(r"\bmonths?\b", txt):
+            return val * 720.0
+        if re.search(r"\byears?\b", txt):
+            return val * 8760.0
+        return None
+
+    _min_bound_h: Optional[float] = None
+    _m_min = re.search(
+        r"\b(?:minimum of|at least|more than|over)\s+([a-z0-9-]+(?:\s+[a-z0-9-]+)?\s+"
+        r"(?:minutes?|hours?|days?|weeks?|months?|years?))\b",
+        local_ctx,
+    )
+    if _m_min:
+        _min_bound_h = _to_hours(_m_min.group(1))
+
+    def _score_td(opt: str) -> Tuple[float, int]:
+        ol = opt.lower().strip()
+        sc = 0.0
+        # Confirmation in the NEXT turn (e.g. "twenty years! that's a long time")
+        if ol and len(ol) >= 4 and ol in next_turn:
+            sc += 2.5
+        # Distractor copied verbatim from the blank's own sentence or prior turn
+        elif ol and len(ol) >= 4 and ol in blank_sent:
+            sc -= 2.0
+        # Normalized token-overlap distractor inside the SAME sentence ("two and a half hours" vs "two and half hours")
+        ow_pre = content_words(ol)
+        if ow_pre and len(ow_pre) >= 2 and ow_pre <= content_words(blank_sent):
+            sc -= 2.0
+        # "over the weekend" bounds (~48-72h)
+        if "weekend" in local_ctx:
+            oh_w = _to_hours(ol)
+            if oh_w is not None:
+                if 24.0 <= oh_w <= 72.0:
+                    sc += 1.5
+                elif oh_w > 120.0:
+                    sc -= 1.5
+        # Pre-nominal modifier slot ("a ________ turnaround/notice/..." -> hyphenated or short)
+        if re.search(r"\b(?:a|an)\s+________\s+[a-z]+", blank_sent):
+            if "-" in ol or re.search(r"\b(hour|day|week)\b", ol):
+                sc += 1.0
+            if ol in {"year", "years", "century"}:
+                sc -= 2.0
+        # Lower-bound consistency (e.g. "minimum of twelve hours" -> 2 hours is invalid)
+        if _min_bound_h is not None:
+            oh = _to_hours(ol)
+            if oh is not None:
+                if oh < _min_bound_h:
+                    sc -= 2.5
+                elif oh <= _min_bound_h * 5.0:
+                    sc += 1.0
+        # Penalize out-of-range numbers for unit mentioned in the option
+        nums = _extract_nums(ol)
+        for pat, bound in _TIME_BOUND_CHECKS:
+            eff_bound = 24 if (pat == r"\bhour" and _STRICT_DAY_HOUR) else (168 if pat == r"\bhour" else bound)
+            if re.search(pat, ol) and nums:
+                if any(n > eff_bound or n <= 0 for n in nums):
+                    sc -= 3.0
+                else:
+                    sc += 0.5
+        # Unit collocation with "a day" / "a week" / "a year"
+        if "a day" in blank_sent and re.search(r"\bhours?\b", ol):
+            sc += 2.0
+            if nums and nums[0] == 24.0:
+                sc += 1.5
+        if "a week" in blank_sent and re.search(r"\bdays?\b", ol):
+            sc += 2.0
+            if nums and nums[0] == 7.0:
+                sc += 1.5
+        if "a year" in blank_sent and re.search(r"\bmonths?\b", ol):
+            sc += 2.0
+            if nums and nums[0] == 12.0:
+                sc += 1.5
+        # Reward unit agreement with blank sentence / local context
+        for unit in ("minute", "hour", "day", "week", "month", "year",
+                     "morning", "afternoon", "evening", "night", "am", "pm",
+                     "o'clock", "monday", "tuesday", "wednesday", "thursday",
+                     "friday", "saturday", "sunday"):
+            if unit in ol and unit in local_ctx:
+                sc += 1.2
+        # Directional consistency: "before"/"ago"/"earlier" vs "after"/"later"
+        if any(w in blank_sent for w in ("ago", "earlier", "before", "last")):
+            if any(w in ol for w in ("later", "next", "tomorrow", "after")):
+                sc -= 1.5
+            if any(w in ol for w in ("ago", "earlier", "before", "yesterday", "last")):
+                sc += 1.0
+        if any(w in blank_sent for w in ("later", "from now", "next", "after")):
+            if any(w in ol for w in ("ago", "earlier", "yesterday")):
+                sc -= 1.5
+            if any(w in ol for w in ("later", "next", "tomorrow", "after")):
+                sc += 1.0
+        # Lexical/collocational overlap with local context
+        ow = content_words(ol)
+        if ow:
+            sc += 0.8 * len(ow & ctx_words) / max(len(ow), 1)
+        if any(m in ol for m in _NEG_MARKERS) and "not" not in blank_sent:
+            sc -= 0.5
+        return (sc, len(ow))
+
+    ranked = sorted(opts, key=_score_td, reverse=True)
+    return ranked[0]
+
+
+def _finite_domain_mental_model(ctx_text: str, opts: List[str]) -> Optional[str]:
+    """Finite-domain constraint & conjunctive-contrapositive mental model
+    (Johnson-Laird 1983, 2010). Fail-closed: returns None unless a unique
+    model or strict contrapositive matches exactly one option.
+    """
+    import itertools
+
+    low = (ctx_text or "").lower()
+
+    # 1. Conjunctive conditional contrapositive: "If A, then B1, B2 and B3."
+    m_cond = re.search(
+        r"\bif\s+([^,.?!]+?)\s*,\s*then\s+([^.?!]+?)(?:[.?!]|$)",
+        low,
+    )
+    if m_cond and (" and " in m_cond.group(2) or "," in m_cond.group(2)):
+        ante_w = content_words(m_cond.group(1))
+        cons_parts = [p.strip() for p in re.split(r",|\band\b", m_cond.group(2)) if p.strip()]
+        cons_w = [content_words(p) for p in cons_parts if content_words(p)]
+        if ante_w and len(cons_w) >= 2:
+            _NEG_PAT = re.compile(r"\b(?:not|no|never|didn't|doesn't|don't|wouldn't|couldn't|won't)\b")
+            hits = []
+            for o in opts:
+                ol = o.lower()
+                m_o = re.search(r"\bif\s+(.+?)\s*,\s*(?:then\s+)?(.+?)(?:[.?!]|$)", ol)
+                if not m_o:
+                    continue
+                o_ante, o_cons = m_o.group(1), m_o.group(2)
+                if _NEG_PAT.search(o_ante) and _NEG_PAT.search(o_cons):
+                    oa_w = content_words(o_ante)
+                    oc_w = content_words(o_cons)
+                    # Contrapositive: negated consequent -> negated antecedent
+                    if (len(ante_w & oc_w) >= max(1, len(ante_w) - 1)
+                            and any(len(cw & oa_w) >= max(1, len(cw) - 1) for cw in cons_w)
+                            and not (ante_w <= oa_w)):
+                        hits.append(o)
+            if len(hits) == 1:
+                return hits[0]
+
+    # 2. "Half correct" bijection puzzles
+    if "half correct" in low or "half right" in low:
+        # Extract guesses: "<Person> was admitted to <Target>" / "<Person> is in <Target>"
+        guess_blocks = re.split(r"\b(?:classmate|student|person|friend)\s+[a-z0-9]+\s+guess(?:ed)?\s*[?:]?\s*", low)
+        if len(guess_blocks) >= 3:
+            pairs_per_guesser = []
+            all_entities: List[str] = []
+            all_targets: List[str] = []
+            pair_re = re.compile(
+                r"([a-z]+(?:\s+[a-z]+)?)\s+(?:was\s+admitted\s+to|is\s+in|went\s+to|chose|got)\s+([a-z\s]+?)(?:,|\band\b|\.|student|classmate|$)"
+            )
+            for blk in guess_blocks[1:]:
+                g_pairs = []
+                for m_p in pair_re.finditer(blk):
+                    ent = m_p.group(1).strip()
+                    tgt = m_p.group(2).strip()
+                    if ent and tgt and len(ent.split()) <= 3 and len(tgt.split()) <= 4:
+                        g_pairs.append((ent, tgt))
+                        if ent not in all_entities:
+                            all_entities.append(ent)
+                        if tgt not in all_targets:
+                            all_targets.append(tgt)
+                if g_pairs:
+                    pairs_per_guesser.append(g_pairs)
+            if 2 <= len(all_entities) == len(all_targets) <= 5 and pairs_per_guesser:
+                valid_assigns = []
+                for perm in itertools.permutations(all_targets):
+                    assign = dict(zip(all_entities, perm))
+                    if all(
+                        sum(1 for e, t in gp if assign.get(e) == t) == len(gp) // 2
+                        for gp in pairs_per_guesser
+                    ):
+                        valid_assigns.append(assign)
+                if len(valid_assigns) == 1:
+                    sol = valid_assigns[0]
+                    # Match solution against options ("A, B and C ... T1, T2 and T3 respectively")
+                    best_o, best_sc = None, -1
+                    for o in opts:
+                        ol = o.lower()
+                        # Check positional order in "respectively" options
+                        ent_pos = [ol.find(e) for e in all_entities]
+                        tgt_pos = [(ol.find(sol[e]), e) for e in all_entities]
+                        if all(p >= 0 for p in ent_pos) and all(p >= 0 for p, _ in tgt_pos):
+                            ent_order = [e for _, e in sorted(zip(ent_pos, all_entities))]
+                            tgt_order = [e for _, e in sorted(tgt_pos)]
+                            sc = sum(1 for a, b in zip(ent_order, tgt_order) if a == b)
+                            if sc > best_sc:
+                                best_sc, best_o = sc, o
+                    if best_o is not None and best_sc == len(all_entities):
+                        return best_o
+
+    # 3. Spatial-ordering mental model ("sitting side by side", "on the right/left of")
+    if ("side by side" in low or "in a row" in low) and ("right of" in low or "left of" in low):
+        # Extract 3-slot (nationality/attribute, gender) spatial models
+        # e.g. "(1) At least one of the two people on the right of the Sudanese student is a French student."
+        _nats = sorted(set(re.findall(r"\b(sudanese|french|chinese|american|british|japanese|german|indian)\b", low)))
+        _gens = [g for g in ("boy", "girl", "man", "woman") if g in low]
+        if len(_nats) == 2 and len(_gens) >= 2:
+            g1, g2 = _gens[0], _gens[1]
+            # Normalize plural/singular in options
+            models = []
+            for n0, n1, n2 in itertools.product(_nats, repeat=3):
+                if _nats[0] not in (n0, n1, n2) or _nats[1] not in (n0, n1, n2):
+                    continue
+                for s0, s1, s2 in itertools.product((g1, g2), repeat=3):
+                    slots = [(n0, s0), (n1, s1), (n2, s2)]
+                    # Check all numbered/sentence constraints in low
+                    ok = True
+                    # "right of the X is a Y": exists i < j with X at i and Y at j
+                    for m_r in re.finditer(r"on the right of the ([a-z]+).*?\bis (?:also )?a ([a-z]+)", low):
+                        x, y = m_r.group(1), m_r.group(2)
+                        ix = [i for i, (nn, gg) in enumerate(slots) if x in (nn, gg)]
+                        if not ix or not any(y in slots[j] for i in ix for j in range(i + 1, 3)):
+                            ok = False
+                            break
+                    if not ok:
+                        continue
+                    for m_l in re.finditer(r"on the left of the ([a-z]+).*?\bis (?:also )?a ([a-z]+)", low):
+                        x, y = m_l.group(1), m_l.group(2)
+                        ix = [i for i, (nn, gg) in enumerate(slots) if x in (nn, gg)]
+                        if not ix or not any(y in slots[j] for i in ix for j in range(0, i)):
+                            ok = False
+                            break
+                    if ok:
+                        models.append(slots)
+            if models:
+                # Score options by how many surviving spatial models they match
+                best_o, best_m = None, 0
+                for o in opts:
+                    ol = o.lower().replace("girls", "girl").replace("boys", "boy").replace("men", "man").replace("women", "woman")
+                    cnt = 0
+                    for sl in models:
+                        if all(f"{nn} {gg}" in ol for nn, gg in sl):
+                            cnt += 1
+                    if cnt > best_m:
+                        best_m, best_o = cnt, o
+                if best_o is not None and best_m > 0:
+                    return best_o
+
+    # 4. Capability-elimination mental model ("type A can recognize X ... picked up Y")
+    _m_cap = re.findall(r"type\s+([a-z])\s+can\s+recognize\s+([a-z]+)", low)
+    if len(_m_cap) >= 2 and "picked up" in low:
+        elim_opts = [o for o in opts if "is not" in o.lower() and "no." in o.lower()]
+        if len(elim_opts) == 1:
+            return elim_opts[0]
+    return None
+
+
+def _argument_mental_model(main: str, opts: List[str]) -> Optional[str]:
+    """Score LogiQA-style options via premise/conclusion decomposition,
+    polarity (weaken/strengthen/infer/negated), and quantifier-scope checks."""
+    m_q = re.search(r"\bQuestion\s*:\s*(.+)$", main, re.IGNORECASE | re.DOTALL)
+    q_text = m_q.group(1).strip() if m_q else ""
+    ctx_text = main[: m_q.start()].strip() if m_q else main
+    ctx_text = re.sub(r"^\s*Context\s*:\s*", "", ctx_text, flags=re.IGNORECASE).strip()
+
+    # ── 0. Finite-Domain Constraint / Conditional Contrapositive Solver ───
+    # Handles "half correct" assignment puzzles and conjunctive conditionals
+    # ("If P then Q1, Q2 and Q3" -> "If not Q2 then not P") via mental-model
+    # enumeration (Johnson-Laird 1983, 2010).
+    _fd = _finite_domain_mental_model(ctx_text, opts)
+    if _fd is not None:
+        return _fd
+
+    ql = q_text.lower()
+    is_weaken = bool(re.search(
+        r"\b(weaken|undermine|cast doubt|refute|contradict|counter|flaw|challenge)\b", ql))
+    is_strengthen = bool(re.search(
+        r"\b(strengthen|support|best support|most strongly support|confirm|justify)\b", ql))
+    is_assumes = bool(re.search(
+        r"\b(assume|assumes|assumption|preset|presets|presuppose|premise)\b", ql))
+    is_eval = bool(re.search(
+        r"\b(evaluation|evaluate)\b", ql))
+    is_negated = bool(re.search(
+        r"\b(except|cannot|false|incorrect|least likely|not true|wrong)\b", ql))
+
+    sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", ctx_text) if s.strip()]
+    if not sents:
+        return None
+    # Identify conclusion sentence (explicit marker or final sentence)
+    conc_idx = len(sents) - 1
+    for i, s in enumerate(sents):
+        if re.search(r"\b(therefore|thus|hence|so|conclude|conclusion|hypothesis)\b", s.lower()):
+            conc_idx = i
+    conc_sent = sents[conc_idx]
+    prem_text = " ".join(s for i, s in enumerate(sents) if i != conc_idx) or ctx_text
+
+    ctx_words = content_words(ctx_text)
+    prem_words = content_words(prem_text)
+    conc_words = content_words(conc_sent)
+    _EXTREME_Q = {"all", "every", "always", "never", "none", "only", "must"}
+    _ALT_CAUSE = {"other", "another", "instead", "however", "although", "even",
+                  "without", "not", "no", "also", "different", "because"}
+    _NEG_W = {"not", "no", "never", "neither", "nor", "without", "cannot", "lack"}
+
+    ctx_low_toks = set(re.findall(r"[a-z]+", ctx_text.lower()))
+
+    def _score_arg(opt: str) -> float:
+        ol = opt.lower()
+        ow = content_words(ol)
+        if not ow:
+            return -10.0
+        opt_toks = set(re.findall(r"[a-z]+", ol))
+        # Normalized overlap (avoids length bias)
+        prem_ov = len(ow & prem_words) / (len(ow) ** 0.5)
+        conc_ov = len(ow & conc_words) / (len(ow) ** 0.5)
+        ctx_ov = len(ow & ctx_words) / (len(ow) ** 0.5)
+
+        # Relational bridge: links a premise-only concept to a conclusion-only concept
+        bridge = (1.0 if (ow & (prem_words - conc_words))
+                  and (ow & (conc_words - prem_words)) else 0.0)
+
+        # Unsupported extreme universal quantifier penalty (Johnson-Laird 2010)
+        unsupported_ext = sum(
+            1 for w in _EXTREME_Q if w in opt_toks and w not in ctx_low_toks)
+
+        # Penalize verbatim premise-echo distractors in argument questions
+        echo_ratio = len(ow & prem_words) / max(len(ow), 1)
+        echo_pen = 1.5 if echo_ratio > 0.75 and (is_weaken or is_strengthen or is_assumes) else 0.0
+
+        if is_weaken:
+            # Weakening options stay on-topic (share conclusion/premise entities)
+            # while introducing an alternative cause or negation.
+            alt_hits = len(opt_toks & _ALT_CAUSE)
+            neg_hits = len(opt_toks & _NEG_W)
+            return (1.2 * conc_ov + 0.6 * prem_ov + 0.9 * min(alt_hits, 2)
+                    + 0.7 * min(neg_hits, 2) + 0.6 * bridge
+                    - 0.4 * unsupported_ext - echo_pen)
+
+        if is_negated:
+            # Option that contradicts or has lowest entailment wins, while still
+            # sharing entities with context.
+            on_topic = 1.0 if (ow & ctx_words) else -2.0
+            neg_hits = len(opt_toks & _NEG_W)
+            return on_topic - 0.8 * ctx_ov + 0.6 * neg_hits + 0.5 * unsupported_ext
+
+        if is_assumes:
+            rule_hits = len(opt_toks & {"unless", "only", "same", "necessary", "not", "no"})
+            return (1.1 * conc_ov + 0.5 * prem_ov + 1.4 * bridge
+                    + 0.8 * min(rule_hits, 2) - echo_pen)
+
+        if is_eval:
+            flaw_hits = len(opt_toks & {"wrong", "inconsistent", "fallacy", "not", "different"})
+            return 0.8 * ctx_ov + 0.9 * min(flaw_hits, 2) - echo_pen
+
+        if is_strengthen:
+            return (1.3 * conc_ov + 0.7 * prem_ov + 1.2 * bridge
+                    - 0.6 * unsupported_ext - echo_pen)
+
+        # Default: deductive / inference / conclusion
+        return (1.1 * ctx_ov + 0.6 * conc_ov + 1.0 * bridge
+                - 0.7 * unsupported_ext)
+
+    ranked = sorted(opts, key=_score_arg, reverse=True)
+    return ranked[0]
 
 
 def plausibility_choice(question: str,

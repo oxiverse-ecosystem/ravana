@@ -1,0 +1,125 @@
+{
+  "date": "2026-12-20",
+  "research_docs": [
+    "docs/RESEARCH_DISCOURSE_RECALL_20261220.md",
+    "docs/RESEARCH_RECONSTRUCTIVE_EPISODIC_RECALL.md"
+  ],
+  "seed": 42,
+  "offline": true,
+  "isolation": "fresh RAVANA_DATA_DIR per run; scripts/eval_longmem.py::make_engine passes explicit data_dir",
+  "git_sha_measured": "d35f12dd",
+  "benchmarks": {
+    "locomo_conv0_n154": {
+      "before": {
+        "correct": 34,
+        "n": 154,
+        "exact": 0.22077922077922077,
+        "f1": 0.15932792207792207,
+        "ci95_wilson": [0.1625, 0.2926],
+        "trace": "reports/traces/20261220T045907Z_locomo_33fa9afe",
+        "by_category": {
+          "1": {"n": 32, "correct": 3, "exact": 0.0938, "f1": 0.0938},
+          "2": {"n": 37, "correct": 20, "exact": 0.5405, "f1": 0.4352},
+          "3": {"n": 13, "correct": 1, "exact": 0.0769, "f1": 0.0478},
+          "4": {"n": 70, "correct": 9, "exact": 0.1286, "f1": 0.0687},
+          "5": {"n": 2, "correct": 1, "exact": 0.5000, "f1": 0.0000}
+        }
+      },
+      "after": {
+        "correct": 48,
+        "n": 154,
+        "exact": 0.3116883116883117,
+        "f1": 0.2168727272727273,
+        "ci95_wilson": [0.2439, 0.3887],
+        "shapes": {"OTHER": 150, "PARTIAL_GROUND": 3, "ECHO_OF_USER_TURN": 1},
+        "trace": "reports/traces/20261220T085621Z_locomo_d35f12dd",
+        "by_category": {
+          "1": {"n": 32, "correct": 4, "exact": 0.1250, "f1": 0.1470},
+          "2": {"n": 37, "correct": 20, "exact": 0.5405, "f1": 0.4352},
+          "3": {"n": 13, "correct": 2, "exact": 0.1538, "f1": 0.0730},
+          "4": {"n": 70, "correct": 21, "exact": 0.3000, "f1": 0.1663},
+          "5": {"n": 2, "correct": 1, "exact": 0.5000, "f1": 0.0000}
+        }
+      },
+      "delta": {
+        "gains": 14,
+        "losses": 0,
+        "gained_cases": [11, 64, 85, 96, 97, 98, 104, 106, 111, 114, 118, 121, 123, 125],
+        "regressed_cases": [],
+        "delta_exact": 0.09090909090909091,
+        "delta_f1": 0.05754480519480523,
+        "mcnemar_exact_p": 0.0001220703125,
+        "paired_table": {"both_miss": 106, "both_hit": 34, "old_hit_new_miss": 0, "old_miss_new_hit": 14}
+      },
+      "remaining_misses": {
+        "count": 106,
+        "by_strategy": {
+          "participant_recall": 79,
+          "temporal_recall": 15,
+          "memory_recall": 6,
+          "typed_interval": 3,
+          "internal_knowledge": 2,
+          "code_learning": 1
+        },
+        "expected_gaps": "Multi-hop/compositional integration, cross-turn entity stacks, full typed question semantics, and learned event/schema graphs remain open (see research doc section 2.9)."
+      }
+    },
+    "longmemeval_n50": {
+      "before": {
+        "correct": 50,
+        "n": 50,
+        "exact": 1.0000,
+        "f1": 0.6549,
+        "ci95_wilson": [0.9288, 1.0000],
+        "trace": "reports/traces/20261220T040951Z_longmem_33fa9afe"
+      },
+      "after": {
+        "correct": 50,
+        "n": 50,
+        "exact": 1.0000,
+        "f1": 0.6549,
+        "ci95_wilson": [0.9288, 1.0000],
+        "shapes": {"OTHER": 40, "FRAGMENT": 10},
+        "trace": "reports/traces/20261220T092751Z_longmem_d35f12dd"
+      },
+      "delta": {
+        "gains": 0,
+        "losses": 0,
+        "delta_exact": 0.0,
+        "delta_f1": 0.0,
+        "note": "Held exactly; no regression on the full 50-question temporal-reasoning benchmark."
+      }
+    }
+  },
+  "mechanisms": [
+    "M1 source-preserving dialogue focus: Speaker-prefixed transcript lines exempt from query-time pronoun rewriting; plural pronouns never collapsed to a singular focus entity (ravana/src/ravana/chat/dialogue_focus.py, ravana/src/ravana/chat/engine.py)",
+    "M2 ParticipantRecall scoring: all participant names removed from content tokens; clause-level pure-question detection keeps declarative tag questions; QUD two-turn context bridge + IDF-weighted anaphoric context bridge; category bonus only for category-only queries; contrastive exclusion",
+    "M3 possessive appositive entity bridge (my home country, Sweden)",
+    "M4 semantic hypothetical preference projection via WordNet definition-bag spreading activation",
+    "M5 predicate agreement: question lexical predicate expanded through WordNet verb forms, irregular groups and morphology",
+    "M6 answer-type and purpose congruence: person proper-name and WordNet title-root quoted-title priors; purpose construction for for V-ing/to V; past-habitual 'used to' excluded",
+    "M7 QUD recurrence (preceding question topic overlap) and short focused alternative-question echo",
+    "M8 clause-level answer focus: drop interrogative clauses, prefer predicate-bearing clause, resolve backward intra-turn pronouns to quoted-title antecedents, and unfiltered short-verb predicate forms"
+  ],
+  "artifacts": {
+    "changed_files": [
+      "ravana/src/ravana/chat/dialogue_focus.py",
+      "ravana/src/ravana/chat/engine.py",
+      "ravana/src/ravana/chat/participant_recall.py",
+      "tests/unit/test_participant_recall.py",
+      "docs/RESEARCH_DISCOURSE_RECALL_20261220.md",
+      "docs/RESEARCH_RECONSTRUCTIVE_EPISODIC_RECALL.md",
+      "tests/unit/test_discourse_recall_20261220.py",
+      "tests/unit/test_reconstructive_episodic_recall.py"
+    ]
+  },
+  "verification": {
+    "pytest_targeted": {
+      "result": "73 passed",
+      "command": "RAVANA_OFFLINE=1 RAVANA_DATA_DIR=<fresh-temp-dir> uv run python -m pytest tests/unit/test_no_silent_dead_code.py tests/unit/test_participant_recall.py tests/unit/test_dialogue_focus.py tests/unit/test_discourse_recall_20261220.py tests/unit/test_reconstructive_episodic_recall.py tests/unit/test_temporal_context.py tests/unit/test_event_time_binding.py tests/unit/test_event_time_planner.py tests/unit/test_brain_memory_reasoning_2026.py -q"
+    },
+    "chat_probe": "20 turns | template 3 | repeat_shape 0 (0.000) | speech_rep_avg 0.000 | thread_cont 0.900 | curiosity_asks 0 (total '?' 9) | no-question 7 | echo 1 | empty 0 | leak 0",
+    "template_audit": "authored prose 621/56416 literals = 1.1%"
+  },
+  "regressions": []
+}
