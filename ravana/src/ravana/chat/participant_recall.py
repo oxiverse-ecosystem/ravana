@@ -2697,12 +2697,21 @@ class ParticipantRecall:
         _set_valued = _is_set_valued_question(low, owner, _names)
         if _set_valued and len(scored) > 1:
             _min_keep = max(self.FLOOR, 0.55 * best_s)
+            # STAGE 2 step 0 (docs/PLAN_LOCOMO_GAP.md §5, Stage 0 result): the
+            # 3-member cap is what truncated 15 of 16 set answers — it blocked
+            # more often than the similarity floor (1). Env-tunable so the lift
+            # is a measurement, not an edit; default stays 3 until it pays.
+            try:
+                _set_cap = max(1, int(os.environ.get("RAVANA_SET_CAP", "3")))
+            except Exception:
+                _set_cap = 3
             selected: List[str] = [_focus_clause(best)]
             sel_sets: List[set] = [{stem(w) for w in toks(selected[0])}]
             _blocked_by = ""
-            for sc_i, _, rec_i in scored[1:10]:
-                if sc_i < _min_keep or len(selected) >= 3:
-                    _blocked_by = ("cap3" if len(selected) >= 3 else "min_keep")
+            for sc_i, _, rec_i in scored[1:max(10, _set_cap + 2)]:
+                if sc_i < _min_keep or len(selected) >= _set_cap:
+                    _blocked_by = ("cap%d" % _set_cap if len(selected) >= _set_cap
+                                   else "min_keep")
                     break
                 txt_i = _focus_clause(rec_i)
                 low_i = txt_i.lower()
@@ -2721,8 +2730,9 @@ class ParticipantRecall:
             if len(selected) > 1:
                 joined = "; ".join(selected)
                 self._ev("set_fusion", owner=owner, n_members=len(selected),
-                         n_considered=min(len(scored) - 1, 9),
-                         blocked_by=_blocked_by, members=[s[:80] for s in selected])
+                         n_considered=min(len(scored) - 1, max(9, _set_cap + 1)),
+                         cap=_set_cap, blocked_by=_blocked_by,
+                         members=[s[:80] for s in selected])
                 return (_recenter_first_person(joined, owner)
                         if _third_person else joined)
             self._ev("set_single", owner=owner, n_considered=min(len(scored) - 1, 9),

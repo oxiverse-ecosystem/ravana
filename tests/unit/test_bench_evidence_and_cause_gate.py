@@ -99,6 +99,22 @@ def test_evidence_is_reset_between_questions():
         first.get("owner") != idx.last_evidence.get("owner")
 
 
+def test_set_cap_env_flag_is_respected(monkeypatch):
+    """Stage 2 step 0: the 3-member cap is the binding constraint; the lift must be measurable."""
+    idx = _idx()
+    for i in range(6):
+        idx.add_turn("Melanie", "I love pottery and camping and swimming and hiking "
+                                "and gardening and cooking, honestly.", session=6 + i)
+    q = "What activities does Melanie partake in?"
+    monkeypatch.delenv("RAVANA_SET_CAP", raising=False)
+    idx.answer(q)
+    base = idx.last_evidence
+    assert base.get("cap") == 3 or base["branch"] == "single_best"
+    monkeypatch.setenv("RAVANA_SET_CAP", "8")
+    idx.answer(q)
+    assert idx.last_evidence.get("cap") == 8 or idx.last_evidence["branch"] == "single_best"
+
+
 def test_set_valued_question_reports_the_set_path_or_its_blocker():
     idx = _idx()
     idx.add_turn("Melanie", "I love pottery and camping and swimming and hiking.", session=5)
