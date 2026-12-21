@@ -850,7 +850,16 @@ class PropositionComposer:
                 out |= {w for w in re.findall(r"[a-z]{3,}", tgt)
                         if w not in _SPEC_STOP}
                 if ev and _subject_supported(s, ev) and _target_supported(tgt, ev):
-                    out |= {w for w in re.findall(r"[a-z]{3,}", ev)
+                    # Only the definitional main clause (the copular predicate
+                    # before a comma/participle/relative clause) supports the
+                    # identity. Subsequent clauses are incidental details, not
+                    # what the concept IS: "risk is a possibility, but ..." must
+                    # not license "risk has level uncertainty effects".
+                    _def = re.split(
+                        r"[,;]|\b(?:which|that|who|where|when|while|because|"
+                        r"although|though)\b",
+                        ev, maxsplit=1)[0]
+                    out |= {w for w in re.findall(r"[a-z]{3,}", _def)
                             if w not in _SPEC_STOP}
         return out
 

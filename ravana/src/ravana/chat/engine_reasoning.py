@@ -1870,30 +1870,10 @@ class ReasoningMixin:
                     """True when a fact lemma is a (near) hyponym of a query
                     cue lemma (painting -> art), or shares a WordNet synset."""
                     try:
-                        from nltk.corpus import wordnet as _wn
-                        _qs = _wn.synsets(qcue)
-                        if not _qs:
-                            return False
-                        _qlem = set()
-                        for _s in _qs[:4]:
-                            _qlem.update(l.replace("_", " ")
-                                         for l in _s.lemma_names())
-                            for _h in _s.hypernyms():
-                                _qlem.update(l.replace("_", " ")
-                                             for l in _h.lemma_names())
-                        for _fl in flemmas:
-                            for _s in _wn.synsets(_fl)[:4]:
-                                if _qlem & set(l.replace("_", " ")
-                                               for l in _s.lemma_names()):
-                                    return True
-                                for _h in _s.hypernyms():
-                                    if _qlem & set(
-                                            l.replace("_", " ")
-                                            for l in _h.lemma_names()):
-                                        return True
+                        from .participant_recall import _wn_related_terms
+                        return _wn_related_terms(qcue, flemmas)
                     except Exception:
                         return False
-                    return False
 
                 _best_dur = None
                 _best_fact = None
@@ -1951,13 +1931,25 @@ class ReasoningMixin:
                             _been_q = bool(re.search(
                                 r"\bhow\s+long\s+(?:has|have)\b.+?\bbeen\b",
                                 _qlow))
+                            _m_act = re.search(
+                                r"\bhow\s+long\s+(?:has|have|had)\b.+?\bbeen\s+"
+                                r"([a-z][a-z' -]{2,60}?)"
+                                r"(?:\s+for\b|\s+now\b|\s*[?.!]|$)",
+                                _qlow)
+                            _act = (_m_act.group(1).strip()
+                                    if _m_act else "")
                             if (_been_q and _unit == "year"
                                     and _sess is not None):
                                 try:
                                     _yr = _sess.year - _numval
-                                    return (f"Since {_yr} — {_dur_out} now.")
+                                    _base = f"Since {_yr} — {_dur_out} now"
+                                    if _act:
+                                        return f"{_base}; {_act}."
+                                    return _base + "."
                                 except Exception:
                                     pass
+                            if _been_q and _act:
+                                return f"{_dur_out}; {_act}."
                             return _dur_out
                     return _best_dur
             except Exception:

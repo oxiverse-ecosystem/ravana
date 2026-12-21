@@ -114,13 +114,64 @@ except Exception:
     _STEMMER = None
 
 
+def _fallback_stem(w: str) -> str:
+    """Small Porter-compatible fallback when NLTK is not installed.
+
+    Handles the inflection classes the conversational stores rely on
+    (`moved`/`move`/`moving`, `practicing`/`practice`, plurals) so that
+    stemming stays language-general without a hard-coded word table.
+    """
+    w = w.lower()
+    if len(w) <= 2:
+        return w
+    if w.endswith("sses"):
+        w = w[:-2]
+    elif w.endswith("ies") and len(w) > 4:
+        w = w[:-2]
+    elif w.endswith("s") and not w.endswith("ss"):
+        w = w[:-1]
+
+    def _post(st: str) -> str:
+        if st.endswith(("at", "bl", "iz")):
+            return st + "e"
+        if (len(st) >= 2 and st[-1] == st[-2]
+                and st[-1] not in "lszaeiou"):
+            return st[:-1]
+        if (len(st) >= 3 and st[-1] not in "aeiouwxy"
+                and st[-2] in "aeiou" and st[-3] not in "aeiou"):
+            return st + "e"
+        return st
+
+    if w.endswith("eed") and len(w) > 4:
+        w = w[:-1]
+    elif w.endswith("ed") and len(w) > 3 and any(c in "aeiou" for c in w[:-2]):
+        w = _post(w[:-2])
+    elif w.endswith("ing") and len(w) > 4 and any(c in "aeiou" for c in w[:-3]):
+        w = _post(w[:-3])
+    for suf, rep in (
+            ("ization", "ize"), ("ational", "ate"), ("tional", "tion"),
+            ("fulness", "ful"), ("ousness", "ous"), ("iveness", "ive"),
+            ("biliti", "ble"), ("aliti", "al"), ("iviti", "ive"),
+            ("izer", "ize"), ("ator", "ate"), ("alli", "al"),
+            ("entli", "ent"), ("ousli", "ous"), ("ation", "ate"),
+            ("icate", "ic"), ("ative", ""), ("alize", "al"),
+            ("iciti", "ic"), ("ical", "ic"), ("ness", ""), ("ful", "")):
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            w = w[: -len(suf)] + rep
+            break
+    if w.endswith("al") and len(w) > 4:
+        w = w[:-2]
+    if w.endswith("ly") and len(w) > 4:
+        w = w[:-2]
+    if w.endswith("e") and len(w) > 3:
+        w = w[:-1]
+    return w
+
+
 def stem(w: str) -> str:
     if _STEMMER is not None:
         return _STEMMER.stem(w)
-    for suf in ("ing", "ed", "es", "s"):
-        if w.endswith(suf) and len(w) > len(suf) + 2:
-            return w[: -len(suf)]
-    return w
+    return _fallback_stem(w)
 
 
 def _compound_tokens(seq: List[str]) -> List[str]:
@@ -377,6 +428,62 @@ except Exception:
     _HAS_WN = False
 
 _WN_CACHE: Dict[str, set] = {}
+_FB_CACHE: Optional[dict] = None
+_FB_LOADED = False
+
+
+def _fb() -> Optional[dict]:
+    """Load the compact WordNet fallback table if the NLTK corpus is absent."""
+    global _FB_CACHE, _FB_LOADED
+    if _FB_LOADED:
+        return _FB_CACHE
+    _FB_LOADED = True
+    try:
+        import gzip
+        import json
+        here = os.path.dirname(os.path.abspath(__file__))
+        path = os.path.normpath(
+            os.path.join(here, "..", "..", "..", "..", "data",
+                         "wordnet_fallback.json.gz"))
+        if os.path.exists(path):
+            with gzip.open(path, "rt", encoding="utf-8") as fh:
+                _FB_CACHE = json.load(fh)
+            _FB_CACHE["_vocab"] = (
+                set(_FB_CACHE.get("lemma_keys", ()))
+                | set(_FB_CACHE.get("title", ())))
+            _FB_CACHE["_title"] = set(_FB_CACHE.get("title", ()))
+    except Exception:
+        _FB_CACHE = None
+    return _FB_CACHE
+
+
+def _fallback_morphy(w: str, pos: Optional[str] = None) -> Optional[str]:
+    fb = _fb()
+    if not fb:
+        return None
+    wl = (w or "").lower().strip("'")
+    vocab = fb.get("_vocab", set())
+    if wl in vocab:
+        return wl
+    cands = []
+    if wl.endswith("ies") and len(wl) > 4:
+        cands.append(wl[:-3] + "y")
+    if wl.endswith("es") and len(wl) > 3:
+        cands.extend([wl[:-2], wl[:-1]])
+    if wl.endswith("s") and not wl.endswith("ss"):
+        cands.append(wl[:-1])
+    if wl.endswith("ed") and len(wl) > 3:
+        cands.extend([wl[:-2], wl[:-1]])
+        if len(wl) > 4 and wl[-3] == wl[-4]:
+            cands.append(wl[:-3])
+    if wl.endswith("ing") and len(wl) > 4:
+        cands.extend([wl[:-3], wl[:-3] + "e"])
+        if len(wl) > 5 and wl[-4] == wl[-5]:
+            cands.append(wl[:-4])
+    for c in cands:
+        if c and c in vocab:
+            return c
+    return None
 
 
 def _sorted_syns(word: str, pos: Optional[str] = None):
@@ -403,39 +510,45 @@ def _sorted_rels(syns, rel: str):
 
 def _wn_spread(word: str) -> set:
     """1-hop WordNet synonym + hyponym spreading activation (Collins & Loftus 1975)."""
-    if not _HAS_WN or not word or len(word) < 3:
+    if not word or len(word) < 3:
         return set()
     w = word.lower()
     cached = _WN_CACHE.get(w)
     if cached is not None:
         return cached
     out: set = set()
-    try:
-        for s in _sorted_syns(w)[:3]:
-            for l in s.lemmas():
-                nm = l.name().lower().replace("_", " ")
-                if " " not in nm and len(nm) > 2:
-                    out.add(stem(nm))
-                else:
-                    # Phrasal synonym lemmas (discuss -> talk_about -> talk)
-                    for part in nm.split():
-                        if len(part) > 2 and part not in STOP:
-                            out.add(stem(part))
-            # Hypernym lemmas are part of the same semantic field (represent
-            # -> typify -> mean); used for paraphrase query expansion at low
-            # weight. Downward hyponyms remain as before.
-            for h in _sorted_rels([s], "hypernyms")[:2]:
-                for l in h.lemmas():
+    if _HAS_WN and _wn is not None:
+        try:
+            for s in _sorted_syns(w)[:3]:
+                for l in s.lemmas():
                     nm = l.name().lower().replace("_", " ")
                     if " " not in nm and len(nm) > 2:
                         out.add(stem(nm))
-            for h in _sorted_rels([s], "hyponyms")[:6]:
-                for l in h.lemmas():
-                    nm = l.name().lower().replace("_", " ")
-                    if " " not in nm and len(nm) > 2:
-                        out.add(stem(nm))
-    except Exception:
-        pass
+                    else:
+                        # Phrasal synonym lemmas (discuss -> talk_about -> talk)
+                        for part in nm.split():
+                            if len(part) > 2 and part not in STOP:
+                                out.add(stem(part))
+                # Hypernym lemmas are part of the same semantic field (represent
+                # -> typify -> mean); used for paraphrase query expansion at low
+                # weight. Downward hyponyms remain as before.
+                for h in _sorted_rels([s], "hypernyms")[:2]:
+                    for l in h.lemmas():
+                        nm = l.name().lower().replace("_", " ")
+                        if " " not in nm and len(nm) > 2:
+                            out.add(stem(nm))
+                for h in _sorted_rels([s], "hyponyms")[:6]:
+                    for l in h.lemmas():
+                        nm = l.name().lower().replace("_", " ")
+                        if " " not in nm and len(nm) > 2:
+                            out.add(stem(nm))
+        except Exception:
+            pass
+    else:
+        fb = _fb()
+        if fb:
+            vals = fb.get("spread", {}).get(w) or ()
+            out = {stem(x) for x in vals if len(x) > 2}
     _WN_CACHE[w] = out
     return out
 
@@ -449,26 +562,76 @@ def _gloss_spread(word: str) -> set:
     Deliberately separate from lexical `_wn_spread` so retrieved evidence is
     not broadened by definition words.
     """
-    if not _HAS_WN or _wn is None or not word or len(word) < 3:
+    if not word or len(word) < 3:
         return set()
     key = "gloss:" + word.lower()
     cached = _WN_CACHE.get(key)
     if cached is not None:
         return cached
     out: set = set()
-    try:
-        syns = list(_sorted_syns(word.lower())[:2])
-        for s in list(syns):
-            syns.extend(_sorted_rels([s], "hypernyms")[:2])
-        for s in syns[:5]:
-            for gw in toks(s.definition()):
-                sg = stem(gw)
-                if len(sg) > 2:
-                    out.add(sg)
-    except Exception:
-        pass
+    if _HAS_WN and _wn is not None:
+        try:
+            syns = list(_sorted_syns(word.lower())[:2])
+            for s in list(syns):
+                syns.extend(_sorted_rels([s], "hypernyms")[:2])
+            for s in syns[:5]:
+                for gw in toks(s.definition()):
+                    sg = stem(gw)
+                    if len(sg) > 2:
+                        out.add(sg)
+        except Exception:
+            pass
+    else:
+        fb = _fb()
+        if fb:
+            wk = word.lower().replace("_", " ")
+            vals = fb.get("gloss", {}).get(wk) or ()
+            out = {stem(x) for x in vals if len(x) > 2}
     _WN_CACHE[key] = out
     return out
+
+
+def _wn_related_terms(qcue: str, flemmas) -> bool:
+    """WordNet synset/hypernym relatedness between query cue and fact words.
+
+    Shared by temporal duration recall and concept matching; uses NLTK when
+    present, otherwise the compact bundled lexical fallback.
+    """
+    if _HAS_WN and _wn is not None:
+        try:
+            _qs = _wn.synsets(qcue)
+            if not _qs:
+                return False
+            _qlem = set()
+            for _s in _qs[:4]:
+                _qlem.update(l.replace("_", " ") for l in _s.lemma_names())
+                for _h in _s.hypernyms():
+                    _qlem.update(l.replace("_", " ") for l in _h.lemma_names())
+            for _fl in flemmas:
+                for _s in _wn.synsets(_fl)[:4]:
+                    if _qlem & set(l.replace("_", " ")
+                                    for l in _s.lemma_names()):
+                        return True
+                    for _h in _s.hypernyms():
+                        if _qlem & set(l.replace("_", " ")
+                                        for l in _h.lemma_names()):
+                            return True
+        except Exception:
+            return False
+        return False
+    fb = _fb()
+    if not fb:
+        return False
+    rel = fb.get("rel", {})
+    qk = (qcue or "").lower().replace("_", " ")
+    qrel = set(rel.get(qk, ()))
+    if not qrel:
+        return False
+    for fl in flemmas:
+        fk = (fl or "").lower().replace("_", " ")
+        if qrel & set(rel.get(fk, ())):
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -835,6 +998,17 @@ def _wordnet_is_title(w: str) -> bool:
                 stack.extend(syn.hypernyms())
         except Exception:
             ok = False
+    else:
+        fb = _fb()
+        if fb:
+            tset = fb.get("_title", set())
+            if key in tset:
+                ok = True
+            else:
+                for form in _word_forms(key):
+                    if form in tset:
+                        ok = True
+                        break
     _TITLE_CACHE[key] = ok
     return ok
 
@@ -1043,6 +1217,12 @@ def _word_forms(word: str) -> set:
             if m:
                 out.add(m)
                 out.add(stem(m))
+    elif _fb() is not None:
+        for pos in ("v", "n", "a", "r"):
+            m = _fallback_morphy(w, pos)
+            if m:
+                out.add(m)
+                out.add(stem(m))
     _WN_CACHE[key] = out
     return out
 
@@ -1057,6 +1237,10 @@ def _has_verb(word: str) -> bool:
                 return True
         except Exception:
             pass
+    elif _fb() is not None:
+        pos = _fb().get("pos", {}).get(w)
+        if pos:
+            return "v" in pos
     return w in _IRREG_3SG or w in _PAST_SAME or (
         len(w) > 4 and w.endswith(("ed", "ing")))
 
@@ -1071,6 +1255,10 @@ def _has_noun(word: str) -> bool:
                 return True
         except Exception:
             pass
+    elif _fb() is not None:
+        pos = _fb().get("pos", {}).get(w)
+        if pos:
+            return "n" in pos
     return False
 
 
@@ -1082,6 +1270,10 @@ def _has_adj(w: str) -> bool:
                         or _wn.synsets(w, pos=_wn.ADJ_SAT))
         except Exception:
             return False
+    elif _fb() is not None:
+        pos = _fb().get("pos", {}).get(w)
+        if pos:
+            return "a" in pos or "s" in pos
     return len(w) > 3 and w.endswith(("ed", "ing", "ous", "ful", "ive", "able"))
 
 
@@ -1283,31 +1475,36 @@ def _predicate_forms(words: List[str]) -> set:
     out: set = set()
     for w in words:
         out |= _word_forms(w)
-        if not _HAS_WN or _wn is None:
-            continue
-        try:
-            # WordNet sense order: the synset's position in the lexicon
-            # encodes sense frequency/dominance.  `_sorted_syns` is alphabetical
-            # and is only for cache determinism elsewhere; here the dominant
-            # verb sense must win (`symbolize` -> typify/stand_for, not the
-            # rare `symbolize.v.02`; `attend` -> attend.v.01, not `see`).
-            vs = list(_wn.synsets(w, pos="v")) if _wn is not None else []
-            syns = vs[:1] if vs else list(_sorted_syns(w))[:1]
-            for s in syns:
-                for l in s.lemmas():
-                    nm = l.name().lower().replace("_", " ")
-                    multi = " " in nm
-                    parts = nm.split() if multi else [nm]
-                    for part in parts:
-                        if multi and (part in STOP or part in _BOUND_PARTICLES):
-                            continue
-                        if (len(part) > 2 or (len(part) == 2 and _has_verb(part))) \
-                                and part not in STOP:
-                            out.add(part)
-                            out.add(stem(part))
-                            out |= _word_forms(part)
-        except Exception:
-            pass
+        lemmas: List[str] = []
+        if _HAS_WN and _wn is not None:
+            try:
+                # WordNet sense order: the synset's position in the lexicon
+                # encodes sense frequency/dominance.  `_sorted_syns` is alphabetical
+                # and is only for cache determinism elsewhere; here the dominant
+                # verb sense must win (`symbolize` -> typify/stand_for, not the
+                # rare `symbolize.v.02`; `attend` -> attend.v.01, not `see`).
+                vs = list(_wn.synsets(w, pos="v")) if _wn is not None else []
+                syns = vs[:1] if vs else list(_sorted_syns(w))[:1]
+                for s in syns:
+                    for l in s.lemmas():
+                        lemmas.append(l.name().lower().replace("_", " "))
+            except Exception:
+                pass
+        else:
+            fb = _fb()
+            if fb:
+                lemmas.extend(fb.get("vsyn0", {}).get(w, ()))
+        for nm in lemmas:
+            multi = " " in nm
+            parts = nm.split() if multi else [nm]
+            for part in parts:
+                if multi and (part in STOP or part in _BOUND_PARTICLES):
+                    continue
+                if (len(part) > 2 or (len(part) == 2 and _has_verb(part))) \
+                        and part not in STOP:
+                    out.add(part)
+                    out.add(stem(part))
+                    out |= _word_forms(part)
     return out
 
 
@@ -2522,6 +2719,14 @@ class ParticipantRecall:
                     for s in syns_list:
                         for gw in toks(s.definition()):
                             sgw = stem(gw)
+                            if sgw not in qt and sgw not in qe:
+                                qe.append(sgw)
+                else:
+                    for sgw in sorted(_gloss_spread(opt.lower().strip())):
+                        if sgw not in qt and sgw not in qe:
+                            qe.append(sgw)
+                    for w in raw_w:
+                        for sgw in sorted(_gloss_spread(w)):
                             if sgw not in qt and sgw not in qe:
                                 qe.append(sgw)
                 best_sc, best_r = 0.0, None

@@ -5847,6 +5847,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                         # honestly so the contrast is answered, not hidden.
                         _replies.append(
                             _r if _r else f"i'm still figuring out {_st}.")
+                    return "; ".join(_replies) + "."
             # ── Single-topic self-stance (unchanged path) ──────────────────
             # ROUND 2026-08-09i FIX: reject DEICTIC / GENERIC topic phrases.
             # A loosely-matched self-stance query ("do you have anything like
@@ -10610,7 +10611,16 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             # interrupted topic is preserved as a suspended goal.
             sl = getattr(self, "_situation_last", None)
             if sl is not None and getattr(sl, "episode_closed", False):
-                gs.suspend_active()
+                # Only a NEW request interrupts the active goal. On a
+                # non-request turn (acknowledgement/closure) the active goal is
+                # finished by `complete_active()` below; suspending it there
+                # left the just-finished digression ahead of the interrupted
+                # goal (measured: gravity beat rivers on "okay, thanks").
+                _same_active = any(
+                    (ag.subject and ag.subject in low)
+                    for ag in gs.active_goals())
+                if is_request and not _same_active and not is_farewell:
+                    gs.suspend_active()
                 sm = getattr(self, "_situation", None)
                 if sm is not None and getattr(sm, "episodes", None):
                     ep_centre = (sm.episodes[-1].get("centre") or "").strip().lower()

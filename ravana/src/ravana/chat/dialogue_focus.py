@@ -98,12 +98,13 @@ class DialogueFocus:
             _pre = low[: _pron.start()]
             _cand = re.findall(
                 r"\b(?:who\s+is|is\s+it)\s+([a-z][a-z'-]{2,20})"
-                r"|\bmy\s+[a-z][a-z'-]*\s+(?:is\s+)?(?:named|called)\s+([a-z][a-z'-]{2,20})",
+                r"|\bmy\s+[a-z][a-z'-]*\s+(?:is\s+)?(?:named|called)\s+([a-z][a-z'-]{2,20})"
+                r"|\bmy\s+[a-z][a-z'-]*\s+([a-z][a-z'-]{2,20})\s*,",
                 _pre,
             )
             _same = ""
-            for _a, _b in _cand:
-                _same = _a or _b or _same
+            for _a, _b, _c in _cand:
+                _same = _a or _b or _c or _same
             if _same and _same not in ("been", "being", "having"):
                 t = t[: _pron.start()] + _same + t[_pron.end():]
                 return t
