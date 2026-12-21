@@ -20,7 +20,7 @@ for _p in (_ROOT, os.path.join(_ROOT, "ravana", "src"), os.path.join(_ROOT, "scr
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from scripts.eval_longmem import grade, grade_all, _norm_ctl   # noqa: E402
+from scripts.eval_longmem import grade, grade_all, _norm_ctl, gold_items, gold_item_recall  # noqa: E402
 from ravana.chat.participant_recall import ParticipantRecall   # noqa: E402
 from ravana.chat.cause_marker import has_cause_marker, reason_clause  # noqa: E402
 
@@ -113,6 +113,21 @@ def test_set_cap_env_flag_is_respected(monkeypatch):
     monkeypatch.setenv("RAVANA_SET_CAP", "8")
     idx.answer(q)
     assert idx.last_evidence.get("cap") == 8 or idx.last_evidence["branch"] == "single_best"
+
+
+def test_conjunctive_gold_is_detected_and_scored_by_item():
+    """The official judge needs the whole comma string in gold order; the diagnostic must see content."""
+    gold = "pottery, camping, painting, swimming"
+    assert gold_items(gold) == ["pottery", "camping", "painting", "swimming"]
+    # gold order and reply order differ -> official judge misses, item recall still high
+    reply = "she loves swimming and painting; camping too; pottery as well"
+    assert grade(reply, gold)[0] == 0.0
+    assert gold_item_recall(gold, reply) == 1.0
+    # two of four present
+    assert gold_item_recall(gold, "she loves camping and pottery") == 0.5
+    # a non-conjunctive gold yields None, so it never enters the diagnostic mean
+    assert gold_item_recall("7 May 2023", "around 7 May 2023") is None
+    assert gold_items("Psychology, counseling certification") == []
 
 
 def test_set_valued_question_reports_the_set_path_or_its_blocker():

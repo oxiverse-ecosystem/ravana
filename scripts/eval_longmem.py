@@ -71,6 +71,48 @@ def _gold_alternatives(gold):
     return alts
 
 
+def gold_items(gold):
+    """Split a conjunctive (comma/'and') gold into items; [] when it is not one.
+
+    A LoCoMo set answer is a CONJUNCTION (`pottery, camping, painting, swimming`), not a list of
+    alternatives, and `_gold_alternatives` intentionally does not split on commas — so the official
+    exact-substring judge can only ever score a reply that reproduces the whole string in gold order.
+    Measured on conv-0: 17 golds are ≥3-item conjunctions, 0 of them currently hit, and only 3 have
+    gold order equal to the order the items are mentioned. That makes the official metric blind to
+    whether set retrieval improved; this function feeds a DIAGNOSTIC (§6), never the headline.
+    """
+    s = str(gold or "").strip()
+    if not s:
+        return []
+    parts = [p.strip(" .;") for p in re.split(r",\s*|\s+and\s+", s)]
+    parts = [p for p in parts if len(p) >= 2]
+    return parts if len(parts) >= 3 else []
+
+
+def gold_item_recall(gold, response):
+    """Fraction of a conjunctive gold's items present in the reply. None when gold is not conjunctive.
+
+    Substring match on normalised text, with the item's own words required in order. It is a diagnostic
+    of CONTENT coverage and is deliberately not part of `exact`/`f1`.
+    """
+    items = gold_items(gold)
+    if not items:
+        return None
+    r = _norm(response)
+    hit = 0
+    for it in items:
+        n = _norm(it)
+        if not n:
+            continue
+        if n in r or _norm_ctl(it) in _norm_ctl(response):
+            hit += 1
+            continue
+        toks = n.split()
+        if toks and all(t in r for t in toks):
+            hit += 1
+    return hit / len(items)
+
+
 def grade(response, gold, mode: str = "lenient"):
     """Return (exact_hit, token_f1). Lenient recall grading with multi-alt gold support.
 
@@ -230,9 +272,10 @@ def run_locomo(path, limit, max_q=None, trace=None):
                 resp = f"<error: {e}>"
             ex, f1 = grade(resp, gold)
             _jm = grade_all(resp, gold)
+            _ir = gold_item_recall(gold, resp)
             results.append({"cat": qa.get("category"), "exact": ex,
                             "f1": f1, "q": q, "gold": gold,
-                            "resp": resp[:120], **_jm})
+                            "resp": resp[:120], "item_recall": _ir, **_jm})
             if trace is not None:
                 trace.add_case(
                     case_id=f"conv{si}_q{len(results)}",
@@ -247,6 +290,7 @@ def run_locomo(path, limit, max_q=None, trace=None):
                            # a miss cannot be attributed to retrieval,
                            # composition or the grader.
                            "gold_evidence": qa.get("evidence") or [],
+                           "item_recall": _ir,
                            "recall": getattr(engine, "_last_recall", None),
                            **_jm})
     return results
@@ -306,6 +350,12 @@ def summarize(name, results):
         if results and _k in results[0]:
             print(f"  judge {_m:11s}     : {sum(r[_k] for r in results) / n:.3f}")
     print(f"  Token-overlap F1       : {f1:.3f}")
+    # DIAGNOSTIC, not part of the score: content coverage on conjunctive set golds. The official
+    # judge requires the whole comma string in gold order, so it cannot see whether set retrieval
+    # improved at all (see gold_items()). Never quote this as the benchmark number.
+    _ir = [r["item_recall"] for r in results if r.get("item_recall") is not None]
+    if _ir:
+        print(f"  [diag] set-item recall   : {sum(_ir) / len(_ir):.3f}  (n={len(_ir)} conjunctive golds)")
     # per-category
     from collections import defaultdict
     byc = defaultdict(list)

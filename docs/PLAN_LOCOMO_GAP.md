@@ -532,6 +532,48 @@ sessions currently vanish. Measure it on the full set, not conv-0.
   Stage 2. Every stage after Stage 1 must also be scored on dialogues 1–2 (never inspected while
   developing), reported as an independent column.
 
+### 6.1 The official judge is blind to set answers — measured, with the number
+
+A LoCoMo set gold is a **conjunction** (`pottery, camping, painting, swimming`), but `_gold_alternatives`
+(`eval_longmem.py:58-71`) splits only on `;` and `. `, never on commas. So the official exact judge can
+score a set question **only** if the reply reproduces the whole comma string in the gold's order. Measured
+on the 154 graded rows:
+
+| quantity | value |
+|---|---|
+| rows whose gold is a ≥3-item conjunction | **17** |
+| of those, currently scored | **0** |
+| of those, gold order equals the order the items are first mentioned | **3** (5 are not chronological, 9 contain items not literally in the dialogue) |
+| conjunctive golds among the 78 misses | **14** (cat-1 8, cat-4 5, cat-3 1) |
+| official ceiling if every non-conjunctive miss were won | **0.909** (140/154) |
+| cat-1 ceiling (24 non-conjunctive) | **24/32** |
+
+Two consequences, both already applied:
+
+1. The cat-1 bar `≥ 16/32` stands — 16 of the 24 cat-1 misses are not format-locked — but **8 cat-1
+   misses cannot be won by any content improvement**, and a run that reports a cat-1 gain must show it
+   came from the non-conjunctive subset.
+2. Set work needs a metric that can see it: `gold_item_recall(gold, response)` (item coverage of a
+   conjunctive gold) is recorded per case and printed as `[diag] set-item recall`, **never** as the
+   benchmark number. Rewriting the official judge to accept item subsets would be grader-tuning and is
+   rejected; the diagnostic exists to decide whether to keep building, not to declare a win.
+
+### 6.2 First use of the diagnostic: the member-cap lift does not pay
+
+`RAVANA_SET_CAP` default 3 → 8, one arm, same commit (trace `20261221T172701Z_locomo_0cb4e64c`):
+
+* official: **76/154 → 76/154**, gained 0 / lost 0, every category identical;
+* 11 rows changed, all set answers, each with 1–2 extra clauses appended;
+* `[diag]` set-item recall on the 17 conjunctive golds: **0.235 → 0.284** (2 rows improve:
+  `Where has Melanie camped?` 0.33 → 1.00, `What activities has Melanie done with her family?` 0.17 → 0.33);
+* the added members are topically-adjacent clauses, not values (`"Summer Sounds"`, `They represent growth,
+  beauty…`).
+
+Verdict: the cap was the binding **blocker** but not the binding **constraint** — unblocking admits
+candidates that BM25 ranks as topical, because BM25 scores word overlap, not attribute-value identity.
+Default stays 3; the lift is re-measured after Stage 2's value-aware selection. This is the cleanest
+evidence in the plan for why Stage 2 must be slots rather than a wider window.
+
 ---
 
 ## 7. Order, effort, and what each stage buys
