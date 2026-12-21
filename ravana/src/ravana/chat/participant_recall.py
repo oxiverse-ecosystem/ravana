@@ -164,7 +164,29 @@ def _fallback_stem(w: str) -> str:
     if w.endswith("ly") and len(w) > 4:
         w = w[:-2]
     if w.endswith("e") and len(w) > 3:
-        w = w[:-1]
+        # Porter step-5a: strip final -e only when the stem before it has
+        # measure > 1, or measure == 1 and is not CVC.  Unconditional
+        # stripping shortened `life` -> `lif` and `move` -> `mov`, diverging
+        # from the NLTK PorterStemmer used in benchmark/CI environments.
+        _base = w[:-1]
+        _m, _i, _n = 0, 0, len(_base)
+        _seq = []
+        while _i < _n:
+            if _base[_i] in "aeiou":
+                _seq.append("V")
+                while _i < _n and _base[_i] in "aeiou":
+                    _i += 1
+            else:
+                _seq.append("C")
+                while _i < _n and _base[_i] not in "aeiou":
+                    _i += 1
+        for _a, _b in zip(_seq, _seq[1:]):
+            if _a == "V" and _b == "C":
+                _m += 1
+        _cvc = (len(_base) >= 3 and _base[-1] not in "aeiouwxy"
+                and _base[-2] in "aeiou" and _base[-3] not in "aeiou")
+        if _m > 1 or (_m == 1 and not _cvc):
+            w = _base
     return w
 
 

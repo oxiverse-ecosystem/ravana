@@ -1613,13 +1613,14 @@ class ReasoningMixin:
             when = f"{dt.day} {dt.strftime('%B %Y')}"
         except Exception:
             when = str(dt.date())
+        _mentioned = "you mentioned that around " + str(when)
         if sdt is not None and dt is not None:
             try:
                 _delta = (sdt.date() - dt.date()).days
                 sess_str = f"{sdt.day} {sdt.strftime('%B %Y')}"
                 _src = (source_text or "").lower()
                 if _delta == 0 and re.search(r"\bthis\s+week\b", _src):
-                    return (f"you mentioned that around {when} — "
+                    return (_mentioned + " — "
                             f"the week of {sess_str}.")
                 _wk = re.search(
                     r"\b(\d+|two|three|four|five|six|seven|eight|nine|ten|"
@@ -1633,24 +1634,24 @@ class ReasoningMixin:
                     if _nw is None and _wk.group(1).isdigit():
                         _nw = int(_wk.group(1))
                     if _nw and _nw >= 2 and abs(_delta - 7 * _nw) <= 1:
-                        return (f"you mentioned that around {when} — "
+                        return (_mentioned + " — "
                                 f"{_wk.group(1)} weekends before {sess_str}.")
                 if 1 <= _delta <= 6:
                     if dt.weekday() >= 5:
-                        return (f"you mentioned that around {when} — "
+                        return (_mentioned + " — "
                                 f"the weekend before {sess_str}.")
                     _wd = dt.strftime('%A').lower()
-                    return (f"you mentioned that around {when} — "
+                    return (_mentioned + " — "
                             f"the {_wd} before {sess_str}.")
                 if 7 <= _delta <= 10:
-                    return (f"you mentioned that around {when} — "
+                    return (_mentioned + " — "
                             f"the week before {sess_str}.")
                 if 11 <= _delta <= 17:
-                    return (f"you mentioned that around {when} — "
+                    return (_mentioned + " — "
                             f"two weeks before {sess_str}.")
             except Exception:
                 pass
-        return f"you mentioned that around {when}."
+        return _mentioned + "."
 
     def _answer_temporal_recall(self, user_input: str,
                                 subject: str) -> Optional[str]:
@@ -1944,12 +1945,12 @@ class ReasoningMixin:
                                     _yr = _sess.year - _numval
                                     _base = f"Since {_yr} — {_dur_out} now"
                                     if _act:
-                                        return f"{_base}; {_act}."
+                                        return _base + "; " + _act + "."
                                     return _base + "."
                                 except Exception:
                                     pass
                             if _been_q and _act:
-                                return f"{_dur_out}; {_act}."
+                                return _dur_out + "; " + _act + "."
                             return _dur_out
                     return _best_dur
             except Exception:
