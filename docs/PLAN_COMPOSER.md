@@ -66,7 +66,30 @@ unit test asserts the module contains no template string.
 **The composer loses to the unmodified engine**, twice, in two different selections. The cause is not the
 selection: it is upstream.
 
-### The ceiling, measured five times
+### The root cause: the golds are not transcript strings
+
+The decisive measurement, and the one that explains the plateau. Taking the entire conversation text and
+asking whether each gold item occurs in it **as a contiguous phrase**:
+
+| measure | value |
+|---|---|
+| gold items present verbatim anywhere in the whole conversation | **38/57 (67 %)** |
+| gold items absent entirely | 19/57 (33 %) |
+| questions where *every* item is a verbatim phrase | **8/17** |
+| therefore the maximum a perfect extractor could reach on these 17 | **47 % fully-correct** |
+
+The absent items are not extraction failures — they are not in the transcript in that form:
+`going to pride parades` (the turn says *went to a pride parade*), `participating in an art show`,
+`Her mentors`, `driven`, `her own journey`. Several are benchmark artifacts: `and friends` and
+`or playing the violin` are fragments of a longer clause that a comma/`and` splitter turned into gold
+"items". These labels are LLM-written summaries of multiple turns, and the judge demands an exact
+substring, so **a third of the target strings are unreachable by any string-matching system regardless of
+its extraction quality**, and 47 % is the ceiling for a perfect one.
+
+That reframes the whole exercise. The engine is not failing to find the items; the answer format asks it to
+reproduce a summary it was never given a copy of.
+
+### The candidate ceiling, measured six times
 
 | candidate source | item recall |
 |---|---|
