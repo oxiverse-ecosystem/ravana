@@ -2901,6 +2901,40 @@ class ParticipantRecall:
                 # (`pottery, camping, painting, swimming`), so a `"; "` join of whole clauses can never
                 # match it even when every item is right. The comma form is a format change only — it
                 # cannot fix a wrong member, and it must not lose a right one.
+                # §5a: the union must be of VALUES, not of clauses. Measured ceiling: 56/57 gold items
+                # of the 17 conjunction questions exist as noun phrases somewhere in the owner's own
+                # turns — so the members, not the format, are what a list answer needs.
+                if os.environ.get("RAVANA_SET_MODE", "clauses").lower() == "values":
+                    _vals: List[str] = []
+                    _seen_heads: set = set()
+                    _q_stems = {stem(w) for w in toks(low)}
+                    _pool_members = [best] + [rec_i for sc_i, _, rec_i in
+                                              scored[1:_set_cap + 2]
+                                              if sc_i >= 0.5 * best_s]
+                    _pool_members.sort(key=lambda rr: int(rr.get("session") or 0))
+                    for _rr in _pool_members:
+                        try:
+                            from ravana.chat.relation_extract import noun_candidates
+                            _cands = noun_candidates(str(_rr.get("text") or ""))
+                        except Exception:
+                            _cands = []
+                        for _pos, _ph in _cands:
+                            _w0 = [w for w in _ph.lower().split() if w not in STOP and len(w) > 2]
+                            if not _w0 or len(_w0) > 4:
+                                continue
+                            _hs = _w0[-1]
+                            if _hs in _q_stems or _hs in _seen_heads:
+                                continue
+                            _seen_heads.add(_hs)
+                            _vals.append(_ph)
+                    if len(_vals) >= 2:
+                        _vals = _vals[:_set_cap]
+                        self._ev("set_values", owner=owner, n_members=len(_vals),
+                                 n_considered=len(_pool_members), cap=_set_cap,
+                                 members=[v[:60] for v in _vals])
+                        _joined = ", ".join(_vals)
+                        return (_recenter_first_person(_joined, owner)
+                                if _third_person else _joined)
                 _fmt = os.environ.get("RAVANA_SET_FORMAT", "semicolon").lower()
                 if _fmt == "comma":
                     _vals = [s.strip().rstrip(".!?").strip() for s in selected if s and s.strip()]

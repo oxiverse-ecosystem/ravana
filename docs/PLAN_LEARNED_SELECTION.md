@@ -229,6 +229,27 @@ be acquired from the corpus RAVANA is specified to ingest (chat + internet), whi
 a scoring change. Until then no further selection work here can pay, and saying otherwise would be tuning
 against a ceiling.
 
+**Two more tests after that paragraph was written, both of which change it.**
+
+1. **The verb class is not the binding constraint.** Expanding the inventory with the engine's own
+   GloVe cache — seeds = first-person verbs, cut = the 60th percentile of the *seed-to-seed* cosine
+   distribution (0.524), candidates admitted only if the corpus also uses them in a first-person frame —
+   took 49 seeds to 88 admitted verbs and left recovery at **11/78, unchanged**.
+2. **The information is there; the extraction is not.** Unioning noun phrases over *all* of the owner's
+   turns reaches **56 of 57 gold items (98 %)** on the 17 conjunction questions. So the values exist in
+   the transcript; nothing in the engine can name them.
+
+Implementing the union as an answer (`RAVANA_SET_MODE=values`) made it worse: **75/154 vs 76**, 0 gained,
+**1 lost**, `[diag] set-item recall` 0.235 → 0.176, and the members are fragments (`It fun`, `hung`,
+`out together`). 15 answers fired; none was right.
+
+**The real blocker, now measured from four directions at once: the engine has no syntactic categories.**
+It cannot tell a noun from a verb from an adjective, so a stored sentence cannot be turned into
+(relation, value) — and every mechanism built on top inherits that: weights (3 nulls), relation classes
+(0/78 fire), verb inventory (11/78 with or without embedding expansion), value union (0 gained, 1 lost).
+The next capability to acquire is therefore a **learned noun class** (the same seed-and-expand method, but
+with determiners as the frame: `the X`, `a X`, `my X`), not another scoring or formatting change.
+
 What this plan no longer claims: that a learned relation extractor will make slots answerable on this
 benchmark. It will not, at 438 turns, and pretending otherwise would waste the next the session.
 
