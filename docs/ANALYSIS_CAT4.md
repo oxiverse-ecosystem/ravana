@@ -349,3 +349,40 @@ attributes, so they never appear in `features_weighted` — and the missing ~3.4
 11.24 and BM25's 7.81 must be one or more of them. **Routing those boosts through `_term()` is the next
 instrumentation step**, and it is a small, mechanical change that makes the whole scorer visible instead of
 half of it.
+
+## The six hidden boosts, now visible — and the override is quantified
+
+`PRED_BOOST`, `TYPE_BOOST`, `FOCUS_HEAD_BOOST`, `ECHO_BOOST`, `QUD_REPLY_BOOST` and `PURPOSE_BOOST` are now
+applied through `_term()`, so they appear in `features_weighted` like every other term. The change is
+**behaviour-preserving**: all three diagnostic cases score exactly as before (20.298 / 16.794 / 11.237),
+because `_term(name, type(self).X)` reproduces `s += self.X` when no coefficient file exists.
+
+What the full scorer actually looks like on the override cases:
+
+| case | score | composition |
+|---|---|---|
+| q101 | 20.298 | expansion 3.04 · **qud_reply 3.00** · **pred 2.50** · ctx_other 0.40 · class_weak 0.35 |
+| q114 | 16.794 | **qud_reply 3.00** · **pred 2.50** · triple_match 2.50 · expansion 0.96 · ctx_other 0.40 |
+| q146 | 11.237 | **qud_reply 3.00** · **pred 2.50** · expansion 1.99 · ctx_other 0.40 |
+
+**That is the override, quantified.** For q146 the winner's BM25 base is only ~3.3 while the turn that
+actually answers the question scores **7.81** under plain BM25 — the 7.5 points of `qud_reply + pred +
+expansion` carry a weak match over a strong one. Two authored constants (`QUD_REPLY_BOOST = 3.0`,
+`PRED_BOOST = 2.5`) are half of every such decision, and neither has any measurement behind it (the constant
+audit found no test or fitted value for either).
+
+### First measurement of `QUD_REPLY_BOOST`
+
+Zeroed through the (now correctly pathed) coefficient file and replayed on the 78 misses:
+
+| | exact | token F1 | changed |
+|---|---|---|---|
+| default (3.0) | 5/78 | 0.1534 | — |
+| 0.0 | 5/78 | **0.1538** | 4 improved, 3 worsened |
+
+Neutral — the adjacent-turn reward helps as often as it hurts on this probe. So it is **not** a knob to
+turn down blindly; the q146 failure is one of the three it costs. That is a useful negative: the case for
+changing the constant is not there, and the next attempt should target *what counts as an adjacent turn*
+(the QUD context bridge) rather than its weight.
+
+File deleted, defaults restored, 14 participant_recall tests green.

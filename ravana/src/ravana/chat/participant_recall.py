@@ -2767,20 +2767,20 @@ class ParticipantRecall:
                     _rec_words += [w.strip("'") for w in CONTENT.findall(
                         r["caption"].lower()) if w.strip("'") not in STOP]
                 if any(_word_forms(w) & pred_forms for w in _rec_words):
-                    s += self.PRED_BOOST
+                    s += _term("pred_boost", type(self).PRED_BOOST)
             # Answer-type congruence (Levelt 1989): a `who` question expects a
             # person-denoting name; a `what/which` question can be answered by
             # an explicit quoted title/entity.  Soft evidence, not a hard rule.
             if qtype == "person":
                 if _has_mid_proper_name(r["text"], _names | ({owner} if owner else set())):
-                    s += self.TYPE_BOOST
+                    s += _term("type_boost", type(self).TYPE_BOOST)
             elif title_q and _has_quoted_entity(r["text"]):
-                s += self.TYPE_BOOST
+                s += _term("type_boost", type(self).TYPE_BOOST)
             if (_focus_stem and _focus_stem in r_stems
                     and not title_q and not _quote_phrases):
-                s += self.FOCUS_HEAD_BOOST
+                s += _term("focus_head_boost", type(self).FOCUS_HEAD_BOOST)
             if purpose_q and _has_purpose_answer(r["text"]):
-                s += self.PURPOSE_BOOST
+                s += _term("purpose_boost", type(self).PURPOSE_BOOST)
             # QUD / adjacency-pair answer tracking (Roberts 2012; Schegloff &
             # Sacks 1973): a reply to a preceding question inherits evidence
             # (a) when the preceding question repeats topic terms of the
@@ -2795,7 +2795,7 @@ class ParticipantRecall:
                 if len(_prev) <= 6:
                     _shared_prev = r_stems & _prev
                     if _shared_prev:
-                        s += self.ECHO_BOOST
+                        s += _term("echo_boost", type(self).ECHO_BOOST)
                 # QUD predicate reprise: a follow-up question that re-asks
                 # the queried predicate (Rooth 1992 focus; Roberts 2012 QUD)
                 # and a reply that resolves its anaphoric/title referent is
@@ -2859,7 +2859,7 @@ class ParticipantRecall:
                     or (r.get("prev_question")
                         and (set(q_ctx) & set(r.get("prev_tk") or ()))))
                 if _qud_link:
-                    s += self.QUD_REPLY_BOOST
+                    s += _term("qud_reply_boost", type(self).QUD_REPLY_BOOST)
             if r["tk"]:
                 head0 = stem(r["tk"][0])[:5]
                 if any(len(v) > 3 and stem(v)[:5] == head0 for v in q):
