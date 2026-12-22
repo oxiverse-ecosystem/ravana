@@ -38,7 +38,7 @@ for _p in (_ROOT, os.path.join(_ROOT, "ravana", "src"), os.path.join(_ROOT, "scr
 DATA = os.path.join(_ROOT, "data", "benchmarks", "locomo", "locomo10.json")
 OUT = os.path.join(_ROOT, "data", "participant_recall_ranker.json")
 
-TERMS = ["expansion", "category_only", "class_weak", "triple_match", "identity_base",
+TERMS = ["bm_base", "expansion", "category_only", "class_weak", "triple_match", "identity_base",
          "identity_per_member", "pred_boost", "type_boost", "focus_head_boost", "echo_boost",
          "qud_ref_boost", "purpose_boost", "nbr_mass", "pair_hit", "ctx_hits", "hearsay_weight"]
 
@@ -149,6 +149,9 @@ def main() -> int:
     terms = [t.strip() for t in args.terms.split(",") if t.strip()]
     print(f"[fit] pairs train={len(train)} heldout={len(test)} (sessions held out: {sorted(held)})")
 
+    unknown = [t for t in terms if t not in TERMS]
+    if unknown:
+        raise SystemExit(f"unknown term(s) {unknown}; known: {TERMS}")
     weights = {k: 1.0 for k in TERMS}
     base_tr, base_te = evaluate(idx, train, weights), evaluate(idx, test, weights)
     print(f"[fit] warm start (all 1.0): train={base_tr:.3f} heldout={base_te:.3f}")
