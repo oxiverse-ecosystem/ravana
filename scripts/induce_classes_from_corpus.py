@@ -31,13 +31,18 @@ def norm(s):
 
 
 def induce_from_corpus(sch: CorpusSchema, min_pairs: int = 5, jaccard: float = 0.5,
-                       max_class_size: int = 60, top_frames: int = 1200
+                       max_class_size: int = 60, top_frames: int = 1200,
+                       metric: str = "jaccard"
                        ) -> Dict[str, Tuple[Set[str], Set[str]]]:
     frames = sorted(sch.pairs.items(), key=lambda kv: -sch.frame_count.get(kv[0], 0))[:top_frames]
     fv = {f: {v for v, c in d.items() if c >= min_pairs} for f, d in frames}
     fv = {f: vs for f, vs in fv.items() if 2 <= len(vs) <= 400}
     names = sorted(fv, key=lambda f: -len(fv[f]))
     # inverted index: only frames that SHARE a member are candidate siblings, otherwise this is O(F^2)
+    pmis: Dict[Tuple[str, str], float] = {}
+    for f in fv:
+        for v in fv[f]:
+            pmis[(f, v)] = sch.pmi(f, v)
     inv: Dict[str, Set[str]] = {}
     for f, vs in fv.items():
         for v in vs:
@@ -56,9 +61,25 @@ def induce_from_corpus(sch: CorpusSchema, min_pairs: int = 5, jaccard: float = 0
         for g in sorted(cand):
             if g in seen:
                 continue
-            inter = len(fv[f] & fv[g])
-            uni = len(fv[f] | fv[g]) or 1
-            if inter / uni >= jaccard:
+            shared = fv[f] & fv[g]
+            if not shared:
+                continue
+            if metric == "mi":
+                # weight shared members by how strongly each frame selects them: two frames belong to
+                # one class when their shared members are the ones both prefer, not merely the ones both
+                # happen to mention
+                if len(shared) < 2:
+                    continue
+                # cap the shared set: similarity is estimated, not integrated over thousands of terms
+                sh = sorted(shared, key=lambda v: -pmis.get((f, v), 0.0))[:50]
+                num = sum(min(pmis.get((f, v), 0.0), pmis.get((g, v), 0.0)) for v in sh)
+                den = sum(max(pmis.get((f, v), 0.0), pmis.get((g, v), 0.0)) for v in sh) or 1.0
+                sim = num / den
+            else:
+                if len(shared) < 1:
+                    continue
+                sim = len(shared) / (len(fv[f] | fv[g]) or 1)
+            if sim >= jaccard:
                 group.append(g)
                 seen.add(g)
         vals: Set[str] = set()
@@ -109,22 +130,24 @@ def main() -> int:
           f"lift {(thit / max(tfire, 1)) / max(tavg / V, 1e-9):.1f}x")
 
     best = None
-    for jac in (0.3, 0.5, 0.7):
+    for metric in ("jaccard", "mi"):
+      for jac in ((0.3, 0.5, 0.7) if metric == "jaccard" else (0.2, 0.4, 0.6)):
         for mp in (3, 5, 10):
             for cap in (25, 60):
-                cl = induce_from_corpus(sch, min_pairs=mp, jaccard=jac, max_class_size=cap)
+                cl = induce_from_corpus(sch, min_pairs=mp, jaccard=jac, max_class_size=cap,
+                                        metric=metric)
                 if not cl:
                     continue
                 fire, hit, avg, lf = lift(cl, base)
-                row = (lf, len(cl), fire, hit, avg, jac, mp, cap)
+                row = (lf, len(cl), fire, hit, avg, jac, mp, cap, metric)
                 if best is None or lf > best[0]:
                     best = row
                 if lf >= 10:
-                    print(f"  jac={jac} min_pairs={mp} cap={cap}: classes {len(cl):4d} "
+                    print(f"  {metric} jac={jac} min_pairs={mp} cap={cap}: classes {len(cl):4d} "
                           f"fire {fire:3d} covered {hit:3d} avg {avg:5.0f} lift {lf:5.1f}x")
     if best:
-        lf, ncl, fire, hit, avg, jac, mp, cap = best
-        print(f"BEST corpus-induced: jac={jac} min_pairs={mp} cap={cap} classes={ncl} "
+        lf, ncl, fire, hit, avg, jac, mp, cap, metric = best
+        print(f"BEST corpus-induced: {metric} jac={jac} min_pairs={mp} cap={cap} classes={ncl} "
               f"fire={fire}/154 covered={hit} avg={avg:.0f} lift={lf:.1f}x")
     return 0
 

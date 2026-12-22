@@ -219,6 +219,14 @@ class that contains everything:
 | induced from the CORPUS, best of 18 settings (322 classes) | 30/154 | 6 | 18 | **12.0×** |
 | conversation, loosest settings (359 classes) | 149/154 | 88 | 441 | 1.4× |
 
+**MI weighting was implemented and is not usable at this scale.** Replacing plain Jaccard with a
+mutual-information similarity over shared members (two frames are one class when their shared members are
+the ones both *prefer*) runs for over ten minutes per configuration even after precomputing every
+`pmi(frame, value)` and capping the shared set at 50 members, and at `top_frames=300` it degenerates to zero
+classes because the highest-frequency frames all exceed the size cap. Two data points and one runtime
+finding are worth more than a third grid search: the metric does not pay for its cost here, and the
+replacement path needs a bigger corpus and a cheaper similarity, not a smarter one.
+
 Lift is computed against the same denominator throughout (1,082 distinct conversation stems). The
 corpus-scale induction (`scripts/induce_classes_from_corpus.py`, clustering the frame→member matrix the
 schema already holds, with an inverted index so it is not O(F²)) is **better than the conversation's
