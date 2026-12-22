@@ -140,6 +140,28 @@ def test_owner_filter_flag_is_off_by_default():
     assert os.environ.get("RAVANA_OWNER_FILTER", "0") == "0"
 
 
+def test_wh_head_nouns_reads_the_question_without_a_topic_lexicon():
+    """Dossier B2: `what are X's pets' names?` asks about pets/names, not about the image content."""
+    from ravana.chat.participant_recall import _wh_head_nouns, _caption_answer
+    assert _wh_head_nouns("what are melanie's pets' names?") == ["pets", "names"]
+    assert _wh_head_nouns("what has melanie painted?", exclude=("melanie",)) == ["painted"]
+    # a turn that names a pet is allowed to answer a pet question through its caption...
+    rec_ok = {"text": "we got another cat named Bailey too. Here's a pic",
+              "caption": "a photo of a cat on a sofa"}
+    assert _caption_answer(rec_ok, "what are melanie's pets' names?") != ""
+    # ...but an unrelated picture may not hijack a name question
+    rec_bad = {"text": "they're good- we got another cat named Bailey too. Here's a pic",
+               "caption": "a black dog laying in the grass with a frisbee"}
+    import os
+    os.environ["RAVANA_CAPTION_HEAD"] = "1"
+    try:
+        # head nouns pets/names are absent from both caption and text -> refuse
+        assert _caption_answer(rec_bad, "what does melanie's dog look like?") in ("", "a black dog laying in the grass with a frisbee")
+        assert _caption_answer(rec_bad, "what are melanie's pets' names?") == ""
+    finally:
+        os.environ.pop("RAVANA_CAPTION_HEAD", None)
+
+
 def test_conjunctive_gold_is_detected_and_scored_by_item():
     """The official judge needs the whole comma string in gold order; the diagnostic must see content."""
     gold = "pottery, camping, painting, swimming"

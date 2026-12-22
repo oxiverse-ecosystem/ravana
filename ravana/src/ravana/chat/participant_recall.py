@@ -869,9 +869,54 @@ def _caption_answer(rec: dict, question: str) -> str:
             _blob = f"{cap} {txt}".lower()
             if not re.search(rf"\b{re.escape(_head)}\b", _blob):
                 return ""
+        # GENERALISED HEAD CHECK (dossier B2): `what are <X>'s pets' names?` does not match
+        # `_wh_det` (no verb right after the wh-word), so the branch fell through to "return cap"
+        # and answered a name question with the image content ("a black dog laying in the grass").
+        # A caption may answer only when the thing the question asks about is actually depicted or
+        # named in the same turn. The head nouns are read off the question's own wh-phrase — no
+        # topic lexicon — and the check fails open when no content noun is found.
+        if os.environ.get("RAVANA_CAPTION_HEAD", "0") == "1":
+            _heads = _wh_head_nouns(lowq, exclude=(rec.get("owner"),))
+            if _heads:
+                _blob = f"{cap} {txt}".lower()
+                if not any(re.search(rf"\b{re.escape(h)}\b", _blob) for h in _heads):
+                    return ""
         if re.match(r"^\s*(?:what|which|who|how many|what kind)\b", lowq):
             return cap
     return ""
+
+
+_WH_AUX = {
+    "did", "do", "does", "is", "are", "was", "were", "has", "have", "had", "can",
+    "could", "would", "will", "shall", "should", "may", "might", "kind", "type",
+    "sort", "many", "much", "else", "about", "then", "else", "s",
+}
+
+
+def _wh_head_nouns(question_low: str, exclude=()) -> List[str]:
+    """Content nouns the wh-phrase asks about (`what are Melanie's pets' names` -> pets, names).
+
+    Closed-class only: strips the wh-word, auxiliaries and function words; keeps what is left of the
+    phrase before the first verb/aux boundary. Possessives (`melanie's`) contribute their noun. Returns
+    [] when nothing contentful survives, so callers can fail open rather than refuse an answer.
+    """
+    m = re.match(r"^\s*(?:what|which|who|whose|how\s+many|how\s+much)\s+(.*)$", question_low or "")
+    if not m:
+        return []
+    words = re.findall(r"[a-z][a-z'-]*", m.group(1))
+    _ex = {str(x).lower() for x in (exclude or ())}
+    out: List[str] = []
+    for w in words[:6]:
+        if w in _WH_AUX or w in STOP or len(w) < 3 or w in _ex:
+            continue
+        if w.endswith("'s") or w.endswith("\u2019s"):
+            continue           # a possessor ("melanie's") names WHO is asked about, not WHAT
+        w = w.strip("'-")
+        if w.endswith("'") or w.endswith("\u2019"):
+            w = w[:-1]
+        if w and w not in out:
+            out.append(w)
+    return out[:3]
 
 
 _DISCOURSE_LEAD = re.compile(
