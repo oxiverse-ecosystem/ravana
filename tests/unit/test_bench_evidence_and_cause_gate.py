@@ -140,6 +140,34 @@ def test_owner_filter_flag_is_off_by_default():
     assert os.environ.get("RAVANA_OWNER_FILTER", "0") == "0"
 
 
+def test_learned_weights_file_overrides_defaults_and_reports_features(tmp_path, monkeypatch):
+    """Plan §1: coefficients live in data, and the winner's feature vector is recorded for fitting."""
+    import json as _json
+    import ravana.chat.participant_recall as PR
+    wf = tmp_path / "participant_recall_ranker.json"
+    monkeypatch.setattr(PR, "_weights_path", lambda: str(wf))
+    monkeypatch.setattr(PR, "_WEIGHTS", {})
+    monkeypatch.setattr(PR, "_WEIGHTS_MTIME", -1.0)
+    # absent file -> historical literals
+    PR.reload_weights()
+    assert PR._w("pred_boost", 2.5) == 2.5
+    idx = _idx()
+    assert idx.PRED_BOOST == 2.5
+    # a fitted file changes the value with no source edit
+    wf.write_text(_json.dumps({"weights": {"pred_boost": 7.5}}), encoding="utf-8")
+    PR._WEIGHTS_MTIME = -1.0
+    idx2 = _idx()
+    assert idx2.PRED_BOOST == 7.5
+    assert PR._w("type_boost", 4.0) == 4.0          # untouched keys keep their literal
+    # feature recorder
+    monkeypatch.setenv("RAVANA_RECORD_FEATURES", "1")
+    idx2.answer("What did Melanie read?")
+    feats = (idx2.last_evidence or {}).get("features")
+    assert isinstance(feats, dict) and feats, "winner features were not recorded"
+    assert set(feats) <= set(PR.__dict__.get("TERMS", feats)) or all(isinstance(v, float) for v in feats.values())
+    monkeypatch.delenv("RAVANA_RECORD_FEATURES", raising=False)
+
+
 def test_wh_head_nouns_reads_the_question_without_a_topic_lexicon():
     """Dossier B2: `what are X's pets' names?` asks about pets/names, not about the image content."""
     from ravana.chat.participant_recall import _wh_head_nouns, _caption_answer

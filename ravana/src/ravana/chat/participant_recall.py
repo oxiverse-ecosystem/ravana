@@ -30,6 +30,7 @@ what a QUESTION WORD means; answers are always spans from the store).
 """
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -40,6 +41,46 @@ where why how which did do does is are was were has have had will would can coul
 i me my we our they their he she it its this that these those be been being there here
 her hers him his them during
 """.split())
+
+# ── learned ranker weights (plan §1: feature/coefficient split) ──────────────
+# Every additive term in the selection score is multiplied by a coefficient that
+# lives in DATA, not in this file. Missing file or missing key -> the historical
+# literal, so an absent file reproduces the old scorer exactly (w=1.0 is an exact
+# float multiply, and the terms are added in the same order). The coefficients
+# are fitted from the stream's own label-free signals by
+# scripts/learn_ranker_weights.py; nothing here decides them.
+_WEIGHTS: Dict[str, float] = {}
+_WEIGHTS_MTIME: float = -1.0
+
+
+def _weights_path() -> str:
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    return os.path.join(root, "data", "participant_recall_ranker.json")
+
+
+def reload_weights() -> None:
+    """(Re)load fitted coefficients if the file changed. Cheap: one stat per answer()."""
+    global _WEIGHTS, _WEIGHTS_MTIME
+    try:
+        p = _weights_path()
+        mt = os.path.getmtime(p)
+        if mt == _WEIGHTS_MTIME:
+            return
+        with open(p, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        _WEIGHTS = {str(k): float(v) for k, v in (raw.get("weights") or raw).items()
+                    if isinstance(v, (int, float))}
+        _WEIGHTS_MTIME = mt
+    except Exception:
+        _WEIGHTS = {}
+        _WEIGHTS_MTIME = -1.0
+
+
+def _w(name: str, default: float) -> float:
+    """Coefficient for a score term: fitted value if present, else the literal."""
+    v = _WEIGHTS.get(name)
+    return default if v is None else v
+
 
 ATTRS: Dict[str, Tuple[set, set]] = {
     "activity": ({"activity", "activities", "hobby", "hobbies", "partake", "pastime",
@@ -1608,6 +1649,22 @@ class ParticipantRecall:
     FOCUS_HEAD_BOOST = 4.0
     ECHO_BOOST = 1.5
     QUD_REF_BOOST = 0.5
+
+    def _bind_learned_weights(self) -> None:
+        """Let fitted coefficients override the class-level defaults (plan §1).
+
+        Called from __init__ and from answer() so a freshly fitted file takes
+        effect without a restart. Instance attributes shadow the class ones, and
+        with no file the values are identical to the class body.
+        """
+        reload_weights()
+        self.PRED_BOOST = _w("pred_boost", type(self).PRED_BOOST)
+        self.TYPE_BOOST = _w("type_boost", type(self).TYPE_BOOST)
+        self.FOCUS_HEAD_BOOST = _w("focus_head_boost", type(self).FOCUS_HEAD_BOOST)
+        self.ECHO_BOOST = _w("echo_boost", type(self).ECHO_BOOST)
+        self.QUD_REF_BOOST = _w("qud_ref_boost", type(self).QUD_REF_BOOST)
+        self.PURPOSE_BOOST = _w("purpose_boost", type(self).PURPOSE_BOOST)
+        self.HEARSAY_WEIGHT = _w("hearsay_weight", type(self).HEARSAY_WEIGHT)
     QUD_REPLY_BOOST = 3.0
     HEARSAY_WEIGHT = 0.7
     PURPOSE_BOOST = 5.0
@@ -1627,6 +1684,9 @@ class ParticipantRecall:
         # not be shown to fire. Written at every return of `answer()`; copied
         # into `engine._last_recall` by `_participant_recall_answer`.
         self.last_evidence: Dict[str, object] = {}
+        # Fitted coefficients (data/participant_recall_ranker.json) shadow the
+        # class-level defaults from construction on; absent file = class values.
+        self._bind_learned_weights()
 
     def _ev(self, branch: str, **kw) -> None:
         """Record the answering branch and its evidence. Never raises."""
@@ -2154,6 +2214,7 @@ class ParticipantRecall:
         return None
 
     def answer(self, question: str) -> Optional[str]:
+        self._bind_learned_weights()
         if not self.records:
             self._ev("empty_index")
             return None
@@ -2293,6 +2354,21 @@ class ParticipantRecall:
             r"view|define|feel|think|perceive|call|regard)\b", low))
 
         scored = []
+        # ── learned-ranker feature recorder (plan §1/§3) ────────────────────
+        # Each additive score term is applied through _term(), which (a) scales
+        # it by its FITTED coefficient and (b) records the term's own value when
+        # RAVANA_RECORD_FEATURES=1. The recorded vectors are what
+        # scripts/learn_ranker_weights.py fits against label-free pairs taken
+        # from the stream, so no coefficient has to be authored here.
+        _rec_feats = os.environ.get("RAVANA_RECORD_FEATURES", "0") == "1"
+        _feat_cur: Dict[str, float] = {}
+        _feat_by_rec: Dict[int, Dict[str, float]] = {}
+
+        def _term(name: str, default: float, x: float = 1.0) -> float:
+            if _rec_feats:
+                _feat_cur[name] = _feat_cur.get(name, 0.0) + float(x)
+            return _w(name, default) * x
+
         _anaphor_re = re.compile(
             r"\b(i|me|my|mine|we|us|our|ours|you|your|yours|he|she|him|her|"
             r"his|hers|it|its|they|them|their|theirs|that|this|those|these|"
@@ -2362,21 +2438,22 @@ class ParticipantRecall:
             # Johnson 1993; Levelt 1989).
             if category_only and not (r_stems & class_members):
                 continue
+            _feat_cur.clear()
             s = bm.score(q, i) if q else 0.0
             if q_exp:
-                s += 0.45 * bm.score(q_exp, i)
+                s += _term("expansion", 0.45, bm.score(q_exp, i))
             if _quote_phrases:
                 if _quote_bound(r):
-                    s += 8.0
+                    s += _term("quote_bound", 8.0)
                 else:
-                    s *= 0.5
+                    s *= _w("quote_penalty", 0.5)
             if _q_habitual and _is_habitual_text(r.get("text") or ""):
-                s += 5.0
+                s += _term("habitual", 5.0)
             if owner and i >= len(own):
                 s *= self.HEARSAY_WEIGHT       # hearsay about her is weaker evidence
             if klass and any(st in class_members for st in r_stems):
                 if category_only:
-                    s += 3.0        # category membership is the whole criterion
+                    s += _term("category_only", 3.0)   # category membership is the whole criterion
                     if klass == "identity":
                         # Self-attributed identity ("I am a transgender
                         # woman", "my own journey as a transgender woman") is
@@ -2395,19 +2472,20 @@ class ParticipantRecall:
                             re.I)
                         for _cl in _split_answer_clauses(r.get("text") or ""):
                             if _attr_re.search(_cl.lower()):
-                                s += 4.0 + 0.5 * len(
-                                    class_members & {stem(w) for w in toks(_cl)})
+                                s += _term("identity_base", 4.0) + _term(
+                                    "identity_per_member", 0.5,
+                                    len(class_members & {stem(w) for w in toks(_cl)}))
                                 break
                 elif set(q) & r_stems:
                     # Attribute class is a weak tie-breaker only: unmeasured
                     # category membership (+1.5) let a generic clause beat a
                     # reply that answered via the preceding question (i.e.
                     # "What's your favorite book?" -> "I loved Becoming Nicole").
-                    s += 0.35
+                    s += _term("class_weak", 0.35)
             # Situation-model triple match boost
             for ag, rel, _val in r.get("triples") or ():
                 if ag == target_agent and (not klass or rel == klass or target_agent != owner):
-                    s += 2.5
+                    s += _term("triple_match", 2.5)
                     break
             # Predicate agreement (question focus; Rooth 1992): the queried
             # relation (recommend, perform, ...) is evidence in a turn even if
@@ -2455,7 +2533,7 @@ class ParticipantRecall:
                         and _quote_phrases and _quote_bound(r)):
                     _pf_stems = {stem(f) for f in pred_forms}
                     if _pf_stems & _prev:
-                        s += 4.0
+                        s += _term("deictic_present", 4.0)
             # Centering-Theory discourse context bridge (Grosz et al. 1995):
             # if this clause contains an anaphor or follows a prompt, let
             # the preceding turn's salient tokens bridge the topic.
@@ -2464,7 +2542,7 @@ class ParticipantRecall:
                 _nbr_hits = (set(q_ctx) | set(q_exp)) & _nbr_tk
                 if _nbr_hits:
                     _nbr_mass = sum(bm.idf.get(t, 1.0) for t in _nbr_hits)
-                    s += 0.55 * _nbr_mass
+                    s += _term("nbr_mass", 0.55, _nbr_mass)
                 # Situation-model integration across the joint adjacency pair
                 # (Zwaan & Radvansky 1998 construction-integration; Clark &
                 # Brennan 1991 grounding): answers distributed across two
@@ -2473,7 +2551,7 @@ class ParticipantRecall:
                 _pair_hits = ((set(q) | set(q_exp))
                               & (r_stems | _nbr_tk)) - {""}
                 if len(_pair_hits) >= 2:
-                    s += 2.5 * len(_pair_hits)
+                    s += _term("pair_hit", 2.5, len(_pair_hits))
             _ctx_tk = set(r.get("ctx_tk") or ())
             _ctx_qud = bool(r.get("ctx_qud"))
             if q_ctx and _ctx_tk:
@@ -2491,11 +2569,12 @@ class ParticipantRecall:
                     if _ctx_qud and _has_disc_anaphor:
                         s += self.CTX_IDF_W * _ctx_mass
                     elif _has_anaphor:
-                        s += 0.35 * _hits_n
+                        s += _term("ctx_hits", 0.35, _hits_n)
                     else:
-                        s += (0.7 if _ctx_qud else 0.25) * min(_hits_n, 4)
+                        s += (_term("ctx_qud_strong", 0.7, min(_hits_n, 4)) if _ctx_qud
+                              else _term("ctx_qud_weak", 0.25, min(_hits_n, 4)))
                     if _ctx_qud and _has_anaphor and _direct:
-                        s += 0.4
+                        s += _term("ctx_other", 0.4)
             if _ctx_qud:
                 # Answer-position prior under QUD (Stalnaker 1978; Roberts
                 # 2012): a declarative reply immediately following a question
@@ -2513,7 +2592,7 @@ class ParticipantRecall:
             if r["tk"]:
                 head0 = stem(r["tk"][0])[:5]
                 if any(len(v) > 3 and stem(v)[:5] == head0 for v in q):
-                    s += 2.5         # the asked verb is this clause's PREDICATE
+                    s += _term("relation_predicate", 2.5)   # the asked verb is this clause's PREDICATE
             # Mixed turns (acknowledgement + question) are solicitations, not
             # answers: if the query content matches only the interrogative
             # clause and the declarative part carries none of it, the turn is
@@ -2526,7 +2605,9 @@ class ParticipantRecall:
                     if not _is_interrogative_clause(c))
                 _decl_stems = {stem(w) for w in toks(_decl)}
                 if not (set(q) & _decl_stems):
-                    s *= 0.25
+                    s *= _w("nondeclarative", 0.25)
+            if _rec_feats:
+                _feat_by_rec[id(r)] = dict(_feat_cur)
             scored.append((s, len(r["text"]), r))
         if not scored:
             return None
@@ -2602,6 +2683,7 @@ class ParticipantRecall:
             winner_said_by=str(best.get("owner") or ""),
             captioned=bool(best.get("caption")),
             owner_promoted=_owner_promoted,
+            features=(_feat_by_rec.get(id(best)) if _rec_feats else None),
         )
         if best_s < _floor:
             self._ev("below_floor", owner=owner, best_s=round(float(best_s), 3),
