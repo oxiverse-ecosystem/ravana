@@ -145,30 +145,85 @@ class SetComposer:
             return 0.0
         return len(ta & tb) / len(ta | tb)
 
-    def select(self, question: str, cands: Dict[str, Dict[str, float]], k: int = 8) -> List[str]:
+    def _patches(self, items: List[str], theta: float = 0.5) -> List[List[str]]:
+        """Cluster candidates into semantic patches (Hills et al. 2015: patches are discovered FROM the
+        candidate set, never imposed by a taxonomy)."""
+        seen: Set[str] = set()
+        out: List[List[str]] = []
+        for it in items:
+            if it in seen:
+                continue
+            stack, group = [it], []
+            seen.add(it)
+            while stack:
+                cur = stack.pop()
+                group.append(cur)
+                for other in items:
+                    if other in seen:
+                        continue
+                    if self._sim(cur, other) >= theta:
+                        seen.add(other)
+                        stack.append(other)
+            out.append(group)
+        return out
+
+    def select(self, question: str, cands: Dict[str, Dict[str, float]], k: int = 8,
+               switch_budget: int = 4) -> List[str]:
+        """Competitive selection with patches and switching.
+
+        Mirrors the described mechanism rather than a fixed scan: candidates are grouped into patches by
+        mutual similarity, patches are visited in order of their best remaining item (the SWITCH), and
+        inside a patch items compete with graded inhibition from what has already been emitted (Usher &
+        McClelland 2001) plus output-position decay, so a long list does not drift.
+        """
         if not cands:
             return []
         last = max((d["last"] for d in cands.values()), default=1.0) or 1.0
-        scored: List[Tuple[float, str]] = []
+        rel: Dict[str, float] = {}
         for c, d in cands.items():
-            rel = (self.weights["schema"] * self.type_score(question, c)
-                   + self.weights["recency"] * (d["last"] / last)
-                   + self.weights["support"] * math.log1p(d["support"]))
-            if rel > 0:
-                scored.append((rel, c))
-        scored.sort(key=lambda x: -x[0])
-        chosen: List[str] = []
-        while scored and len(chosen) < k:
-            best_i, best_val = -1, -1e9
-            for i, (rel, c) in enumerate(scored):
-                pen = max((self._sim(c, ch) for ch in chosen), default=0.0)
-                val = rel - self.weights["redundancy"] * pen
-                if val > best_val:
-                    best_i, best_val = i, val
-            if best_i < 0 or best_val <= 0:
+            rel[c] = (self.weights["schema"] * self.type_score(question, c)
+                      + self.weights["recency"] * (d["last"] / last)
+                      + self.weights["support"] * math.log1p(d["support"]))
+        ranked = sorted((c for c in cands if rel[c] > 0), key=lambda c: -rel[c])
+        if not ranked:
+            return []
+        patches = self._patches(ranked)
+        emitted: List[str] = []
+        heads: Set[str] = set()
+        switches = 0
+        while len(emitted) < k:
+            live_patches = [p for p in patches if any(c not in emitted for c in p)]
+            if not live_patches:
                 break
-            chosen.append(scored.pop(best_i)[1])
-        return chosen
+            if switches >= switch_budget:
+                break
+            best_patch = max(live_patches,
+                             key=lambda p: max(rel.get(c, 0.0) for c in p if c not in emitted))
+            switches += 1
+            while len(emitted) < k:
+                live: List[Tuple[float, str]] = []
+                for c in best_patch:
+                    if c in emitted:
+                        continue
+                    head = c.split()[-1] if c.split() else c
+                    if head in heads:      # identity tier: the same thing said twice
+                        continue
+                    inhib = sum(self._sim(c, e) for e in emitted)
+                    val = (rel.get(c, 0.0)
+                           - self.weights["redundancy"] * inhib
+                           - 0.01 * len(emitted))
+                    live.append((val, c))
+                if not live:
+                    break
+                live.sort(key=lambda x: -x[0])
+                val, pick = live[0]
+                if val <= 0:
+                    break
+                emitted.append(pick)
+                heads.add(pick.split()[-1] if pick.split() else pick)
+                if rel.get(pick, 0.0) <= 0:
+                    break
+        return emitted
 
     # ---- stage 4: realisation ------------------------------------------------------------------
     @staticmethod

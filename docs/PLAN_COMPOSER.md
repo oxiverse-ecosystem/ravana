@@ -1,0 +1,137 @@
+# Plan: a no-LLM composer for multi-item answers
+
+Status as of 2026-12-22. Implementation: `ravana/src/ravana/chat/composer.py` (10 unit tests,
+`tests/unit/test_composer.py`). Grounding: `docs/BRAIN_COMPOSITION.md` (694 lines, cited) and
+`docs/LEARNED_MORPHOLOGY.md` (717 lines, cited). Every number below is measured on the same 78 misses and
+the same replay snapshot; nothing is projected.
+
+---
+
+## 1. What the composer is for, stated as a failure
+
+LoCoMo's category-1 questions want **set answers** — "what activities does Melanie partake in?" with a gold
+like `painting, camping, hiking, swimming, shopping`. The engine answers with one retrieved turn. Every
+mechanism in `PLAN_LEARNED_SELECTION.md` was measured against those questions and none moved them: ranking
+(recurrence 4/57 items, corpus schema 8/57), extraction (noun runs 33 %, + predicates 37 %, + learned
+morphological closure 40 %), quoting retrieved turns (23 % strict at breadth 8, 39 % at breadth 20), and
+artificially restricting candidates to the retrieved turns (5–7 %). **Fully-correct: 0/17 in every single
+configuration.** This document is the plan for the subsystem that is supposed to change that, and the record
+of the first implementation failing to.
+
+## 2. The mechanism, from the brain research
+
+`BRAIN_COMPOSITION.md` argues composition is four dissociable operations, each with a measured neural
+signature, and that a system which collapses them into "rank and print" reproduces none:
+
+| operation | brain evidence | what it constrains |
+|---|---|---|
+| **patch generation** | Hills, Jones & Todd (2012, *Psych Rev* 119:431); Hills, Todd & Jones (2015, *TopiCS* 7:513) — retrieval is a foraging walk over semantic space that stays inside a patch and then switches | items must be grouped by mutual similarity discovered *from the candidate set*, never imposed by a taxonomy |
+| **switching** | Troyer, Moscovitch & Winocur (1997, *Neuropsychology* 11:138); Troyer (2000); Unsworth, Spillers & Brewer (2011, *QJEP* 64:447); Hirshorn & Thompson-Schill (2006, *Neuropsychologia* 44:2547) — switching is a distinct component with its own budget, LIFG-localised | a *budgeted* switch between patches, not a single sorted scan |
+| **selection under competition** | Usher & McClelland (2001, *Psych Rev* 108:550) leaky competing accumulators; Anderson & Bjork (1994) inhibition taxonomy; Roediger & Schmidt (1980, *JEP:HLM* 6:91) output interference | graded inhibition from already-emitted items plus position decay, not a hard cut-off |
+| **formulation** | Levelt, Roelofs & Meyer (1999, *BBS* 22:1); Kempen & Hoenkamp (1987, *Cog Sci* 11:201) — a procedural grammar realises an elliptical answer with conjunction reduction; Dell (1986) | realisation as morphology + conjunction reduction over selected values, no stored sentences |
+| **typing** | Resnik (1996, *Cognition* 61:127) — selectional preference *is* PMI between predicate and argument class; Ghosh & Gilboa (2014, *Neuropsychologia* 53:104) — a schema is a slot with an embedded set of response options; Renoult et al. (2012, *TiCS* 16:550) personal semantics | the frame→value PMI table already built in `corpus_schema.py` is the right primitive, not an approximation of one |
+
+The plan therefore is: **frame-typed candidate generation → patch clustering → budgeted switching →
+graded competitive selection → morphological realisation.** Implemented in that shape.
+
+## 3. The algorithm as built
+
+```
+compose(question, owner_records):
+  frames   = content words of the question
+  cands    = value_phrases(owner turns) ∪ derivational closure(corpus-attested stems/tails)
+  rel[c]   = w_schema * max_f PMI(f, c) + w_recency * recency(c) + w_support * log1p(support(c))
+  patches  = connected components of cands under token-overlap similarity >= 0.5
+  while items < k and switches < budget:
+      p = patch with the best remaining rel          # SWITCH (Troyer 1997; Unsworth 2011)
+      inner: pick by rel - w_red * Σ sim(c, emitted)  # lateral inhibition (Usher & McClelland 2001)
+                  - 0.01 * len(emitted)               # output-position decay (Roediger & Schmidt 1980)
+      stop inner when the best value <= 0
+  realise: join with the separator the CORPUS's enumeration statistics prefer
+```
+
+Coefficients live in `data/composer_weights.json` when a fit exists and default to 1.0 otherwise, the same
+discipline as `participant_recall._w` — an unfitted tree reproduces the hand-set behaviour exactly, so a
+comparison measures learning rather than a different feature set. No item list, no answer template, and a
+unit test asserts the module contains no template string.
+
+## 4. What was measured, and the gate it failed
+
+| configuration | item coverage (of 57) | token F1 (n=17) |
+|---|---|---|
+| engine today (replay answers) | — | **0.132** |
+| composer, first build | 4/57 (7 %) | 0.075 |
+| composer, patch/switch/inhibition build | 2/57 (4 %) | 0.071 |
+
+**The composer loses to the unmodified engine**, twice, in two different selections. The cause is not the
+selection: it is upstream.
+
+### The ceiling, measured five times
+
+| candidate source | item recall |
+|---|---|
+| noun runs (`value_phrases`) | 19/57 (33 %) |
+| + predicate phrases (induced verb inventory) | 21/57 (37 %) |
+| + learned derivational closure (corpus-attested tails) | 23/57 (40 %) |
+| direct `-ing` nominals from the owner's own turns | 23/57 (40 %) |
+| + external activity vocabulary learned from PersonaChat (271 types) | **10/57 (18 %)** — worse |
+
+Five independent candidate sources converge on **40 %**, and filtering by a type vocabulary learned from
+conversational text *lowers* recall. That is the finding of this round, and the research predicted it:
+`BRAIN_COMPOSITION.md` §5 lists "salience selection — nine activities attested, gold lists four" as a hard
+precision ceiling around **0.45** that no threshold tuning removes, and instructs that the cap be reported
+rather than tuned toward.
+
+### Why the morphology route did not rescue it
+
+`LEARNED_MORPHOLOGY.md` supplies a six-stage induction design (suffix-array affix discovery, paradigm
+clusters, minimal-generalisation morphophonology, confidence-gated application) and its own honest
+expectation: derivable items are recoverable, but **denominal and zero-derived activity nominals (`pottery`,
+`photography`, `gardening`) have no derivational relation to any verb in their sentence** and are unreachable
+by affix learning. Measured here, the closure that the design produces buys +4 items (33 % → 40 %), not the
++25 points the gap needs. The brief's `-ing`-is-four-categories warning also held: the top frequency-ranked
+`-ing` forms in Wikipedia are `during`, `morning`, `building`, `being` — none of them activities.
+
+## 5. What a composer must have to beat the engine — the plan going forward
+
+The subsystem is correct in shape and starved in input. Three changes would give it something to compose
+from, in increasing cost:
+
+1. **Ingest-time predicate slots with the frame as the primary extractor** (not the parser).
+   `LEARNED_MORPHOLOGY.md` measured the exact failure of verb gates: `garden` 5/2599, `fishing` 1.8 %
+   against a 7.5 % base rate, i.e. denominal activities are invisible to them. The replacement is a
+   closed-class carrier frame (`go V-ing`, `take up X`, `into X`, `keen on X`) whose carriers are *learned*
+   from a conversational corpus by -ing-complement rate — 71 carriers were learned from Wikipedia and were
+   junk (`rudyard`, `giscard`), which is why the register matters and PersonaChat (267 MB, on disk) is the
+   corpus to learn them from. Gate: pool recall ≥ 60 % of 57.
+2. **A larger memory per person.** LoCoMo gives each speaker ~220 turns; the golds include items stated
+   once, obliquely, in another session. Nothing in a 220-turn sample can distinguish a stated-once fact
+   from a never-stated one. This is the honest reason a 40 % ceiling looks structural.
+3. **A no-LLM realisation grammar.** Kempen & Hoenkamp (1987) is the existence proof that a hand-written
+   procedural grammar can produce elliptical answers with conjunction reduction; implementing one over the
+   selected values is weeks of work and only worth it once (1) and (2) deliver candidates. Today the
+   realisation path is a separator, and that is the correct amount of machinery for a 40 % candidate pool.
+
+**Pre-registered gate for the next iteration:** item coverage ≥ 60 % of 57 AND token F1 strictly above the
+engine's 0.132 on the same 17 questions. If a build raises coverage and not F1, it is selecting badly; if it
+raises neither, the ceiling in §4 is confirmed as structural and the composer stays behind
+`RAVANA_SET_MODE=compose` (default off) rather than in the answer path.
+
+## 6. What is explicitly out of reach without an LLM
+
+From `BRAIN_COMPOSITION.md` §5, kept verbatim in substance because it bounds the whole exercise:
+
+* **salience choice** — which four of nine attested activities the asker wanted is a Gricean quantity
+  judgement about the questioner, and no corpus supplies it;
+* **granularity** — `painting` vs `oil painting` vs `art` are all true and the apt one depends on a model of
+  the asker's knowledge (Levelt's conceptual preparation, before the well-specified part of production);
+* **entailment from characterisation** — "she's a real outdoors person" → `camping, hiking` needs inference
+  from a trait, not extraction;
+* **ad-hoc categories** — whether pottery and camping both "relax her" is functional world knowledge
+  (Mahowald et al. 2024, *TiCS* 28:517);
+* **semantic self-monitoring** — the composer can check form, never truth, so a confident wrong set is
+  indistinguishable from a right one at output time.
+
+These are the reasons the plan is a plan for *raising F1 and item coverage*, not for matching an LLM on
+category 1. Stating that in advance is what keeps the next session from tuning toward a cap that the
+literature and five measurements already put at 40–45 %.
