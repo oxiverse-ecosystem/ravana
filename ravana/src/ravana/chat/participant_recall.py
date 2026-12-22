@@ -2439,7 +2439,9 @@ class ParticipantRecall:
             if category_only and not (r_stems & class_members):
                 continue
             _feat_cur.clear()
-            s = bm.score(q, i) if q else 0.0
+            # The BASE similarity is a free parameter too (plan §3): with it fixed at 1.0 no
+            # coefficient on the bonuses can reorder a pair, because BM25 dominates the sum.
+            s = _w("bm_base", 1.0) * (bm.score(q, i) if q else 0.0)
             if q_exp:
                 s += _term("expansion", 0.45, bm.score(q_exp, i))
             if _quote_phrases:

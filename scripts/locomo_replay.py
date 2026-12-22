@@ -77,21 +77,32 @@ def build_utterances(sample):
     return utter
 
 
-def _sig():
-    """Fingerprint of the code that decides what a record holds.
+SCHEMA_VERSION = 2          # bump when a record dict gains/loses a key
 
-    The snapshot stores RECORDS, so a change to `ParticipantRecall.add_turn` (fields, context attached,
-    normalisation) makes it stale in a way no runtime check would catch: the replay would look fine and
-    answer worse. Hash the source instead of trusting a version number nobody bumps.
+
+def _sig():
+    """Fingerprint of what determines a RECORD, not of the whole file.
+
+    Hashing whole modules made every answer-path edit force a 13-minute re-ingest, which defeats the
+    point of the harness — and the guard then either blocks useful work or gets bypassed, both worse
+    than a precise check. What must invalidate a snapshot is a change to how a record is BUILT:
+    `ParticipantRecall.add_turn`, the triple extractor it calls, and the buffer's own `add`. Scoring
+    changes (weights, branches, answer assembly) do not touch the stored records and must not.
     """
+    import inspect
+    import ravana.chat.participant_recall as PR
     h = hashlib.sha256()
-    for rel in ("ravana/src/ravana/chat/participant_recall.py",
-                "ravana/src/ravana/core/hippocampal_buffer.py"):
+    h.update(str(SCHEMA_VERSION).encode())
+    for fn in (PR.ParticipantRecall.add_turn, PR.extract_deictic_triples):
         try:
-            with open(os.path.join(_ROOT, rel), "rb") as fh:
-                h.update(fh.read())
-        except OSError:
+            h.update(inspect.getsource(fn).encode())
+        except (OSError, TypeError):
             pass
+    try:
+        from ravana.core.hippocampal_buffer import HippocampalBuffer
+        h.update(inspect.getsource(HippocampalBuffer.add).encode())
+    except Exception:
+        pass
     return h.hexdigest()[:16]
 
 
