@@ -271,3 +271,29 @@ pattern: the failure is what the stage is handed, not the arithmetic it does on 
 fact list, `_participant_recall` vs `_participant_recall_idx`, the un-recentred clause). Next experiment is
 therefore to score the *unfiltered* query alongside the class-filtered one and compare, which is a one-line
 variant of the existing `bm.score(q, i)` call, not a retriever or a weight search.
+
+## The one-line experiment: FALSIFIED — the class filter was not stripping anything
+
+Scored the pre-strip query alongside the post-strip one (`s += _term("unfiltered_q", 0.0, bm.score(q_unfiltered, i))`,
+coefficient 0.0 by default, raised to 0.45 through the fitted-coefficient file). **The term never fired** —
+`unfiltered_q` appears in no weighted-feature dump and the top-3 lists are byte-identical at 0.45.
+
+Why: the class filter only removes cue terms that are **not** class members (`_removed = class_cues -
+_members`), and for these questions the discriminating words ("family", "feel") are *members*, so nothing was
+deleted and `q_unfiltered == q`. The hypothesis in the previous section was wrong. It was reverted rather than
+shipped as dead code, and the tree is unchanged from `7de5d02a`.
+
+Two facts from the same run remain useful, and they redirect the search:
+
+1. the answering record **is** in the participant index (verified: one record, Melanie, *"Yeah, you're right,
+   Caroline. Family's super important to me. Especially after the accident…"*), so this is not the
+   fact-store/index confusion that bit earlier;
+2. it still does not reach the top three, while a turn about obsession and pottery scores 8.8+ against a
+   question about family and an accident — which cannot happen if the query really is `{feel, family,
+   accident}` against a BM25 over those records.
+
+The remaining suspect is therefore **the query text itself at that point in the path**, not the filter: the
+`category_only` rewrite (the branch that replaces the surviving terms with the attribute class's cue terms
+when every surviving word is a category label) would produce exactly this pattern. Confirming it needs one
+logged line — the final `q`, `q_exp` and `klass` for the winning record — which is cheap and is the correct
+next step, rather than another hypothesis about scoring.
