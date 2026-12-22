@@ -96,10 +96,19 @@ def _sig():
 
 
 def _stores(engine):
+    """The in-memory stores the answer path reads. Miss one and the replay silently drifts.
+
+    Measured the hard way: with only {index, buffer, transcript} the replay scored 69/154
+    against the full run's 76, and ALL nine lost hits were cat-2 temporal — every one fell back
+    to a single default date. Cause: `_all_episodic_records()` reads `_episodic_indexer`, which
+    holds the episodes beyond the 100-turn transcript ring; un-snapshotted it is absent and the
+    temporal path loses its date evidence. The indexer is therefore part of the contract.
+    """
     return {
         "index": getattr(engine, "_participant_recall_idx", None),
         "buffer": getattr(engine, "hippocampal_buffer", None),
         "transcript": list(getattr(engine, "_episodic_transcript", []) or []),
+        "episodic_indexer": getattr(engine, "_episodic_indexer", None),
         "turn_count": int(getattr(engine, "turn_count", 0) or 0),
     }
 
@@ -161,6 +170,18 @@ def load_engine(data_dir: str):
             engine._episodic_transcript = list(st["transcript"])
         except Exception:
             pass
+    if st.get("episodic_indexer") is not None:
+        try:
+            engine._episodic_indexer = st["episodic_indexer"]
+        except Exception:
+            pass
+    try:
+        _n_ep = len(engine._all_episodic_records())
+        if _n_ep <= len(getattr(engine, "_episodic_transcript", []) or []):
+            print(f"[ask] WARNING: only {_n_ep} episodic records restored (transcript ring only) — "
+                  "the temporal path will drift; re-run --ingest with the indexer snapshotted.")
+    except Exception:
+        pass
     return engine, snap
 
 
