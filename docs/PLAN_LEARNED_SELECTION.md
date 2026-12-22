@@ -134,6 +134,39 @@ dialogue's hobbies.
 and on the dossier's five exemplars the induced relation must select the gold's slot. If induced classes
 reproduce fewer than 12, the induction is wrong, not the classes.
 
+**Built, then measured against reality — and it cannot fire (recorded, because it changes the order).**
+`ravana/chat/relation_induction.py` induces relation classes from the record triples with a
+quantile-derived overlap cut (no authored attribute list, no cluster count). It works on synthetic data
+(5 unit tests) and it is the right shape. Measured on the snapshot's 419 records:
+
+| quantity | value |
+|---|---|
+| records carrying any `(agent, relation, value)` triple | **47 / 419** |
+| distinct relation types the extractor produces | **7** (`activity, are, employment, identity, is, location, was`) |
+| of the 78 misses, questions where the induced feature fires on **any** record | **2** |
+| of the 78 misses, questions where it fires on the **gold** turn | **0** |
+
+So class induction is not the bottleneck: **relational extraction coverage is.** The existing extractor
+(`extract_deictic_triples`) captures self-description and copular statements — `identity`, `is`, `are` —
+and never produces the predications the questions ask about (`play`, `paint`, `read`, `named`, `seen`).
+No induction over 7 relation types can answer a question about an 8th. This reorders the plan: §4 becomes
+two steps, and the first one is the extractor.
+
+**§4a — a learned relation extractor, coverage-gated.** Extract `(agent, verb, patient)` for verb-medial
+predications using the dialogue's own verb distribution (verbs that take a possessive-or-definite patient
+and co-occur with a speaker's self-reference), not a verb list. Gate: on the 78 misses, the feature must
+fire on the gold turn for **≥ 20** of them before any ranking work resumes; at 0/78 the current machinery
+is decorative.
+
+**§4b — class induction** (built, above) runs on the richer triples once §4a clears its gate.
+
+**Three fits, all null, all for the same reason.** Weight re-estimation was tried three times — bonuses
+only (warm start 0.467, no move), turn-identity labels (0.267, no move), and finally with the BM25 base
+weighted as a free parameter (0.275, no move on any of 8 grid values). A common cause: **no feature
+carries the relation, so no coefficient can create it.** Reweighting redistributes evidence; it cannot
+manufacture a distinction the representation does not make. That is the measured argument for §4a over
+further tuning, and it is why three nulls were worth more than one tuned win.
+
 **Cost:** 1–2 sessions. **Risk:** medium; it replaces a table that currently earns 10 hits.
 
 ---
