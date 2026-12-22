@@ -505,3 +505,56 @@ extractor but a *different kind of memory*: the engine would have to store the p
 schema-of-memory change, it is the largest build in this document, and it is the only route left that is
 both no-LLM and consistent with "learn, don't template". Rebuild the schema
 with `python scripts/build_corpus_schema.py --stride 3` (~2 min; the 49 MB artifact is gitignored).
+
+---
+
+## 13. The predicate store was specced, then disproved before it was built
+
+The agreed next build was to store predicates at ingest — `(subject, verb, patient, date, source_turn)` —
+so set questions become a lookup over typed memory instead of an extraction pass. Before spending a
+780-second re-ingest on it, its premise was tested on the same 78 misses. It failed on all four sides.
+
+**1. The engine already has that store, and it is parser-fed.** `engine.py:10737-10793` writes
+`self._person_facts[speaker] = [(predicate, object, sentence)]` at ingest. The comment beside it records
+the measurement that it is unusable: subject is `''` for all probe sentences and OpenIE returns 0 facts
+for first person. Building a second store with the same extractor would inherit exactly that.
+
+**2. Retrieval cannot even surface the turns.** `scripts/measure_quote_recall.py`, BM25 over the owner's
+turns, evidence-turn recall: **53 % @5, 61 % @8, 69 % @20** (n=142 questions with evidence). Quoting the
+retrieved turns covers gold items 23 % @8 and 39 % @20 strictly, 44 % and **65 %** when a gold item counts
+as covered by ≥50 % of its content words. So the material is *reachable* at breadth 20 and paraphrased —
+which is a generation problem, not a lookup problem.
+
+**3. Composing retrieval with the corpus schema is worse than either alone.**
+`scripts/measure_combined_recall.py` — candidates drawn only from the top-20/40 retrieved turns, then kept
+by schema association: **3–4 of 57 (5–7 %)**, against 8/57 for the schema over all owner turns. Restricting
+the candidate source to what BM25 likes throws away the values that a broader sweep finds.
+
+**4. No configuration produces a single fully-correct answer.** Every cell above, and every earlier arm,
+scores **0/17** on fully-correct multi-item answers. The best pipeline available is extraction over all
+owner turns ranked by the corpus schema, which recovers 8 of 57 items.
+
+| strategy | gold items (of 57) | fully correct (of 17) |
+|---|---|---|
+| recurrence ranking | 4 (7 %) | 0 |
+| corpus-schema ranking (best) | 8 (14 %) | 0 |
+| extraction pool recall (noun + predicate) | 21 (37 %) | 0 |
+| quote top-8 turns (strict / relaxed) | 13 / 25 (23 % / 44 %) | 0 |
+| quote top-20 turns (strict / relaxed) | 22 / 37 (39 % / 65 %) | 0 |
+| retrieval-restricted + schema | 3 (5 %) | 0 |
+
+**Therefore the build was not started, and the reason is measurement rather than caution.** A store whose
+extractor recovers 37 % of items, read by a ranker that keeps 8, cannot answer a question that needs five
+of five items — it would have cost a re-ingest and moved the score by zero, and this document already
+contains six arms with exactly that shape. The capability that is actually missing is **formulation**: the
+golds are multi-item summaries that exist in the transcript only as scattered, paraphrased remarks. An
+LLM does that with generation; a no-LLM engine needs a composer, and none of the mechanisms measured here
+is a composer.
+
+**What this leaves, stated as options rather than as a next step:**
+(a) build a no-LLM composer (surface-realisation over the value index) — a genuinely new subsystem, months
+rather than sessions, and unproven at this scale;
+(b) accept the cat-1 ceiling and spend effort on the categories that already work (cat-2 is 0.811 and was
+never touched);
+(c) change the benchmark subset to single-fact questions and report the multi-item ones as out of scope.
+Each is a scope decision. No further extraction, ranking or formatting work is worth doing on this axis.
