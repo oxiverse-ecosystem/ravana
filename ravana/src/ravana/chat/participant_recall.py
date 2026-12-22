@@ -830,6 +830,61 @@ def _is_present_habitual_question(question: str) -> bool:
             and not bool(re.search(r"\b(?:did|was|were|had)\b", low)))
 
 
+_STANCE_VERBS = ("has|have|had|is|was|were|got|likes|love|loves|collects|collect|enjoys|enjoy|"
+                 "wants|want|went|goes|does|did|will|would|can|ran|runs|said|knows|feels|"
+                 "believes|thinks|prefers|keeps|hikes|paints|volunteers")
+
+
+def stance_from_evidence(text: str, owner: str) -> str:
+    """Does this clause assert the property ABOUT the owner ("Yes") or about someone else ("Likely no")?
+
+    Returns None when the clause carries no attribution cue, so the caller can fall back.
+
+    Measured (docs/ANALYSIS_CAT3.md): polarity used to be decided by whether the question's words
+    appear in the winning turn, which is the wrong test for an inference question — the property is
+    expressed differently by design ("Dr. Seuss books" vs "lots of kids' books - classics"). The
+    cat-3 misses showed both errors: q23 answered "Likely no" over first-person evidence that
+    supports Yes, and q31 answered "Yes" on a turn where the owner was praising someone else's show.
+
+    Source monitoring supplies the test: the property counts for the owner only when the owner is
+    the one asserting it. Stored turns are frequently recentred to third person ("Caroline has got
+    lots of kids' books"), so the owner appearing as the clause's SUBJECT counts as self-attribution
+    — it is the recentred form of the same statement.
+    """
+    t = (text or "").lower()
+    if not t:
+        return None
+    first = bool(re.search(r"\b(?:i|i'm|i've|i'd|i'll|my|me|mine|myself)\b", t))
+    second = bool(re.search(r"\b(?:you|your|you're|you've|yours)\b", t))
+    owner_subject = bool(re.search(
+        rf"\b{re.escape((owner or '').lower())}\b\s+(?:{_STANCE_VERBS})\b", t)) if owner else False
+    if (owner_subject or first) and not second:
+        return "Yes"
+    if second and not (first or owner_subject):
+        return "Likely no"
+    return None
+
+
+def _best_clause(text: str, q_words) -> str:
+    """The clause of `text` that shares most content with the question.
+
+    Gold answers for inference questions state a warrant ("she collects classic children's books");
+    the evidence turn states it inside a greeting-heavy sentence. Returning the whole turn buries
+    the warrant and costs precision, so pick the clause that carries it.
+    """
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+|;\s+|\s+—\s+|,\s+(?=and\b|but\b)", text) if p.strip()]
+    if len(parts) <= 1:
+        return (text or "").strip()
+    want = {stem(w) for w in (q_words or ())}
+    best, best_score = parts[0], -1
+    for p in parts:
+        st = {stem(w) for w in toks(p)}
+        score = len(want & st) + (0.5 if re.search(r"\b(?:because|since|so|but)\b", p.lower()) else 0)
+        if score > best_score:
+            best, best_score = p, score
+    return best
+
+
 def _recenter_first_person(text: str, owner: str) -> str:
     """Shift a stored speaker's first-person clause to third person for a
     question about that speaker (Levinson 2004 deictic re-centering; Levelt
@@ -3222,6 +3277,29 @@ class ParticipantRecall:
                     or any(sw in best_stems for sw in _wn_spread(w))
                     or any(sw in best_stems for sw in _gloss_spread(w))):
                 hits += 1
-        if klass and hits <= 1 and len(specific) >= 2:
-            return _finish(f"Likely no — {best_r['text']}")
-        return _finish(f"Yes — {best_r['text']}")
+        # ── Stance, not containment (measured: docs/ANALYSIS_CAT3.md) ──────────
+        # The polarity used to be decided by whether the question's specific words appear in the
+        # winning turn, which is the wrong test for an inference question: the whole point is that
+        # the property is expressed differently ("Dr. Seuss books" vs "lots of kids' books -
+        # classics"). Two of the eleven cat-3 misses show both directions of the error — q23 said
+        # "Likely no" over first-person evidence that plainly supports Yes, and q31 said "Yes" on a
+        # turn where the owner was talking about SOMEONE ELSE's show.
+        # Source monitoring gives the right test: the property counts for the owner only when the
+        # owner asserts it about themselves. Second-person or third-party mentions do not.
+        # The reason is the CLAUSE the evidence actually states, not the whole turn: gold answers
+        # carry a warrant ("since she collects classic children's books"), and a full turn buries it
+        # under greetings. Stance is judged on that clause too — the whole turn routinely contains a
+        # second-person phrase in a greeting ("great to see you") that has nothing to do with the claim.
+        _reason = _best_clause(best_r["text"] or "", q_raw) or (best_r["text"] or "")
+        _ev_text = (_reason or "").lower()
+        _stance = stance_from_evidence(_ev_text, owner)
+        if _stance is not None:
+            _polarity = _stance
+        elif klass and hits <= 1 and len(specific) >= 2:
+            _polarity = "Likely no"
+        else:
+            _polarity = "Yes"
+        # The reason is the CLAUSE the evidence actually states, not the whole turn: the gold
+        # answers carry a warrant ("since she collects classic children's books"), and a full turn
+        # buries it under greetings, which costs precision on every one of these questions.
+        return _finish(f"{_polarity} — {_reason}")
