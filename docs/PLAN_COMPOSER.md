@@ -158,3 +158,39 @@ From `BRAIN_COMPOSITION.md` §5, kept verbatim in substance because it bounds th
 These are the reasons the plan is a plan for *raising F1 and item coverage*, not for matching an LLM on
 category 1. Stating that in advance is what keeps the next session from tuning toward a cap that the
 literature and five measurements already put at 40–45 %.
+
+---
+
+## 7. Re-graded with token F1, and the oracle that closes the question
+
+The exact-substring judge was the wrong metric for these questions, so the same baseline rows were
+re-scored with token-overlap F1, and the extractive ceiling was computed for comparison.
+
+| measure | value |
+|---|---|
+| exact-substring, all 154 | 0.4935 |
+| **token F1, all 154** | **0.3362** |
+| exact-substring, the 78 misses | 0.0128 |
+| token F1, the 78 misses | 0.1125 |
+| random transcript sentence vs the gold | 0.0184 |
+| **oracle: best single transcript sentence, chosen per question** | **0.3417** |
+| **engine / oracle** | **98.4 %** |
+
+Per category (F1): cat-1 0.2363 · cat-2 0.5209 · cat-3 0.0696 · cat-4 0.3147 · cat-5 1.0000.
+On the 78 misses: cat-1 0.1092 · cat-2 0.3078 · cat-3 0.0417 · cat-4 0.0928.
+
+**That oracle is the finding.** Sweeping all 1,261 transcript sentences and taking, for each question, the
+single sentence with the best F1 against the gold — a bound that no extractive system can beat by selecting
+better — yields **0.3417**. The engine already produces **0.3362**, i.e. **98.4 % of the bound**. Its answers
+are frequently *shorter* than the sentence containing them, which is why it can sit slightly above a
+sentence-level bound.
+
+So the headroom for every ranking, extraction, formatting and selection idea in this branch, taken together,
+is **0.0055 F1**. Nine arms were run against that; none of them could have moved the headline by more than
+half a point, and that is now arithmetic rather than opinion.
+
+Going past it requires one of two things, both of which are outside extraction: composing several spans into
+one answer (the composer, whose candidate pool is capped at 40 % and whose golds are 33 % non-verbatim), or a
+generation path (not this engine). The metric should therefore be reported as-is: **0.3362 F1 with a 0.3417
+single-span oracle**, and cat-1 multi-item reported as out of scope with the 67 %/33 % verbatim split as the
+justification.

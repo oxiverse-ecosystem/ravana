@@ -253,6 +253,14 @@ def do_ask(data_dir: str, args) -> int:
     for m in ("strict", "normalized"):
         k = f"exact_{m}"
         print(f"[ask]   judge {m:10s} {sum(r[k] for r in rows) / max(n, 1):.4f}")
+    print(f"[ask]   token F1        {sum(r['f1'] for r in rows) / max(n, 1):.4f}")
+    _cats = {}
+    for r in rows:
+        _cats.setdefault(r.get("category"), []).append(r)
+    for _c in sorted(_cats, key=lambda x: (x is None, x)):
+        _g = _cats[_c]
+        print(f"[ask]     cat {_c}: n={len(_g):3d} exact {sum(r['exact'] for r in _g) / len(_g):.3f}"
+              f" f1 {sum(r['f1'] for r in _g) / len(_g):.4f}")
     ir = [r["item_recall"] for r in rows if r["item_recall"] is not None]
     if ir:
         print(f"[ask]   [diag] set-item recall {sum(ir) / len(ir):.3f} (n={len(ir)})")
