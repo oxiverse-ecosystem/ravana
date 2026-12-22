@@ -186,6 +186,38 @@ So §4a cannot be finished by span rules alone: it needs a **learned verb class*
 frame statistics plus the engine's own embeddings, and it will still miss prepositional-phrase values. That
 is the honest state of the gate: 10/78 against 20, with the cause named.
 
+**Two further variants, and a metric check, to close the question (all offline, same 78):**
+
+| variant | gold value recovered |
+|---|---|
+| + prepositional-phrase value fallback (`for a pottery class`) | 8 / 78 — *worse*, recorded |
+| verb inventory = first-person ∪ infinitive/modal frames (140 verbs) | 11 / 78 |
+| same, counting a head-noun match instead of a substring match | 11 / 78 |
+| same, counting any shared content word | 14 / 78 |
+
+The metric was the obvious next suspect and it is not the cause: strict substring 11, head-noun 11, any-word
+14. **Slot extraction from first-person predications tops out at 11–14 of 78 on this conversation.** The gate
+of 20 will not clear by span rules, frame rules, prepositional fallbacks or inventory unions — four variants
+and three scoring definitions say so.
+
+Why, in one sentence from the data: the gold values in LoCoMo are frequently **not a contiguous patient of
+any predicate the speaker says** — they are unions across turns (`pottery, camping, painting, swimming`), or
+exist only as the topic of a follow-up turn. That is the same conclusion the paraphrase probe reached from
+the other direction (gold verbatim in the owner's turn: 49.6 % across all ten dialogues).
+
+**Plan change, decided by that measurement rather than by preference.** §4a's gate is retired as
+unreachable at this corpus scale, and the slot work is redirected to where the evidence points:
+
+* **§5a — enumerative answers from VALUE UNION, not clause join.** For a set-valued question, collect the
+  induced-class values across the top-k turns and emit them as a list, ordered by session. This is what the
+  17 conjunctive golds are shaped like, and it does not require any single turn to contain the whole answer
+  (measured: only 3 of 17 golds are in first-mention order, so ordering must come from the data, not luck).
+* **§5b — the relation feature at its measured coverage (11–14) is integrated as a FEATURE, not a gate**:
+  it can vote for a candidate on the rows it reaches, and it must earn its place by moving cases on the 78.
+
+What this plan no longer claims: that a learned relation extractor will make slots answerable on this
+benchmark. It will not, at 438 turns, and pretending otherwise would waste the next the session.
+
 **Three fits, all null, all for the same reason.** Weight re-estimation was tried three times — bonuses
 only (warm start 0.467, no move), turn-identity labels (0.267, no move), and finally with the BM25 base
 weighted as a free parameter (0.275, no move on any of 8 grid values). A common cause: **no feature
