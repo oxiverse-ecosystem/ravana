@@ -1688,6 +1688,25 @@ class ParticipantRecall:
         # class-level defaults from construction on; absent file = class values.
         self._bind_learned_weights()
 
+    def _nouns(self) -> set:
+        """The conversation's learned noun class, rebuilt when the index grows (plan §4a).
+
+        Cached because it is a scan over every record; recomputed only when the index has grown by
+        more than 10% since the last build, so a long ingest pays the cost a handful of times, not
+        once per question.
+        """
+        n = len(self.records)
+        cache = getattr(self, "_noun_cache", None)
+        if cache is not None and n < cache[0] * 1.10:
+            return cache[1]
+        try:
+            from ravana.chat.noun_class import learn_noun_class
+            nouns = learn_noun_class((r.get("text") or "" for r in self.records), min_uses=1)
+        except Exception:
+            nouns = set()
+        self._noun_cache = (n, nouns)
+        return nouns
+
     def _ev(self, branch: str, **kw) -> None:
         """Record the answering branch and its evidence. Never raises."""
         try:
@@ -2914,8 +2933,9 @@ class ParticipantRecall:
                     _pool_members.sort(key=lambda rr: int(rr.get("session") or 0))
                     for _rr in _pool_members:
                         try:
-                            from ravana.chat.relation_extract import noun_candidates
-                            _cands = noun_candidates(str(_rr.get("text") or ""))
+                            from ravana.chat.noun_class import value_phrases
+                            _cands = [(0, v) for v in value_phrases(str(_rr.get("text") or ""),
+                                                                    self._nouns())]
                         except Exception:
                             _cands = []
                         for _pos, _ph in _cands:

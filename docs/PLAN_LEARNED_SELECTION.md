@@ -250,6 +250,27 @@ It cannot tell a noun from a verb from an adjective, so a stored sentence cannot
 The next capability to acquire is therefore a **learned noun class** (the same seed-and-expand method, but
 with determiners as the frame: `the X`, `a X`, `my X`), not another scoring or formatting change.
 
+**The learned noun class works offline and does NOT transfer to the answer path — the most important
+measurement of this round.** Determiner-frame seeds (`the X`, `a X`, `my X`) gave 386 nouns and recovered
+**39/78** gold values from the evidence turns (gate 20); an embedding expansion added nothing (38). Built
+into the answer path as `RAVANA_SET_MODE=values` and replayed on the 78 misses:
+
+| measurement | value |
+|---|---|
+| exact | **1/78** — identical to baseline |
+| `[diag] set-item recall` | **0.024**, down from 0.071 |
+| runtime | 460 s vs 132 s baseline (worth noting: the scan is cached, the branches are not free) |
+
+So the extractor recovers 39 gold values **when handed the right turn**, and recovers none of them in
+practice, because the answer path hands it the turns BM25 chose. Extraction quality was never the binding
+constraint on its own: **retrieval and extraction have to be fixed together**, and every measurement in
+this document now says the same thing from five directions — weights (3 nulls), relation classes (0/78),
+verb inventory (11/78 with or without embedding expansion), value union on clauses (0 gained / 1 lost),
+value union on learned nouns (0 gained, item recall falls).
+
+That is the honest end of this line of work: no single-mechanism change moves the number, and the plan can
+no longer claim one will.
+
 What this plan no longer claims: that a learned relation extractor will make slots answerable on this
 benchmark. It will not, at 438 turns, and pretending otherwise would waste the next the session.
 
