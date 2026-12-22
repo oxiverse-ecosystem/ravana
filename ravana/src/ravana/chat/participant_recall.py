@@ -2505,6 +2505,15 @@ class ParticipantRecall:
             # Johnson 1993; Levelt 1989).
             if category_only and not (r_stems & class_members):
                 continue
+            # CLASS ADMISSION GATE (plan §9): when a class is matched, evidence must predicate a
+            # member of it, not merely talk nearby. Only the category-only case was gated before, so
+            # a matched class changed ranking but never admission; with learned members covering 37%
+            # more gold values than the authored table, the gate is where that coverage can reach the
+            # answer. Off by default and measured, because a gate can as easily drop the winner.
+            if (klass and class_members
+                    and os.environ.get("RAVANA_CLASS_GATE", "0") == "1"
+                    and not (r_stems & class_members)):
+                continue
             _feat_cur.clear()
             # The BASE similarity is a free parameter too (plan §3): with it fixed at 1.0 no
             # coefficient on the bonuses can reorder a pair, because BM25 dominates the sum.

@@ -301,3 +301,32 @@ between candidates the selection already ranks closely.
 Default is therefore off, and the honest summary is: a learned inventory now exists that beats the authored
 one on coverage and selectivity, is wired without regressions, and does not move the benchmark — which is
 exactly what a single feature should do when the answer path is already at 98.4 % of its extractive oracle.
+
+---
+
+## 10. Class admission gate — measured, and it is noise (one case)
+
+The +37 % class coverage could only reach the answer if the class *admitted* candidates instead of merely
+ranking them, so the gate was built: when a class matches (authored or induced), evidence must predicate a
+member of it, not merely talk nearby (`RAVANA_CLASS_GATE=1`, default off). Before this, only the
+category-only case was gated; a matched class changed ranking but never admission.
+
+Replayed on the 78 misses with both flags on:
+
+| | exact | token F1 | set-item recall |
+|---|---|---|---|
+| baseline | 1/78 | 0.1183 | 0.071 (n=14) |
+| + induced boost | 1/78 | 0.1184 | 0.071 |
+| **+ admission gate** | **1/78** | **0.1199** | **0.143** |
+
+That "doubling" of set-item recall is **one case**: `conv0_q96` ("What did Melanie and her family do while
+camping?") went from 0.00 to 1.00 item recall, and nothing else moved — 14 cases, one improvement, zero
+regressions. Token F1 is 3 wins against 2 losses, mean +0.0016. On 78 questions that is indistinguishable
+from noise, and it would be dishonest to report the ratio without the count.
+
+The gate is therefore wired, default off, and documented as measured-neutral. Three class-level mechanisms
+have now been tried — boost, fusion, gate — and all three land inside ±0.002 F1, which is the arithmetic
+consequence of §7: with the answer path at 98.4 % of its single-span oracle, there is no headroom for a
+ranking-side signal to move. The only mechanisms left that could matter change *what memory stores*
+(predicate slots) or *how many spans are composed* (the composer), and both are already measured as capped
+in §4 and §12–13.
