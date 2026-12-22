@@ -106,3 +106,39 @@ costing one.
 
 Fix 2 (q75, October roadtrip vs June pick) is still open and is a genuine event-selection problem, not an
 ordering one.
+
+---
+
+## Fix 2 (q75): root cause found, and it is not a date-resolution bug
+
+Traced with temporary instrumentation (since removed; `git checkout` of `engine_reasoning.py` restored the
+committed state). What the engine actually did:
+
+```
+[temporal-anchor] dt=2023-06-27 10:37:00 sdt=2023-06-27 10:37:00
+src='Melanie: It was an awesome time, Caroline! We explored nature, roasted …'
+caller=_answer_temporal_recall:2255
+```
+
+Three separate things had to be true for that answer, and only the third is a real bug:
+
+1. **The right turn exists and is dated correctly.** Index record for session 18 carries
+   `text='…that roadtrip this past weekend was insane!…'`, `session='18'`, `date='20 October, 2023'`.
+   The grounder in `core/temporal_grounding.py:177-190` already resolves "this past weekend" to the most
+   recent Saturday **strictly before** the session date — so a date of 14 October 2023 is reachable.
+2. **The extractor never made a fact out of that turn.** `hippocampal_buffer` holds **zero** facts whose
+   object contains `roadtrip`; the only `trip` facts are "our camping trip last year" (`absolute_date`
+   2022-07-20 against `session_date` 2023-07-20 — a resolved relative phrase) and "our trip got off to a
+   bad start" (defaulted to the session date, 2023-10-20). Temporal recall reads facts, not the index.
+3. **Selection then picked the camping turn** ("we explored nature, roasted …", session 6, 27 June) as the
+   highest `_ov` fact, and since its `absolute_date == session_date`, `_format_temporal_anchor_answer` had
+   no relative phrase to realise and returned the session-default date.
+
+So q75 needs **three** changes, not one: extractor coverage for this class of turn, applying the grounder to
+index records (or to their derived facts), and an answer surface form that is the relative phrase alone.
+Each is individually modest; together they are a workstream aimed at **+1 exact (0.784 → 0.811)**.
+
+**Judgement:** this is not worth bundling into a session that is otherwise landing measured fixes. The
+honest framing for the user is a choice between (a) doing the three-part event-store change deliberately,
+(b) leaving cat-2 at 0.784, or (c) moving to a category with more than one recoverable question. Cat-2 has
+now been measured from every angle and its ceiling is ~0.84.
