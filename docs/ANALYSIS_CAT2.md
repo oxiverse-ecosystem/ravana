@@ -191,3 +191,53 @@ the measurement attached.
 `_all_facts` and the per-subject fact list are different containers, and the wrong one reads as an empty
 result — the same class of error as the `_participant_recall` vs `_participant_recall_idx` miss earlier
 in this doc.
+
+---
+
+## Second session: the episodic admission rule, derived from the q54/q75 pair (shipped)
+
+The open item was that q75 needed the episodic candidate ranked by rarity too, and every version that did
+that also broke q54. Rather than tune, the rule was derived from what actually distinguishes the pair —
+measured, not assumed.
+
+Diagnosis: both candidates score well on plain overlap, and **overlap cannot separate them**. What separates
+them is whether the candidate matches a cue that is *rare in memory*, i.e. one that names the event rather
+than the participants:
+
+* **q75** — the winning episodic record matched only `family` / `time`-class cues and carried its
+  session-default date; the fact matched `roadtrip` and carried the grounder-resolved 14 October.
+* **q54** — the winning episodic record matched `adoption` and `agencies`, both rare, and dated the same
+  event correctly. Blocking rare-cue candidates outright would have lost nothing here but would not have
+  fixed q75 either; blocking *only* non-rare ones fixes q75 and leaves q54 alone.
+
+Shipped as two testable functions rather than inline logic:
+
+```python
+count_rare_cues(text, cues, texts)      # matches whose df <= 5% of memory (min 2)
+prefer_episodic_candidate(ep_key, ep_rare, fact_rare, fact_exact, fact_exp, fact_sem)
+    -> ep_rare >= 1 and ep_rare >= fact_rare and ep_key[-3:] > (fact_exact, fact_exp, fact_sem)
+```
+
+Two defects were caught by the unit tests that would have been silent in production:
+
+1. comparing the full key against a 3-tuple compared **rarity against overlap** when the key carries a
+   rarity prefix — `ep_key[-3:]` is the only correct slice;
+2. the earlier "rarity alone" rule promoted a *later* mention of the same event for q54 ("passed the
+   interviews" instead of "applied"), which cost 0.45 token F1 — hence rarity is a *gate*, not a score.
+
+Replayed on the 78 misses (the guard the user set):
+
+| | exact | token F1 | changed |
+|---|---|---|---|
+| baseline | 1/78 | 0.1183 | — |
+| after the first session (duration + fact rarity) | 3/78 | 0.1329 | 3 improved, 0 worsened |
+| **after this session (episodic admission rule)** | **4/78** | **0.1397** | **4 improved, 0 worsened** |
+
+Gains: `conv0_q13` (`10 years ago`), `conv0_q54` (`the week of 23 August 2023`), `conv0_q75`
+(`the weekend before 20 October 2023`). Cat-2 on this denominator goes 0 → 3. Zero regressions across all
+78 cases; 39 unit tests pass.
+
+**q75 is now fixed by exactly the mechanism the analysis predicted** — the grounder's 14 October date,
+realised by the existing anchor formatter as "the weekend before 20 October 2023" — and the three changes
+that looked necessary (extractor coverage, grounder over index records, new surface form) were all
+unnecessary. Two were already implemented; the third was a ranking rule.

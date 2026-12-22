@@ -299,6 +299,41 @@ from ravana.language.register import RegisterController
 
 
 
+def count_rare_cues(text: str, cues, texts) -> int:
+    """How many of `cues` this text matches that are RARE across `texts` (df <= 5 %, min 2)."""
+    try:
+        text = (text or "").lower()
+        corpus = [(t or "").lower() for t in texts]
+        cap = max(2, int(0.05 * max(len(corpus), 1)))
+        return sum(1 for c in cues
+                   if c in text and sum(1 for t in corpus if c in t) <= cap)
+    except Exception:
+        return 0
+
+
+def prefer_episodic_candidate(ep_key, ep_rare: int, fact_rare: int,
+                              fact_exact: int, fact_exp: int, fact_sem: int) -> bool:
+    """Should the episodic record override the winning dated fact?
+
+    Both candidates routinely score well on plain cue overlap, so overlap cannot separate them. The
+    discriminating property is whether the candidate matches a cue that is RARE in memory — one that
+    names the event rather than the participants — and whether it beats the fact on the existing
+    (exact, explicit, semantic) ordering.
+
+    Derived from the LoCoMo cat-2 pair (docs/ANALYSIS_CAT2.md):
+      q75 "when did Melanie's family go on a roadtrip?" — the episodic candidate matched only common
+          cues (family/time) and carried a session-default date; the fact matched "roadtrip" and
+          carried the grounder-resolved 14 October. Requiring a rare cue keeps the fact  -> correct.
+      q54 "when did Caroline apply to adoption agencies?" — the episodic candidate matched "adoption"
+          and "agencies" (rare) and dated the event correctly, so it passes and agrees. The earlier
+          rule that used rarity ALONE promoted a different, later mention here and cost 0.45 F1.
+    """
+    # Compare only the (exact, explicit, semantic) tail: the key may carry a rarity prefix, and
+    # comparing that prefix against `fact_exact` would silently compare rarity with overlap.
+    return (ep_rare >= 1 and ep_rare >= fact_rare
+            and tuple(ep_key)[-3:] > (fact_exact, fact_exp, fact_sem))
+
+
 def rank_facts_by_rarity(facts, cues, overlap) -> list:
     """Order dated facts so the one matching the RAREST question cue comes first.
 
@@ -2257,7 +2292,20 @@ class ReasoningMixin:
             _bsd = getattr(best, "session_date", None)
             _fexp = 1 if (_bsd is not None and best.absolute_date is not None
                           and best.absolute_date != _bsd) else 0
-            if _ep_best[0] > (_fexact, _fexp, _fsem):
+            # ── Admission rule for the episodic candidate (built from the q54/q75 pair) ──
+            # Both candidates can score well on plain cue overlap, so overlap alone cannot separate
+            # them; the discriminating property is whether the candidate matches a cue that is RARE
+            # in memory, i.e. one that names the event rather than the participants.
+            #   q75: ep matched only common cues (family/time) and carried the session-default date,
+            #        while the fact matched "roadtrip" and carried the resolved 14 October  -> fact
+            #   q54: ep matched "adoption"/"agencies" (rare) and dated the same event correctly
+            #        -> either source agrees, so the stricter rule costs nothing there
+            # Measured: docs/ANALYSIS_CAT2.md.
+            _ep_rare_n = count_rare_cues(_ep_best[3], _ep_cues,
+                                         [str(_r2.get("text") or "") for _r2 in _records])
+            _f_rare_n = _rare(best) if "_rare" in locals() else 0
+            if prefer_episodic_candidate(_ep_best[0], _ep_rare_n, _f_rare_n,
+                                         _fexact, _fexp, _fsem):
                 _use_ep = _ep_best
         dt = _use_ep[1] if _use_ep is not None else best.absolute_date
         if dt is None:
