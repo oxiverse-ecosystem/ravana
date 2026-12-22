@@ -82,6 +82,53 @@ def _w(name: str, default: float) -> float:
     return default if v is None else v
 
 
+# ── induced attribute classes (plan §8) ─────────────────────────────────────
+# The table above is authored. A second, LEARNED class inventory sits next to it and is consulted when
+# `RAVANA_INDUCED_CLASSES=1`: classes induced from conversational question->reply adjacency
+# (scripts/build_attribute_classes.py -> data/attribute_classes.json). Measured on 154 questions, the two
+# are complementary rather than redundant — covered gold values 22 vs 16 for the table alone, lift 24.0x vs
+# 22.1x — so the learned set EXTENDS the table instead of replacing it.
+_INDUCED: Dict[str, Tuple[set, set]] = {}
+_INDUCED_MTIME: float = -1.0
+
+
+def _induced_path() -> str:
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    return os.path.join(root, "data", "attribute_classes.json")
+
+
+def induced_classes() -> Dict[str, Tuple[set, set]]:
+    """(Re)load the learned classes if the artifact changed. Empty when absent — never a guess."""
+    global _INDUCED, _INDUCED_MTIME
+    try:
+        p = _induced_path()
+        mt = os.path.getmtime(p)
+        if mt == _INDUCED_MTIME:
+            return _INDUCED
+        from ravana.chat.attribute_classes import load as _load
+        _INDUCED = _load(p)
+        _INDUCED_MTIME = mt
+        return _INDUCED
+    except Exception:
+        _INDUCED, _INDUCED_MTIME = {}, -1.0
+        return _INDUCED
+
+
+def induced_members(question: str) -> set:
+    """Members of the learned class the question matches most closely (empty when the flag is off)."""
+    if os.environ.get("RAVANA_INDUCED_CLASSES", "0") != "1":
+        return set()
+    classes = induced_classes()
+    if not classes:
+        return set()
+    try:
+        from ravana.chat.attribute_classes import match as _match, members as _members
+        key, n = _match(question, classes)
+        return {stem(c) for c in _members(classes, key)} if key and n else set()
+    except Exception:
+        return set()
+
+
 ATTRS: Dict[str, Tuple[set, set]] = {
     "activity": ({"activity", "activities", "hobby", "hobbies", "partake", "pastime",
                   "enjoy", "do", "like", "love"},
@@ -2275,7 +2322,7 @@ class ParticipantRecall:
         class_cues = set()
         if klass:
             class_cues = {stem(c) for c in ATTRS[klass][0]}
-            _members = {stem(c) for c in ATTRS[klass][1]}
+            _members = {stem(c) for c in ATTRS[klass][1]} | induced_members(question)
             _removed = class_cues - _members
             q = [w for w in q if w not in _removed]
             q_raw = [w for w in q_raw if stem(w) not in _removed]
@@ -2398,7 +2445,8 @@ class ParticipantRecall:
         _disc_anaphor_re = re.compile(
             r"\b(he|she|him|her|his|hers|it|its|they|them|their|theirs|"
             r"that|this|those|these|one|ones|there|here)\b", re.I)
-        class_members = {stem(c) for c in ATTRS[klass][1]} if klass else set()
+        class_members = ({stem(c) for c in ATTRS[klass][1]} if klass else set()) \
+            | induced_members(question)
         # Quoted-title / named-work binding (Clark & Haviland 1977 given/new
         # contract; Johnson 1993 source monitoring): a multi-word quoted
         # expression in the question ("Becoming Nicole") is a definite

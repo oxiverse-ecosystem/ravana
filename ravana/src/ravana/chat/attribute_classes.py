@@ -20,6 +20,8 @@ caller can require more than one cue before trusting it.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
 from typing import Dict, Iterable, List, Sequence, Set, Tuple
 
@@ -159,3 +161,25 @@ def members(classes: Dict[str, Tuple[Set[str], Set[str]]], key: str) -> Set[str]
 
 def cues(classes: Dict[str, Tuple[Set[str], Set[str]]], key: str) -> Set[str]:
     return set(classes.get(key, (set(), set()))[0])
+
+
+def save(classes: Dict[str, Tuple[Set[str], Set[str]]], path: str) -> None:
+    """Persist the induced classes so the answer path does not re-induce them per call."""
+    payload = {k: {"cues": sorted(v[0]), "values": sorted(v[1])} for k, v in classes.items()}
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh)
+    os.replace(tmp, path)
+
+
+def load(path: str) -> Dict[str, Tuple[Set[str], Set[str]]]:
+    if not path or not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        return {k: (set(v.get("cues") or ()), set(v.get("values") or ()))
+                for k, v in raw.items()}
+    except Exception:
+        return {}

@@ -259,3 +259,45 @@ no induction method is reliable, and the selectional-preference route needs ~1 M
 prior. The table earns its keep by encoding world knowledge the conversation does not contain — which is
 exactly the knowledge the internet-ingestion path is for, and why the honest order is **learn the classes
 from the corpus first, then delete the table**, not the reverse.
+
+---
+
+## 9. The learned classes COMPLEMENT the table — and change one answer in 78
+
+PersonaChat's dialogue adjacency (38,922 question→reply pairs, taken from the corpus already on disk after
+fixing two data defects noted below) induces 117 classes that are nearly as selective as the authored table
+where they fire, and they fire on different questions:
+
+| rule | fire | gold covered | avg class | lift |
+|---|---|---|---|---|
+| table only | 57/154 | 16 | 13.8 | 22.1× |
+| induced only | 21/154 | **6** | 21.9 | 14.1× |
+| prefer induced, else table | 67/154 | **19** | 15.9 | 19.3× |
+| either class covers (fusion bound) | 67/154 | **22 (+37 %)** | 14.8 | **24.0×** |
+
+**That is the first learned component in this whole exercise to add signal rather than trade it.** Fusion
+covers 22 gold values where the table covers 16, and is more selective at the same time (24.0× vs 22.1×).
+
+Two data defects had to be fixed before the measurement was even possible, and both are worth recording
+because they would have been read as a negative result: every line of `personachat.jsonl` is tagged
+`speaker='persona'`, so pairing turns by speaker produced **zero** pairs; and a question whose answer
+repeats the question ("what year?" → "1994") left nothing after subtracting cue tokens, so the observation
+was discarded entirely.
+
+**Wired and measured end-to-end.** `scripts/build_attribute_classes.py` writes `data/attribute_classes.json`
+(117 classes, 25 kB); `participant_recall.induced_members()` loads it lazily and unions its members at the
+two scoring sites behind `RAVANA_INDUCED_CLASSES=1`. Replayed on the 78 misses:
+
+| | exact | token F1 | set-item recall |
+|---|---|---|---|
+| baseline | 1/78 | 0.1183 | 0.071 |
+| induced classes on | 1/78 | 0.1184 | 0.071 |
+
+Paired per case: **1 win, 0 losses, 77 unchanged** (sign test p=1.0 — one discordant pair carries no
+evidence either way). So the fusion is safe and, at this scale, immaterial to the answer: the class-coverage
+gain of +37 % does not translate because the class members feed a *scoring boost* that only breaks ties
+between candidates the selection already ranks closely.
+
+Default is therefore off, and the honest summary is: a learned inventory now exists that beats the authored
+one on coverage and selectivity, is wired without regressions, and does not move the benchmark — which is
+exactly what a single feature should do when the answer path is already at 98.4 % of its extractive oracle.
