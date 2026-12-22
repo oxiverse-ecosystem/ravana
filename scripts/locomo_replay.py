@@ -27,6 +27,7 @@ import hashlib
 import json
 import os
 import pickle
+import re
 import sys
 import time
 
@@ -44,6 +45,20 @@ SNAP_NAME = "replay_snapshot.pkl"
 
 
 # ── ingest identical to scripts/eval_longmem.run_locomo ──────────────────────
+
+def _norm_dir(p: str) -> str:
+    """Translate an MSYS mount path (`/c/Users/...`) to a native one (`C:/Users/...`).
+
+    Python on Windows resolves a leading `/c/` against the CURRENT DRIVE, so an ingest run with
+    `/c/Users/x/scratch/snap` silently writes to `C:\\c\\Users\\x\\scratch\\snap` while `--ask` with the
+    same string reads a different tree than the shell's `ls` shows. Normalising here keeps the engine
+    state where the caller can find it.
+    """
+    m = re.match(r"^/([a-zA-Z])/(.*)$", str(p or ""))
+    if m:
+        return f"{m.group(1).upper()}:/{m.group(2)}"
+    return str(p or "")
+
 
 def build_utterances(sample):
     conv = sample["conversation"]
@@ -264,6 +279,7 @@ def main() -> int:
     args = ap.parse_args()
     if not args.data_dir:
         raise SystemExit("--data-dir is required (it holds the snapshot)")
+    args.data_dir = _norm_dir(args.data_dir)
     if not (args.ingest or args.ask):
         raise SystemExit("choose --ingest or --ask")
     if args.ingest:
