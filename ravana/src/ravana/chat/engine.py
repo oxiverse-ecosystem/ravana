@@ -10849,6 +10849,7 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         return idx
 
     def _participant_recall_answer(self, user_input: str) -> Optional[str]:
+
         """Answer a question that names a participant from that person's turns.
 
         Returns None (fail closed) unless a participant is named, that person has
@@ -11579,8 +11580,27 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                             # clarifying question suppressed, the raw page leaked
                             # into the answer ("bass is Bass or Basses may refer
                             # to.", "Topics referred to by the same term.").
-                            response = (f"no definition for {_subj or 'that'} "
-                                        f"yet — only multiple senses.")
+                            # A duration question is not a definition question. Measured
+                            # (docs/ANALYSIS_CAT2.md q13): "how long ago was Caroline's 18th
+                            # birthday?" was answered here with a dictionary refusal while the
+                            # transcript says "for my 18th birthday ten years ago". Ask memory for
+                            # the stated duration before refusing.
+                            _dur_ans = None
+                            try:
+                                # the index lives on `_participant_recall_idx` (see
+                                # _participant_recall_index); `_participant_recall` is not an attribute
+                                # of this engine, which is why the first wiring returned None silently
+                                _idx = self._participant_recall_index()
+                                _fn = getattr(_idx, "duration_answer", None)
+                                if _fn is not None:
+                                    _dur_ans = _fn(user_input)
+                            except Exception:
+                                _dur_ans = None
+                            if _dur_ans:
+                                response = _dur_ans
+                            else:
+                                response = (f"no definition for {_subj or 'that'} "
+                                            f"yet — only multiple senses.")
                         if getattr(self, "_trace_enabled", False):
                             print("  [emit] pointer-page reply replaced with a "
                                   "clarifying question")

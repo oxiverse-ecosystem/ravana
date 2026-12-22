@@ -2279,6 +2279,63 @@ class ParticipantRecall:
                 return "No"
         return None
 
+    _DURATION_Q = re.compile(
+        r"\bhow\s+(?:long|many\s+years|old)\b|\bhow\s+long\s+ago\b|\bsince\s+when\b", re.I)
+    _DURATION_A = re.compile(
+        r"\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+        r"fifteen|twenty|thirty)\s+(year|month|week|day)s?\s+ago\b", re.I)
+    _NUMWORDS = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
+                 "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10",
+                 "eleven": "11", "twelve": "12", "fifteen": "15", "twenty": "20",
+                 "thirty": "30"}
+
+    def duration_answer(self, question: str) -> Optional[str]:
+        """`How long ago was X?` answered from the turn that states the duration.
+
+        Measured failure (`docs/ANALYSIS_CAT2.md`, q13): the definitional branch answered
+        "how long ago was Caroline's 18th birthday?" with a dictionary refusal, while the transcript
+        says "A friend made it for my 18th birthday ten years ago". The duration is IN memory; the
+        question is not a definition question, so the definition branch must not pre-empt it.
+
+        Learned nothing, authored nothing: the pattern is the interrogative that asks for a duration,
+        the answer is the duration phrase the record itself contains, and number words are normalised
+        to digits only because the gold uses digits.
+        """
+        q = question or ""
+        if not self._DURATION_Q.search(q):
+            return None
+        q_stems = {stem(w) for w in toks(q)} - {"how", "long", "many", "year", "old", "ago",
+                                                "ago", "ten", "five", "three", "two", "one"}
+        if not q_stems:
+            return None
+        # document frequency over memory, so a shared common word ("year") cannot carry the match:
+        # the match must share a RARE word with the question (measured: the birthday turn shares only
+        # "birthday" with q13, while every turn mentioning a duration shares "year"/"ago")
+        df: Dict[str, int] = {}
+        rec_stems = []
+        for r in self.records:
+            st = {stem(w) for w in toks(str(r.get("text") or ""))}
+            rec_stems.append(st)
+            for w in st:
+                df[w] = df.get(w, 0) + 1
+        rare = max(3, int(0.05 * max(len(rec_stems), 1)))
+        best = None
+        for r, st in zip(self.records, rec_stems):
+            text = str(r.get("text") or "")
+            m = self._DURATION_A.search(text)
+            if not m:
+                continue
+            shared = q_stems & st
+            if not shared or not any(df.get(w, 0) <= rare for w in shared):
+                continue
+            overlap = sum(1 for w in shared if df.get(w, 0) <= rare) * 2 + len(shared)
+            num = self._NUMWORDS.get(m.group(1).lower(), m.group(1))
+            phrase = f"{num} {m.group(2).lower()}{'s' if num != '1' else ''} ago"
+            cand = (overlap, int(r.get("session") or 0), phrase)
+            if best is None or cand > best:
+                best = cand
+        return best[2] if best else None
+
     def answer(self, question: str) -> Optional[str]:
         self._bind_learned_weights()
         if not self.records:
