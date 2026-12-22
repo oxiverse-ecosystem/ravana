@@ -386,3 +386,29 @@ changing the constant is not there, and the next attempt should target *what cou
 (the QUD context bridge) rather than its weight.
 
 File deleted, defaults restored, 14 participant_recall tests green.
+
+## The QUD definition, narrowed — measured WORSE, reverted
+
+Removed neighbourhood overlap (`q_ctx & _ctx_tk`) from `_qud_link`, leaving the record's own overlap with
+the query and an actual preceding-question match. Rationale: a turn whose *surroundings* mention the topic
+is not a reply to anything, so it should not earn the answer-position boost.
+
+| QUD link definition | exact | token F1 (78 misses) | changed |
+|---|---|---|---|
+| neighbourhood included (default) | 5/78 | **0.1534** | — |
+| narrowed | 5/78 | 0.1507 | 0 improved, 2 worsened |
+
+Reverted. The narrowing also left q146 unchanged, which kills the hypothesis behind it: the pottery turn is
+not admitted through neighbourhood context at all — it is admitted through **direct overlap**, because the
+query contains the stem `feel` and the turn contains *"helps me express my feelings"*.
+
+**So the real defect is a generic verb outvoting two rare nouns.** The query for q146 is
+`{feel, famili, after, accid}`; the answering turn matches `famili` **and** `accid`, the pottery turn matches
+only `feel` — and `feel` is exactly the kind of term that saturates a conversation. BM25's IDF softens this
+but the additive boosts (`pred_boost 2.5` for a predicate match, `qud_reply 3.0`) do not, so a one-word
+generic match collects 5.5 points of authored boost while a two-rare-word match collects none of it.
+
+The next candidate is therefore **rarity-weighted matching inside participant scoring**, which is the same
+principle already shipped for the fact path (`rank_facts_by_rarity`, measured there as exact 1/78 → 3/78 with
+zero losses): rank by the number of RARE query terms matched rather than by total overlap. That is a
+consistent, already-validated rule applied one layer down — not another constant.
