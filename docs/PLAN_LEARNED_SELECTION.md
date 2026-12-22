@@ -380,3 +380,43 @@ the score to 109/154 = 0.708; the dossier's own ceiling for this plan's scope (e
 * **Bank grader artifacts.** The 2 cat-3 false hits and the 2 cat-4 correct-answers-scored-as-misses are
   named in `PLAN_LOCOMO_GAP.md` §0; no phase may count the former as gains or the latter as regressions.
 * **Report a subset delta before the full-154 equivalence check.**
+
+---
+
+## 11. Status and handoff (2026-12-22)
+
+**Six levers measured, six nulls — the archive of this round.** Every number below is from the same 78
+misses and the same snapshot; none is a projection.
+
+| # | lever | result |
+|---|---|---|
+| 1 | weight re-estimation, bonuses only | train 0.467 → no grid value moved |
+| 2 | weight re-estimation, turn-identity labels | 0.267 → no move |
+| 3 | `bm_base` weighted as a free parameter | 0.275 → no move across 8 values |
+| 4 | induced relation classes from record triples | fires on the gold turn **0/78** (extractor: 47/419 records, 7 relation types) |
+| 5 | learned verb-medial extractor + four span rules | gold value recovered **11/78**; embedding-expanded verb class (49→88 verbs) also 11/78 |
+| 6 | value-union answers, clauses then learned nouns | **0 gained / 1 lost**; item recall 0.235 → 0.176 → 0.024 |
+
+Two things learned that outrank the nulls:
+
+* **A learned noun class does the work** (determiner frames → 386 nouns → **39/78** gold values from the
+  *evidence* turns). The capability was missing, and it is acquirable from the conversation itself.
+* **It does not transfer**, because the answer path hands the extractor the turns BM25 chose. Retrieval and
+  extraction have to move together; the brain does both in one act (cue → trace + its schema-consistent
+  content), which is exactly why either half bolted onto a sentence-similarity ranker is null.
+
+**What shipped and is tested** (`main` → branch `feat/stage0-evidence-and-cause-gate`): evidence
+instrumentation (branch, owner, winner, margin, features), three judges + set-item diagnostic, the
+failed-subset replay harness (78 in 132 s; control replay must be reported with every number), the
+`RAVANA_CAUSE_GATE`, the caption head guard, coefficients moved into `data/participant_recall_ranker.json`
+with a stream-pair fitter, induced relation classes, the verb-medial extractor, the learned noun class,
+`scripts/compare_traces.py` and `scripts/measure_branch_calls.py`. 31+ unit tests.
+
+**The next build, and its gate — not a tuning step.** Index values at ingest
+`(owner, session, relation, value, source_turn)` using the learned noun class and the verb inventory, then
+answer a set question by **lookup over that index restricted by the question's induced class**, never by
+ranking sentences. Two things must be true before it is believed: the restriction must keep ≥ 60 % of gold
+items on the 17 conjunction questions *when the turns are not gold* (the transfer test that just failed), and
+the result must move ≥ 5 of the 33 selection misses with zero losses on the 76. If the restriction cannot be
+learned, the honest fallback is to report that set answers need generation rather than extraction at this
+corpus scale — and to stop spending sessions on it.
