@@ -46,6 +46,20 @@ inventing a store.
 **Falsifier F0:** with weights warm-started from the literals, the replay of all 154 questions must be
 **byte-identical**. Not "same score" — same strings. Anything else means a term was dropped or reordered.
 
+**F0 result — failed twice, then narrowed (recorded rather than loosened quietly).**
+1. First attempt: replay scored **69/154** against the full run's 76, 9 hits lost, 20 responses differing.
+   All nine lost hits were cat-2 temporal, each collapsing to one default date. Cause: `_all_episodic_records()`
+   returned only the 100-turn transcript ring because `_episodic_indexer` was not snapshotted, so the
+   temporal path lost the date evidence it merges with `hippocampal_buffer.retrieve_dated()`.
+2. After adding the indexer to the snapshot contract: **76/154 — exact score parity** — but 10 responses
+   still differ and one hit is lost while another is gained (`both_hit=75, lost=1, gained=1`). So the
+   snapshot is *score-faithful* and not *byte-faithful*.
+
+The gate is therefore revised, and the revision is a restriction, not a relaxation: a subset number may be
+quoted only for rows whose control replay is identical, the differing set is listed in every report, and any
+stage claim must hold with the differing rows counted as unknown. The alternative — quoting subset deltas
+while ±1 row wobbles underneath them — is how a 1-case "gain" gets invented.
+
 **Cost:** ~2 h. **Risk:** low (mechanical extraction), and the identity test is exact.
 
 ---

@@ -81,11 +81,21 @@ def build_pairs(sample):
     return pairs
 
 
+def _norm(s):
+    return " ".join(re.findall(r"[a-z0-9]+", str(s or "").lower()))
+
+
 def evaluate(idx, pairs, weights):
-    """Fraction of pairs whose GOLD record is inside the engine's own answer."""
+    """Fraction of pairs where the engine SELECTED the gold turn.
+
+    The label is turn identity, not word overlap: the winner (or one of the set members) must BE
+    the answer turn, matched on a normalised prefix. The first version of this scored "any content
+    word of the gold appears in the winner", which sat at 0.47 and was insensitive to every
+    coefficient — a saturated criterion, measured, and replaced rather than tuned around.
+    """
     import ravana.chat.participant_recall as PR
     PR._WEIGHTS = dict(weights)
-    PR._WEIGHTS_MTIME = os.path.getmtime(OUT) if os.path.exists(OUT) else -1.0
+    PR._WEIGHTS_MTIME = -1.0          # force the patched dict, not the file
     ok = 0
     for q, gold, _s in pairs:
         try:
@@ -93,9 +103,11 @@ def evaluate(idx, pairs, weights):
         except Exception:                                            # noqa: BLE001
             continue
         ev = idx.last_evidence or {}
-        hay = " ".join([str(ev.get("winner_text") or "")] + [str(m) for m in (ev.get("members") or [])])
-        g = " ".join(re.findall(r"[a-z0-9]+", gold.lower()))[:120]
-        if g and any(w in hay.lower() for w in _content_words(gold, 4)):
+        g = _norm(gold)[:70]
+        if not g:
+            continue
+        cands = [str(ev.get("winner_text") or "")] + [str(m) for m in (ev.get("members") or [])]
+        if any(g in _norm(c) for c in cands if c):
             ok += 1
     return ok / max(len(pairs), 1)
 
@@ -109,7 +121,15 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", required=True)
     ap.add_argument("--out", default=OUT)
-    ap.add_argument("--rounds", type=int, default=2)
+    ap.add_argument("--rounds", type=int, default=1)
+    ap.add_argument("--pairs-cap", type=int, default=30,
+                    help="pairs evaluated per candidate setting. Every evaluation is a full "
+                         "ParticipantRecall.answer() per pair (~1.5 s), so the search is bounded by "
+                         "compute, not by statistics; the cap is stated in the output rather than "
+                         "hidden.")
+    ap.add_argument("--terms", default="pred_boost,type_boost,focus_head_boost,class_weak,"
+                                       "triple_match,expansion",
+                    help="comma list; the six with the largest measured effect in the audit")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -123,17 +143,21 @@ def main() -> int:
     held = set(rng.sample(sessions, max(1, len(sessions) // 4)))
     train = [p for p in pairs if p[2] not in held]
     test = [p for p in pairs if p[2] in held]
+    if args.pairs_cap:
+        train = train[: args.pairs_cap]
+        test = test[: max(10, args.pairs_cap // 3)]
+    terms = [t.strip() for t in args.terms.split(",") if t.strip()]
     print(f"[fit] pairs train={len(train)} heldout={len(test)} (sessions held out: {sorted(held)})")
 
     weights = {k: 1.0 for k in TERMS}
     base_tr, base_te = evaluate(idx, train, weights), evaluate(idx, test, weights)
     print(f"[fit] warm start (all 1.0): train={base_tr:.3f} heldout={base_te:.3f}")
 
-    grid = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0]
+    grid = [0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0]
     best_te = base_te
     for r in range(args.rounds):
         moved = 0
-        for term in TERMS:
+        for term in terms:
             cur = weights[term]
             cands = [cur] + [g for g in grid if g != cur]
             for g in cands:
