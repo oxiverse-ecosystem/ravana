@@ -214,9 +214,16 @@ class that contains everything:
 
 | classes | fire | gold value covered | avg class size | lift over chance |
 |---|---|---|---|---|
-| authored table (10 classes, 224 literals) | 57/154 | 16 | 15 | **20.3×** |
-| induced, tightest of 81 settings (105 classes) | 30/154 | 8 | 32 | **9.1×** |
-| induced, first settings (359 classes) | 149/154 | 88 | 441 | 1.4× |
+| authored table (10 classes, 224 literals) | 57/154 | 16 | 15 | **20.2×** |
+| induced from the CONVERSATION, best of 81 settings (105 classes) | 30/154 | 8 | 32 | **8.7×** |
+| induced from the CORPUS, best of 18 settings (322 classes) | 30/154 | 6 | 18 | **12.0×** |
+| conversation, loosest settings (359 classes) | 149/154 | 88 | 441 | 1.4× |
+
+Lift is computed against the same denominator throughout (1,082 distinct conversation stems). The
+corpus-scale induction (`scripts/induce_classes_from_corpus.py`, clustering the frame→member matrix the
+schema already holds, with an inverted index so it is not O(F²)) is **better than the conversation's
+induction and still only 60 % of the authored table** — and it is the first time in this exercise that
+adding data moved a measure in the right direction.
 
 **Induction from a 419-turn conversation reaches 45 % of the table's selectivity and fires on half as many
 questions.** The first settings look better on raw coverage (88 vs 16) and are near-useless (1.4× lift):
