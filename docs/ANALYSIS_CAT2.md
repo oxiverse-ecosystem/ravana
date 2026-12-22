@@ -142,3 +142,52 @@ Each is individually modest; together they are a workstream aimed at **+1 exact 
 honest framing for the user is a choice between (a) doing the three-part event-store change deliberately,
 (b) leaving cat-2 at 0.784, or (c) moving to a category with more than one recoverable question. Cat-2 has
 now been measured from every angle and its ceiling is ~0.84.
+
+---
+
+## Fix 2 shipped: the gap was RANKING, not extraction (correction to the section above)
+
+The instrumented trace above concluded that the fact extractor never kept the roadtrip turn. **That was
+wrong, and one more measurement proved it.** Dumping the facts that actually reached the ranking showed:
+
+```
+fact-with-roadtrip  abs=2023-10-14 18:55  sess=2023-10-20 18:55
+                    obj='hey caroline, that roadtrip this past weekend was insane!'
+```
+
+The turn *had* been extracted, the grounder *had* resolved "this past weekend" to **14 October 2023**
+against the 20 October session — precisely the date that realises as "the weekend before 20 October 2023".
+My earlier scan looked at `HippocampalBuffer._all_facts`, which does not contain the per-subject fact list
+`_answer_temporal_recall` actually ranks. The claim "the extractor never made a fact" was an artifact of
+looking in the wrong container, and it would have sent three changes' worth of work at a one-line bug.
+
+**What was actually wrong:** `facts = sorted(facts, key=_ov, reverse=True)` — raw cue overlap. Melanie's
+camping turn from session 6 ("we explored nature, roasted …") shares more *total* words with the question
+than the roadtrip turn does, so it won, and its own date (27 June) was reported.
+
+**The fix** is `rank_facts_by_rarity()`: rank by the number of **rare** cues matched first (document
+frequency ≤ 5 % of the candidate set, min 2), then by raw overlap. "roadtrip" is rare — it identifies the
+event. "family" and "time" are not.
+
+Replayed on the 78 misses, three variants were measured and two were discarded:
+
+| variant | exact | token F1 | changed |
+|---|---|---|---|
+| baseline | 1/78 | 0.1183 | — |
+| fact-side rarity only | **3/78** | **0.1329** | 3 improved, **0 worsened** |
+| + rarity over episodic records | 4/78 | 0.1377 | 4 improved, 1 worsened (q54, −0.446) |
+| + "must match more cues" guard | 3/78 | 0.1323 | — |
+
+The episodic-rarity variant gained q34 and q75 but lost q54 — it promoted *"I passed the adoption agency
+interviews"* (rare 2) over the correct *"applied to adoption agencies"* fact, and answered with an
+18-day-early date. The guarded variant that should have kept both did not reproduce q75 at all.
+
+**Shipped: fact-side rarity only.** Gains `conv0_q13` (`10 years ago`) and `conv0_q54` (`the week of
+23 August 2023`), zero losses, token F1 0.1183 → 0.1329. q75 is *not* fixed by this: it needs the episodic
+records ranked by rarity too, and the only version that achieves that also breaks q54, so it stays open with
+the measurement attached.
+
+**Lesson recorded:** before concluding "the extractor dropped it", dump the exact list the consumer ranks.
+`_all_facts` and the per-subject fact list are different containers, and the wrong one reads as an empty
+result — the same class of error as the `_participant_recall` vs `_participant_recall_idx` miss earlier
+in this doc.

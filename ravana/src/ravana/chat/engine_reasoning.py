@@ -299,6 +299,37 @@ from ravana.language.register import RegisterController
 
 
 
+def rank_facts_by_rarity(facts, cues, overlap) -> list:
+    """Order dated facts so the one matching the RAREST question cue comes first.
+
+    A cue almost no stored fact contains ("roadtrip") identifies the event being asked about; a cue
+    nearly every fact contains ("family", "time") cannot. Measured on LoCoMo cat-2 (78 misses,
+    docs/ANALYSIS_CAT2.md q75): raw cue overlap put a camping turn from session 6 ahead of the
+    roadtrip turn whose date the grounder had already resolved to 14 October.
+
+    Rare = document frequency at most 5 % of the candidate set (min 2), computed over the candidates
+    themselves so the ranking needs no external table. Deterministic and stable: `sorted` on
+    (rare_hits, overlap) descending.
+    """
+    facts = list(facts or [])
+    cue_list = sorted(cues or ())
+    if not facts or not cue_list:
+        return facts
+    df: Dict[str, int] = {}
+    for f in facts:
+        o = (getattr(f, "object", "") or "").lower()
+        for c in cue_list:
+            if c in o:
+                df[c] = df.get(c, 0) + 1
+    rare_cap = max(2, int(0.05 * max(len(facts), 1)))
+
+    def rare(f):
+        o = (getattr(f, "object", "") or "").lower()
+        return sum(1 for c in cue_list if c in o and df.get(c, 0) <= rare_cap)
+
+    return sorted(facts, key=lambda f: (rare(f), overlap(f)), reverse=True)
+
+
 class ReasoningMixin:
     """Reasoning & query-classification mixin — paradox, causal/temporal/arithmetic reasoning, query type detection, scenario cleaning."""
 
@@ -2025,7 +2056,13 @@ class ReasoningMixin:
         def _ov(f):
             return _text_cue_score(_temporal_cues, getattr(f, "object", ""))
 
-        facts = sorted(facts, key=_ov, reverse=True)
+        # ── Rarity-weighted ranking (measured, docs/ANALYSIS_CAT2.md q75) ──────
+        # Raw cue overlap ranked Melanie's CAMPING turn ("we explored nature, roasted …", session 6)
+        # above the roadtrip turn, whose date the grounder had already resolved correctly
+        # (absolute 14 October against session 20 October). A question term that almost no fact
+        # contains ("roadtrip") is what identifies the event; a term many facts share ("family",
+        # "time") cannot. Rare-cue count first, then raw overlap.
+        facts = rank_facts_by_rarity(facts, _temporal_cues, _ov)
         if _ov(facts[0]) == 0:
             if _ep_best is not None:
                 return self._format_temporal_anchor_answer(
