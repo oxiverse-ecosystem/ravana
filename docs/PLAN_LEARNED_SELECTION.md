@@ -438,3 +438,53 @@ until the engine has either (a) far more learning signal than 438 turns (the int
 it is specified to have), or (b) a generation path, which is a scope change and not a build I can make
 unilaterally. Continuing to search for a statistical shortcut is now spending sessions against measured
 evidence, so this plan stops here unless one of those two is chosen.
+
+---
+
+## 12. The internet-ingestion capability, built and measured (option 1)
+
+The owner chose the capability over the ceiling. Built: `ravana/src/ravana/chat/corpus_schema.py` —
+selectional preferences learned from the corpora already on disk (`data/corpora/simplewiki.jsonl`, 368 MB,
+plus Gutenberg), with `scripts/build_corpus_schema.py` and `tests/unit/test_corpus_schema.py` (7 tests).
+
+**What it learns, and from what.** A frame→value table scored by pointwise mutual information over
+sentence co-occurrence, where a frame is any content token and a value is a token the corpus places after a
+determiner or right after an enumeration marker (`such as`, `including`, `especially`, `like`). Plurals are
+folded. **No frame list and no value list is authored anywhere** — a frame the corpus never discusses has no
+entry and scores 0.0, which is a reported miss, not a fallback.
+
+**It works.** On 367,454 sentences:
+
+| frame | association |
+|---|---|
+| `activity` | hiking 4.66, shopping 3.80, **caroline 0.00, kids 0.00** |
+| `instrument` | clarinet 5.92, violin 5.30, trumpet 5.04, **caroline 0.00** |
+| `pet` | dog 3.71, cat 1.40, **hiking 0.00** |
+
+Three build defects were found by the tests before any benchmark run — a plural frame that folded wrong
+(`activities` left the frame table effectively empty: 91 frame occurrences in 400 k sentences), a
+capitalised sentence-initial word losing its first letter (`activity` → `ctivity`, because a `[a-z]` regex
+met an uppercase letter), and an enumeration that captured only its first member, which is why
+`activity → hiking` scored 0.0 on the first two builds. Each was a broken instrument, not a null result —
+and each cost a 2-minute rebuild to expose.
+
+**And the effect on the benchmark, measured on the 17 conjunction questions of the 78 misses:**
+
+| ranking of the owner's extracted values | gold items kept (of 57) |
+|---|---|
+| recurrence (sessions mentioned), top-8 | 4 (7 %) |
+| **corpus schema, top-8** | **8 (14 %)** |
+| schema filter (score > 0) + recency order, top-8 / top-12 | 5 / 6 |
+| **pool recall — is the gold item extractable at all?** | **18 (32 %)** |
+
+So the corpus schema is the first lever in this whole exercise to move a number — it doubles ranking
+quality over recurrence — and it is capped, because **only 32 % of gold items are extractable from the
+owner's turns in the first place**. Ranking cannot exceed candidate generation, and candidate generation at
+this corpus scale is the binding constraint: `value_phrases` returns runs of noun-class tokens, while the
+golds are frequently verb phrases ("took up painting", "went camping with family").
+
+**Next build, with its gate.** Candidate generation, not ranking: extend the extractor from noun runs to
+**predicate phrases** using the verb inventory already induced (subject + verb + patient frames), and
+re-measure pool recall. The gate is pool recall **≥ 60 % of 57**, because 32 % caps every downstream
+mechanism at one fully-correct answer in seventeen no matter how good the ranking is. Rebuild the schema
+with `python scripts/build_corpus_schema.py --stride 3` (~2 min; the 49 MB artifact is gitignored).

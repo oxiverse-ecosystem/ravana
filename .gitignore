@@ -231,3 +231,5 @@ pre_registered/results/
 # loads 0 concepts and every coding question silently falls through to the
 # homograph, with no error anywhere.
 !data/corpora/programming_concepts.txt
+# learned corpus artifact: rebuild with scripts/build_corpus_schema.py (~2 min, 49 MB)
+data/corpus_schema.json
