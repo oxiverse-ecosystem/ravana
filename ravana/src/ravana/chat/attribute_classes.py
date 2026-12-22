@@ -54,7 +54,8 @@ def _stems(text: str) -> Set[str]:
 
 def induce(records: Iterable[dict], min_value_support: int = 2,
            min_overlap: int = 1, jaccard: float = 0.5,
-           max_class_size: int = 0) -> Dict[str, Tuple[Set[str], Set[str]]]:
+           max_class_size: int = 0, values_per_cue: int = 0
+           ) -> Dict[str, Tuple[Set[str], Set[str]]]:
     """Cluster the conversation's own (question cue → reply value) pairs into classes.
 
     Records that carry a `prev_question` string supply the pairs; nothing else is needed and nothing is
@@ -81,8 +82,12 @@ def induce(records: Iterable[dict], min_value_support: int = 2,
         vals = _stems(r.get("text") or "")
         if not cues or not vals:
             continue
+        # `vals - cues` drops answer tokens that merely repeat the question; when the answer IS a
+        # question word (SQuAD: "what year?" -> "1994", "which team?" -> "the Yankees") that leaves
+        # nothing, so fall back to the answer itself rather than discarding the observation
+        rem = vals - cues
         for c in cues:
-            cue_vals.setdefault(c, set()).update(vals - cues)
+            cue_vals.setdefault(c, set()).update(rem or vals)
 
     # drop values that barely occur: they cannot support a class
     vfreq: Dict[str, int] = {}
@@ -92,6 +97,15 @@ def induce(records: Iterable[dict], min_value_support: int = 2,
     for c in list(cue_vals):
         cue_vals[c] = {v for v in cue_vals[c] if vfreq[v] >= 1}
 
+    if values_per_cue:
+        # a cue's value set on a large corpus is dominated by rare coincidences; keep the values it
+        # prefers most (highest cross-cue frequency) so the set describes the cue, not the corpus
+        for c in cue_vals:
+            vs = sorted(cue_vals[c], key=lambda v: -vfreq.get(v, 0))[:values_per_cue]
+            cue_vals[c] = set(vs)
+    else:
+        cues_all = list(cue_vals)
+        cue_vals = {c: cue_vals[c] for c in cues_all}
     cues = sorted(cue_vals, key=lambda c: -len(cue_vals[c]))[:400]
     seen: Set[str] = set()
     classes: Dict[str, Tuple[Set[str], Set[str]]] = {}

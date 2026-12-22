@@ -219,6 +219,22 @@ class that contains everything:
 | induced from the CORPUS, best of 18 settings (322 classes) | 30/154 | 6 | 18 | **12.0×** |
 | conversation, loosest settings (359 classes) | 149/154 | 88 | 441 | 1.4× |
 
+**A downloaded corpus did not close the gap either.** Two SQuAD releases (87,599 + 130,319 question→answer
+pairs, `data/corpora/qa/`, gitignored) supply exactly the cue→value signal the earlier induction lacked, at
+~100× the conversation's scale. Induced over them (`scripts/induce_classes_from_qa.py`, 36 configurations
+after adding a per-cue value cap to stop rare coincidences dominating):
+
+| source | fire | covered | avg class | lift |
+|---|---|---|---|---|
+| authored table | 57/154 | 16 | 15 | **20.3×** |
+| Wikipedia frame→member matrix | 30/154 | 6 | 18 | 12.0× |
+| **SQuAD question→answer pairs** | 75/154 | 6 | 13 | **6.5×** |
+
+More data, worse classes: SQuAD's answers are factoids — dates, names, numbers — so the induced classes
+describe *named entities*, while LoCoMo's golds are attributes and activities. Scale was not the missing
+ingredient; the missing ingredient is a corpus whose text actually states attribute values ("her hobbies
+are…", "he works as…"), which SQuAD does not.
+
 **MI weighting was implemented and is not usable at this scale.** Replacing plain Jaccard with a
 mutual-information similarity over shared members (two frames are one class when their shared members are
 the ones both *prefer*) runs for over ten minutes per configuration even after precomputing every
