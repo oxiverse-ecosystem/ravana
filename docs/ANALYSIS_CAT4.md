@@ -412,3 +412,44 @@ The next candidate is therefore **rarity-weighted matching inside participant sc
 principle already shipped for the fact path (`rank_facts_by_rarity`, measured there as exact 1/78 → 3/78 with
 zero losses): rank by the number of RARE query terms matched rather than by total overlap. That is a
 consistent, already-validated rule applied one layer down — not another constant.
+
+## Rarity-weighted participant scoring: both variants measured, both worse
+
+The diagnosis was that a generic query term (`feel`) collects `pred_boost 2.5 + qud_reply 3.0` while a
+two-rare-word match (`famili`, `accid`) collects nothing. Reusing the fact-path rule, two shapes were built
+and both were rejected on measurement.
+
+### Variant A — additive rare-match bonus
+
+`s += 2.0 × (number of RARE query stems the record matches)`, rare = df ≤ 5 % of the pool.
+
+It worked where it was aimed: q146's winner became the correct record (*"Yeah, you're right, Caroline.
+Family's super important to me…"*, 13.06 vs the pottery turn's 11.24), and q114's answer moved to
+*"Last Friday Caroline went to a council meeting for adoption."* — much closer.
+
+| | exact | token F1 | changed |
+|---|---|---|---|
+| default | 5/78 | **0.1534** | — |
+| rare_match = 2.0 | 5/78 | 0.1437 | 4 improved, 5 worsened (worst q106 −0.545) |
+
+Rejected: the bonus reorders records that were tied on rare-term count, and the ties are common, so it
+trades one class of error for another.
+
+### Variant B — gate the boosts on rare-term presence
+
+Instead of adding, require a rare-term match before `pred_boost` / `qud_reply_boost` may be awarded. Gating
+can only remove evidence-free reward, so it cannot promote a record on its own — strictly safer.
+
+| | exact | token F1 | changed |
+|---|---|---|---|
+| default | 5/78 | **0.1534** | — |
+| boosts gated | 5/78 | 0.1472 | 5 improved, 4 worsened |
+
+Rejected as well. The pattern across both variants is the same two casualties (q106 −0.545, q142 −0.154):
+those hits *depend* on the boosts being generous, which is the honest cost of the current scorer.
+
+**Conclusion: rarity weighting is validated on the fact path and does not transfer to the record path.** The
+fact path ranks a small set of gist triples where rarity separates cleanly; the record path ranks hundreds of
+conversational turns that share a great many rare-ish words (names, places, dates), so a rare-term count
+carries much less signal than it does over facts. That distinction is now measured rather than assumed, and
+the code is back to the measured-best state (byte-identical to `cf2b81e3`), 14 tests green.
