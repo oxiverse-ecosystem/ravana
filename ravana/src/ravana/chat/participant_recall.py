@@ -2962,6 +2962,14 @@ class ParticipantRecall:
             ranked_top=(sorted(((round(s_, 3), i_, (rec_.get("text") or "")[:56])
                                 for (s_, i_, rec_) in _scored_trace), reverse=True)[:3]
                         if _rec_feats else None),
+            # One logged line of the QUERY the ranker actually saw. Measured need
+            # (docs/ANALYSIS_CAT4.md): q146 ranked a pottery turn above a turn containing
+            # "family"/"accident", which is impossible if the query were those words — so the query
+            # text at this point, not the filter, is the remaining suspect.
+            query_debug=(dict(q=list(q), q_exp=list(q_exp)[:12], klass=klass,
+                              category_only=bool(category_only), owner=owner,
+                              n_pool=len(pool), have_expanded=bool(q_exp))
+                         if _rec_feats else None),
         )
         if best_s < _floor:
             self._ev("below_floor", owner=owner, best_s=round(float(best_s), 3),

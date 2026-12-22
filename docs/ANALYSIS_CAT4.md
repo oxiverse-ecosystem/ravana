@@ -297,3 +297,55 @@ The remaining suspect is therefore **the query text itself at that point in the 
 when every surviving word is a category label) would produce exactly this pattern. Confirming it needs one
 logged line — the final `q`, `q_exp` and `klass` for the winning record — which is cheap and is the correct
 next step, rather than another hypothesis about scoring.
+
+## The logged line — and a path bug that invalidated the coefficient experiments
+
+The query the ranker actually scores (logged via `query_debug` for q146):
+
+```
+klass=family  category_only=False  owner=melanie  n_pool=182
+q     = ['feel', 'famili', 'after', 'accid', 'feelfamili', 'familyaft', 'afteraccid']
+q_exp = ['cogniz', 'anger', 'awar', 'stimul', 'foreplay', 'experi', 'burn', 'cognis', 'arous', ...]
+```
+
+So the query is what it should be — `family` and `accident` are both present, `category_only` is False, and
+the previous section's `category_only` suspicion is dead too. Ranking that exact query with plain BM25 over
+the same 182 records puts the answering record **first (7.81)**, while the engine scores its winner 11.24.
+The difference is entirely inside the scoring bonuses.
+
+**`q_exp` is where it comes from.** Expanding `feel` through WordNet glosses yields `burn`, `experi`,
+`knowing`, `arous` — and those match a pottery/hobby turn. In the earlier trace `expansion` was the largest
+single term (1.99–6.75 weighted), which is consistent.
+
+### The bug that hid this for two runs
+
+`_weights_path()` resolves to `ravana/data/participant_recall_ranker.json` — the *inner* `ravana/` directory,
+one level below the repository root — not `data/participant_recall_ranker.json`. Every coefficient file I
+wrote during the previous experiments landed in `data/`, was never read, and `_w()` silently fell back to the
+default. That is why zeroing `expansion` "changed nothing": it never loaded.
+
+Verified directly:
+
+```
+_weights_path() -> C:\Users\...\projects\ravana\ravana\data\participant_recall_ranker.json
+_WEIGHTS before the fix -> {}   # empty: the file sat at the wrong path
+```
+
+With the file at the correct path, `expansion: 0.0` takes effect, and its cost is now measured:
+
+| expansion coefficient | exact | token F1 (78 misses) | changed |
+|---|---|---|---|
+| 0.45 (default) | 5/78 | **0.1534** | — |
+| 0.0 | 5/78 | 0.1438 | 4 improved, 6 worsened (worst q106 −0.545) |
+
+So expansion **helps** overall and is not the override to remove; the file has been deleted and the
+default restored.
+
+### What is still untraced
+
+The `_term()` recorder covers only the terms routed through it. `PRED_BOOST`, `TYPE_BOOST`,
+`FOCUS_HEAD_BOOST`, `ECHO_BOOST`, `QUD_REPLY_BOOST` and `PURPOSE_BOOST` are added as plain instance
+attributes, so they never appear in `features_weighted` — and the missing ~3.4 points between the engine's
+11.24 and BM25's 7.81 must be one or more of them. **Routing those boosts through `_term()` is the next
+instrumentation step**, and it is a small, mechanical change that makes the whole scorer visible instead of
+half of it.
