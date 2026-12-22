@@ -82,3 +82,62 @@ similarity function.
 
 That is a build, not a probe, and it should be scoped as one. What must **not** be repeated: adding
 another frozen embedding, or tuning BM25 constants — both are now measured dead ends on this data.
+
+---
+
+## Correction and the failed retriever build
+
+### Correction: the retriever had been measured over the wrong pool
+
+The BM25 numbers above rank the gold turn over **all 438 transcript turns**. The engine never searches that
+pool — participant recall scores only the named participant's own turns. Measured inside the real pool
+(`scripts/measure_cat4_pool_rank.py`, 36 cat-4 misses):
+
+| pool | @1 | @3 | @5 | @10 | @20 |
+|---|---|---|---|---|---|
+| owner-only (what the engine actually ranks) | **0.23** | 0.31 | 0.31 | 0.40 | 0.49 |
+| all records | 0.11 | 0.19 | 0.19 | 0.19 | 0.28 |
+
+So retrieval is better than the earlier table implied, and the failure splits into two populations:
+**~23 % of misses have the gold record at rank 1 and are still answered wrongly** (a selection/phrasing
+failure, not retrieval), while ~half sit beyond rank 20 (a retrieval failure). The single-bottleneck claim
+in the section above was therefore too strong, and this table is the one to quote.
+
+### The learned association retriever, built and measured — no usable gain
+
+`scripts/build_qa_assoc.py`: fit P(answer term | question term) over 188,646 SQuAD pairs (support floor
+`c >= 5`, `df(a) >= 50`), expand the question with the top-8 associated terms, add their evidence to the
+BM25 score with weight λ.
+
+Two defects were found and fixed while measuring, both of which produced *silent nulls*:
+
+1. **Sparse PMI ranked rare proper nouns first** — `counsel -> sallet, richert, oppenheim` — because one
+   co-occurrence of a very rare answer term yields an enormous ratio. Replaced with conditional
+   probability plus a support floor.
+2. **The expansion was numerically inert**: weights were divided by 10 inside the loop, so every λ gave
+   byte-identical ranks. That identity is what exposed the bug; after normalising to the max weight, λ
+   becomes a real parameter.
+
+Result at the best setting (λ=2), all-records pool:
+
+| | @1 | @5 | @10 | @20 |
+|---|---|---|---|---|
+| BM25 | 0.11 | 0.22 | 0.22 | 0.36 |
+| BM25 + learned expansion | 0.14 | 0.25 | 0.25 | 0.33 |
+
+**+1 case at @1/@5/@10, −1 at @20.** With n=36 one case is 0.028, so this is noise, not a gain. It was not
+wired into the engine.
+
+PersonaChat contributed **0 pairs**: its `history` field splits on `\n` with `speaker:` prefixes, and the
+cached file does not match that shape. Recorded rather than fixed, because SQuAD alone already showed the
+approach does not clear the bar.
+
+### Where this leaves cat-4
+
+Three retrievers have now been measured and all three fail: BM25 (0.31 @5 in the real pool), frozen GloVe
+mean-cosine (worse at every k), and SQuAD-fitted conditional-probability expansion (noise). The honest
+statement is that cat-4's gap is **not** a similarity-function problem, and that ~23 % of its misses are not
+retrieval failures at all.
+
+Before another retriever is attempted, the 8-ish rank-1-but-wrong cases should be diagnosed, because they
+show the same evidence being retrieved and then discarded — and that is a far cheaper fix than a new scorer.
