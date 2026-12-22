@@ -483,8 +483,25 @@ owner's turns in the first place**. Ranking cannot exceed candidate generation, 
 this corpus scale is the binding constraint: `value_phrases` returns runs of noun-class tokens, while the
 golds are frequently verb phrases ("took up painting", "went camping with family").
 
-**Next build, with its gate.** Candidate generation, not ranking: extend the extractor from noun runs to
-**predicate phrases** using the verb inventory already induced (subject + verb + patient frames), and
-re-measure pool recall. The gate is pool recall **≥ 60 % of 57**, because 32 % caps every downstream
-mechanism at one fully-correct answer in seventeen no matter how good the ranking is. Rebuild the schema
+**Next build, with its gate — built, and the gate failed.** `scripts/measure_pool_recall.py` adds the
+predicate-phrase source (clause → induced verb → patient span, up to 4 content words) and measures pool
+recall only:
+
+| candidate source | gold items recoverable |
+|---|---|
+| noun runs | 19/57 (33 %) |
+| predicate phrases | 18/57 (32 %) |
+| **both** | **21/57 (37 %)** — gate was 60 % |
+
+The two sources are largely disjoint (they add up to 37 %, not 65 %), which is the useful part of the
+result: the golds are not simply "noun phrases the extractor missed", they are spread across both shapes
+and still half of them are in neither. Three questions reach full coverage (camped 3/3, painted 3/3,
+partake 3/4) and six reach zero — zero being cases where the fact is another speaker's, spread across
+several turns, or a category the owner never names.
+
+**So the extraction route is closed by its own gate, on the record.** What remains is not a better
+extractor but a *different kind of memory*: the engine would have to store the predicate at ingest
+(subject, verb, patient, date) rather than reconstruct it at answer time from raw turns. That is a
+schema-of-memory change, it is the largest build in this document, and it is the only route left that is
+both no-LLM and consistent with "learn, don't template". Rebuild the schema
 with `python scripts/build_corpus_schema.py --stride 3` (~2 min; the 49 MB artifact is gitignored).
