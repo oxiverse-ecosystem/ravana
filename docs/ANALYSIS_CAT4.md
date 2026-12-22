@@ -141,3 +141,60 @@ retrieval failures at all.
 
 Before another retriever is attempted, the 8-ish rank-1-but-wrong cases should be diagnosed, because they
 show the same evidence being retrieved and then discarded — and that is a far cheaper fix than a new scorer.
+
+---
+
+## The rank-1-but-wrong cases, diagnosed (8 of 36)
+
+`scripts/diagnose_cat4_rank1.py` finds every cat-4 miss where the engine's own pool already ranks the gold
+record **first**, then prints that record beside what the engine actually returned. There are 8, and they
+fall into three distinct causes — none of them a retrieval problem:
+
+### (a) Correct content, too many words — 4 cases
+
+| case | gold | answer | F1 |
+|---|---|---|---|
+| q84 | `self-care is important` | `Melanie is starting to realize that self-care is really important.` | 0.60 |
+| q136 | `She got hurt and had to take a break from pottery.` | `BTW, recently Melanie had a setback. Last month Melanie got hurt and had to take a break from pottery…` | 0.55 |
+| q129 | `a rainbow sidewalk` | `Caroline was out walking in Caroline's neighborhood when Caroline came across this cool rainbow sidewalk…` | 0.29 |
+| q108 | `To de-stress and clear her mind` | `Been running longer since their last chat - a great way to destress and clear Melanie's mind.` | 0.27 |
+
+The engine echoes a whole turn — greetings included — where the gold is a short span. This is the
+realisation problem, and it is worth 4 cases on its own.
+
+### (b) A why-question refused while the evidence sits at rank 1 — 3 cases
+
+q116 `Why are flowers important to Melanie?` answered `honestly, not totally sure about flowers so far…`
+under `strategy=metacognitive_uncertainty`, while the top record reads *"Flowers bring joy. They represent
+growth, beauty and reminding us to appreciate the small moments…"*. q88 and q123 show the same shape
+(`don't know why that happens`). The why path never consults the evidence that recall already ranked first.
+
+### (c) A different record answered than the one ranked first — 3 cases
+
+q101, q114, q146: strategy is `participant_recall`, the top record is right, and the returned text comes
+from a different turn — e.g. q146's #1 record is *"Family's super important to me. Especially after the
+accident…"* (a near-verbatim match for the gold) but the answer describes painting. Something inside the
+answer path overrides the ranking, and it is not visible from outside; this needs a trace, not a probe.
+
+## Answer-form headroom, and the naive rules that miss it
+
+Re-answering the retrieved record in a shorter form (`scripts/probe_cat4_answer_form.py`, 36 misses):
+
+| answer form from the retrieved record | token F1 |
+|---|---|
+| whole turn (what the engine does) | 0.0981 |
+| **oracle-best clause** (upper bound for clause selection) | **0.2411** |
+| shortest clause containing a question keyword | 0.0556 |
+
+So clause selection could **2.5×** the answer quality on these questions, and the obvious rule is worse
+than doing nothing — the shortest clause throws away the words the gold actually shares. Any extractor here
+has to be scored, not length-pruned.
+
+## What this list says to do next, in order of evidence
+
+1. **Why-question evidence routing** (3 cases, clearest): a why-question must consult the top-ranked
+   evidence before escalating to a metacognitive refusal.
+2. **Trace the override** in q101/q114/q146 (3 cases): a ranked-first record being replaced inside the
+   answer path is a bug, not a capability gap, and it is the same family as the `_all_facts` and
+   `_participant_recall_idx` mistakes earlier in this investigation.
+3. **Realisation** (4 cases): the only item here that needs the generation subsystem.
