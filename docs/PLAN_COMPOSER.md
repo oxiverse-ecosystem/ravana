@@ -194,3 +194,37 @@ one answer (the composer, whose candidate pool is capped at 40 % and whose golds
 generation path (not this engine). The metric should therefore be reported as-is: **0.3362 F1 with a 0.3417
 single-span oracle**, and cat-1 multi-item reported as out of scope with the 67 %/33 % verbatim split as the
 justification.
+
+---
+
+## 8. The hardcoded attribute table, replaced by induction — measured, and it is weaker
+
+Criterion "no hardcoding" points at one remaining authored resource in the answer path:
+`participant_recall.ATTRS`, **10 categories and 224 authored literals**, read by five call sites
+(`:2242`, `:2277`, `:2401`, `:2486`, `:2695`, and the class-gated branch at `:3071–:3104`). Everything
+else in the selection path is now coefficients in `data/` or a table induced from the stream.
+
+Built the replacement: `ravana/chat/attribute_classes.py` (7 tests). Classes are induced from the
+conversation's own adjacency — `prev_question` when present, otherwise the immediately preceding turn,
+because the engine discards the question text at ingest (`participant_recall.py:1661`) — clustered by
+Jaccard over the value sets they take, with a size cap, and named after their best cue.
+
+Measured on the same 154 questions, with **selectivity-adjusted lift** because raw coverage rewards a
+class that contains everything:
+
+| classes | fire | gold value covered | avg class size | lift over chance |
+|---|---|---|---|---|
+| authored table (10 classes, 224 literals) | 57/154 | 16 | 15 | **20.3×** |
+| induced, tightest of 81 settings (105 classes) | 30/154 | 8 | 32 | **9.1×** |
+| induced, first settings (359 classes) | 149/154 | 88 | 441 | 1.4× |
+
+**Induction from a 419-turn conversation reaches 45 % of the table's selectivity and fires on half as many
+questions.** The first settings look better on raw coverage (88 vs 16) and are near-useless (1.4× lift):
+the classes are topic blobs of 441 values whose names are `wow`, `great`, `it'`. That is the same trap as
+the earlier `long gold word in the winner` evaluator, in a different costume.
+
+This matches what the type-acquisition research predicts: at this corpus size (~6 k tokens per speaker)
+no induction method is reliable, and the selectional-preference route needs ~1 M tokens before it beats a
+prior. The table earns its keep by encoding world knowledge the conversation does not contain — which is
+exactly the knowledge the internet-ingestion path is for, and why the honest order is **learn the classes
+from the corpus first, then delete the table**, not the reverse.
