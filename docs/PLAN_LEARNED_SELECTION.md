@@ -160,6 +160,32 @@ is decorative.
 
 **§4b — class induction** (built, above) runs on the richer triples once §4a clears its gate.
 
+**§4a measured, three ways (all offline on the snapshot + the 78 misses; no engine run needed):**
+
+| patient rule | gold value recovered |
+|---|---|
+| first determiner/proper-noun after the verb | 5 / 78 |
+| same, no authored noun list, plus clause splitting | 7 / 78 |
+| **learned filler-class first, then IDF specificity, then adjacency** (bootstrap induction) | **10 / 78** |
+| verbs admitted only from an infinitive/modal frame (`to X`, `can X`) | 1 / 78 |
+
+The best rule is the third, and the fourth is recorded because it *looked* more principled (a syntactic
+frame rather than the `I <verb>` frame) and measured far worse: it discards the first-person evidence the
+dialogue is full of. None of the four reaches the gate of 20.
+
+**The ceiling is now precise, and it is not a scoring problem.** Two causes, both measured:
+1. **No verb/noun/adjective distinction.** The inventory admits `last`, `got`, `made`, `think` because
+   nothing in the engine says a token is a verb; the extracted relation is often an adverb or an auxiliary
+   (`('Melanie','last','chatted')`). Admitted from the first-person frame, 43 of 43 tokens are plausible;
+   the wrong ones produce confidently wrong triples.
+2. **The gold value is often not a patient of any extracted predicate.** `What activities does Melanie
+   partake in?` is answered by "I just signed up for a pottery class" — the value is inside a prepositional
+   phrase with no `I <verb> <patient>` shape at all.
+
+So §4a cannot be finished by span rules alone: it needs a **learned verb class**, which at 438 turns means
+frame statistics plus the engine's own embeddings, and it will still miss prepositional-phrase values. That
+is the honest state of the gate: 10/78 against 20, with the cause named.
+
 **Three fits, all null, all for the same reason.** Weight re-estimation was tried three times — bonuses
 only (warm start 0.467, no move), turn-identity labels (0.267, no move), and finally with the BM25 base
 weighted as a free parameter (0.275, no move on any of 8 grid values). A common cause: **no feature

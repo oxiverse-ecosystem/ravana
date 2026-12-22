@@ -111,3 +111,46 @@ def matched_relations(question: str, triples: Sequence[Sequence[str]]) -> Set[st
             if r and r in qw:
                 out.add(r)
     return out
+
+# ── patient span selection (plan §4a, second half) ──────────────────────────
+# The predicate was found and the patient was wrong (5/78 gold values recovered). The fix must not be
+# a type list ("instruments", "books"), so the choice is made from three statistics of the stream:
+#   1. LEARNED FILLER CLASS: does this candidate fill the same relation elsewhere in the corpus?
+#      (the induced classes from relation_induction — bootstrap from a first extraction pass)
+#   2. SPECIFICITY: how rare the candidate's head is in this conversation (inverse document frequency).
+#      A value is the specific part of the sentence; a topic word is everywhere.
+#   3. ADJACENCY: distance from the verb, which is where the patient sits in English.
+# No coefficient is authored: the three are RANKS, combined lexicographically (learned class first,
+# then rarer, then nearer).
+
+_NOUNISH = re.compile(r"\b(?:(?:a|an|the|this|that|these|those|my|our|his|her|their|some|any)\s+)?"
+                      r"([a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2})", re.I)
+
+
+def noun_candidates(text: str) -> List[Tuple[int, str]]:
+    """(offset, phrase) candidates in a turn, closed-class filtered. No noun list."""
+    out: List[Tuple[int, str]] = []
+    for m in _NOUNISH.finditer(str(text or "")):
+        words = [w for w in m.group(1).split() if w.lower() not in _AUX]
+        if not words:
+            continue
+        out.append((m.start(), " ".join(words[:4])))
+    return out
+
+
+def choose_patient(text: str, verb_at: int, filler_class: Set[str], idf: Dict[str, float]) -> str:
+    """Pick the candidate that best fills the relation, by learned class then specificity then distance."""
+    cands = [(pos, ph) for pos, ph in noun_candidates(text) if pos > verb_at]
+    if not cands:
+        return ""
+
+    def class_hit(ph: str) -> int:
+        return 1 if " ".join(ph.lower().split()[:3]) in filler_class else 0
+
+    def rarity(ph: str) -> float:
+        head = ph.lower().split()[-1]
+        return idf.get(head, 0.0)
+
+    scored = [((-class_hit(ph), -rarity(ph), pos - verb_at), ph) for pos, ph in cands]
+    scored.sort(key=lambda x: x[0])
+    return scored[0][1]
