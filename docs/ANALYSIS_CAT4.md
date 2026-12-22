@@ -240,3 +240,34 @@ needs a per-term score dump for the specific winner and runner-up rather than th
 
 Recorded as open, with the instrumented numbers, so the next session does not repeat the expansion
 experiment.
+
+---
+
+## Item 2 traced: the boosts are small, and the real suspect is the query the ranker sees
+
+`RAVANA_RECORD_FEATURES=1` now also reports **weighted** contributions per fired term and the top-3 scored
+records (`features_weighted`, `ranked_top` in the recall trace). For the three override cases:
+
+| case | winner score | weighted terms that fired |
+|---|---|---|
+| q101 | 20.298 | `expansion 3.04`, `class_weak 0.35`, `ctx_other 0.40` |
+| q114 | 16.794 | `triple_match 2.50`, `expansion 0.96`, `ctx_other 0.40` |
+| q146 | 11.237 | `expansion 1.99`, `ctx_other 0.40` |
+
+**Every boost is small relative to the score it is added to** (≤ 15 %; typically ≤ 5 %). Repeatedly tuning
+coefficients here cannot reorder these pairs, which is consistent with the earlier finding that a fixed
+`bm_base` of 1.0 leaves the bonuses unable to move anything — the boosts were never the override.
+
+The decisive observation is in `ranked_top` for q146: the record that actually answers the question
+(*"Family's super important to me. Especially after the accident…"*) **is not in the top three at all**,
+though it ranks first under a plain BM25 over the same records. The engine ranks a different list because
+the query it scores is not the question — the answer path **removes the matched attribute class's cue terms
+from the query** (`class_cues - members` is subtracted from `q`) before scoring. For "How did Melanie feel
+about her family after the accident?" that deletion strips precisely the discriminating terms and leaves
+`accident`, which the pottery turn also contains.
+
+So the override is **query construction**, not scoring weights. That is consistent with the whole session's
+pattern: the failure is what the stage is handed, not the arithmetic it does on it (`_all_facts` vs the
+fact list, `_participant_recall` vs `_participant_recall_idx`, the un-recentred clause). Next experiment is
+therefore to score the *unfiltered* query alongside the class-filtered one and compare, which is a one-line
+variant of the existing `bm.score(q, i)` call, not a retriever or a weight search.

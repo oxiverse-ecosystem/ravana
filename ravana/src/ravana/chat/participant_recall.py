@@ -2615,11 +2615,16 @@ class ParticipantRecall:
         # from the stream, so no coefficient has to be authored here.
         _rec_feats = os.environ.get("RAVANA_RECORD_FEATURES", "0") == "1"
         _feat_cur: Dict[str, float] = {}
+        _featw_cur: Dict[str, float] = {}
         _feat_by_rec: Dict[int, Dict[str, float]] = {}
+        _scored_trace: List[tuple] = []
+        _featw_by_rec: Dict[int, Dict[str, float]] = {}
 
         def _term(name: str, default: float, x: float = 1.0) -> float:
             if _rec_feats:
                 _feat_cur[name] = _feat_cur.get(name, 0.0) + float(x)
+                _coef = _w(name, default)
+                _featw_cur[name] = _featw_cur.get(name, 0.0) + _coef * float(x)
             return _w(name, default) * x
 
         _anaphor_re = re.compile(
@@ -2702,6 +2707,7 @@ class ParticipantRecall:
                     and not (r_stems & class_members)):
                 continue
             _feat_cur.clear()
+            _featw_cur.clear()
             # The BASE similarity is a free parameter too (plan §3): with it fixed at 1.0 no
             # coefficient on the bonuses can reorder a pair, because BM25 dominates the sum.
             s = _w("bm_base", 1.0) * (bm.score(q, i) if q else 0.0)
@@ -2873,7 +2879,10 @@ class ParticipantRecall:
                     s *= _w("nondeclarative", 0.25)
             if _rec_feats:
                 _feat_by_rec[id(r)] = dict(_feat_cur)
+                _featw_by_rec[id(r)] = dict(_featw_cur)
             scored.append((s, len(r["text"]), r))
+            if _rec_feats:
+                _scored_trace.append((s, len(scored) - 1, r))
         if not scored:
             return None
         scored.sort(key=lambda x: (-x[0], x[1]))
@@ -2949,6 +2958,10 @@ class ParticipantRecall:
             captioned=bool(best.get("caption")),
             owner_promoted=_owner_promoted,
             features=(_feat_by_rec.get(id(best)) if _rec_feats else None),
+            features_weighted=(_featw_by_rec.get(id(best)) if _rec_feats else None),
+            ranked_top=(sorted(((round(s_, 3), i_, (rec_.get("text") or "")[:56])
+                                for (s_, i_, rec_) in _scored_trace), reverse=True)[:3]
+                        if _rec_feats else None),
         )
         if best_s < _floor:
             self._ev("below_floor", owner=owner, best_s=round(float(best_s), 3),
