@@ -105,3 +105,31 @@ A strict hit needs the warrant verbatim, and the golds paraphrase (`"she likes t
 turn that says *"hiking in the mountains and exploring forests"*). That is the generation problem again, at
 the same wall as cat-1's 33 % non-verbatim golds. Not attempted; recorded so the next session starts from
 the number rather than the intuition.
+
+---
+
+## Full-benchmark verification (154 questions, the number to quote)
+
+Everything above was measured on the 78 misses per the time rule. Once several mechanisms had touched
+shared paths, the full run was owed — and it is cheap (259 s):
+
+| | baseline | now |
+|---|---|---|
+| exact (lenient) | 76/154 = 0.4935 | **79/154 = 0.5130** |
+| exact (strict) | 74/154 = 0.4805 | **77/154 = 0.5000** |
+| token F1 | 0.3362 | **0.3491** |
+
+Per category: cat-1 0.281/0.2363 (unchanged) · **cat-2 0.784 → 0.865, F1 0.5209 → 0.5658** ·
+**cat-3 0.154, F1 0.0696 → 0.0953** · cat-4 0.486/0.3147 (unchanged) · cat-5 1.000/1.000.
+
+Paired, case by case: **strict gained 3, strict lost 0** (`conv0_q13`, `conv0_q54`, `conv0_q75`), 7 cases
+improved on F1 and 4 worsened (all cat-3, worst −0.211).
+
+**One lenient-only hit was lost**: `conv0_q28` ("Would Caroline pursue writing as a career?") went from a
+lenient match to no match because its polarity flipped to `Yes` on a clause about *career options* that
+never mentions writing — attribution was satisfied, relevance was not. Strict was never satisfied on this
+case, and the gold's first `;`-alternative (`LIkely no`) is what the lenient rule had matched. A guard
+requiring the property term in the clause was tried and changed nothing on the full set, so it was
+reverted rather than shipped as dead code.
+
+Net on the headline metric: **+3 lenient, +3 strict, −1 lenient-only**, F1 +0.0129 absolute.
