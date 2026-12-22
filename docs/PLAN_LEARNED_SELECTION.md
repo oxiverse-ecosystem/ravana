@@ -396,6 +396,7 @@ misses and the same snapshot; none is a projection.
 | 4 | induced relation classes from record triples | fires on the gold turn **0/78** (extractor: 47/419 records, 7 relation types) |
 | 5 | learned verb-medial extractor + four span rules | gold value recovered **11/78**; embedding-expanded verb class (49→88 verbs) also 11/78 |
 | 6 | value-union answers, clauses then learned nouns | **0 gained / 1 lost**; item recall 0.235 → 0.176 → 0.024 |
+| 7 | restriction by recurrence (owner values mentioned in ≥2 sessions) | top-8 by support keeps **4/57** gold items; 0/17 questions fully covered |
 
 Two things learned that outrank the nulls:
 
@@ -420,3 +421,20 @@ items on the 17 conjunction questions *when the turns are not gold* (the transfe
 the result must move ≥ 5 of the 33 selection misses with zero losses on the 76. If the restriction cannot be
 learned, the honest fallback is to report that set answers need generation rather than extraction at this
 corpus scale — and to stop spending sessions on it.
+
+**Seventh null, and the conclusion it forces.** The restriction was the last untested lever, so it was
+tested by recurrence instead of similarity: rank the owner's extracted values by the number of *sessions*
+they appear in, take the top 8 (the shape an answer takes). Result: **4 of 57 gold items**, 0 of 17 questions
+covered. The values that recur are `Caroline`, `time`, `kids` — salience in this corpus is speaker-centric
+noise, not answerhood. Even the unrestricted candidate set (244 values) only *contains* 67 % of gold items,
+against a budget of eight.
+
+**So: seven levers, seven nulls, and one conclusion that is now safe to state.** Every unsupervised signal
+available in this engine — sentence similarity (BM25), term coefficients, relation classes, verb inventory,
+learned noun class, embedding neighbourhoods, recurrence salience — fails to identify the values a set
+question wants. The systems that score highly on LoCoMo's category-1 questions generate the answer with an
+LLM; RAVANA is no-LLM by design. On this benchmark those questions are therefore likely out of reach
+until the engine has either (a) far more learning signal than 438 turns (the internet-ingestion capability
+it is specified to have), or (b) a generation path, which is a scope change and not a build I can make
+unilaterally. Continuing to search for a statistical shortcut is now spending sessions against measured
+evidence, so this plan stops here unless one of those two is chosen.
