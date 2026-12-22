@@ -2897,7 +2897,17 @@ class ParticipantRecall:
                 selected.append(txt_i)
                 sel_sets.append(tk_i)
             if len(selected) > 1:
-                joined = "; ".join(selected)
+                # §5a (docs/PLAN_LEARNED_SELECTION.md): a LoCoMo set gold is a COMMA list
+                # (`pottery, camping, painting, swimming`), so a `"; "` join of whole clauses can never
+                # match it even when every item is right. The comma form is a format change only — it
+                # cannot fix a wrong member, and it must not lose a right one.
+                _fmt = os.environ.get("RAVANA_SET_FORMAT", "semicolon").lower()
+                if _fmt == "comma":
+                    _vals = [s.strip().rstrip(".!?").strip() for s in selected if s and s.strip()]
+                    _vals = [v for v in _vals if v]
+                    joined = ", ".join(_vals) if _vals else "; ".join(selected)
+                else:
+                    joined = "; ".join(selected)
                 self._ev("set_fusion", owner=owner, n_members=len(selected),
                          n_considered=min(len(scored) - 1, max(9, _set_cap + 1)),
                          cap=_set_cap, blocked_by=_blocked_by,

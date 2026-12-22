@@ -215,6 +215,20 @@ unreachable at this corpus scale, and the slot work is redirected to where the e
 * **§5b — the relation feature at its measured coverage (11–14) is integrated as a FEATURE, not a gate**:
   it can vote for a candidate on the rows it reaches, and it must earn its place by moving cases on the 78.
 
+**§5a measured the cheap half first — and the format alone does not pay.** `RAVANA_SET_FORMAT=comma` joins
+the selected members as a comma list instead of `"; "`, which is the shape 17 of the conjunctive golds have.
+Replay of all 154 on the same snapshot: **76/154 → 76/154, 0 gained, 0 lost**, 16 responses changed, and
+`[diag] set-item recall` **unchanged at 0.235**. A comma list of whole clauses is not a comma list of values:
+the members themselves are the defect, and the format cannot reach them.
+
+That closes the loop the plan opened. Every rung has now been measured and none of them carry the weight:
+weight fitting (three nulls), relation classification (fires 0/78), value extraction (11–14/78 against a gate
+of 20), and value-union formatting (0 gained / 0 lost). The binding constraint is one capability the engine
+does not have — **a verb/POS lexicon** — and at 438 turns it cannot be acquired from this conversation. It can
+be acquired from the corpus RAVANA is specified to ingest (chat + internet), which is a capability build, not
+a scoring change. Until then no further selection work here can pay, and saying otherwise would be tuning
+against a ceiling.
+
 What this plan no longer claims: that a learned relation extractor will make slots answerable on this
 benchmark. It will not, at 438 turns, and pretending otherwise would waste the next the session.
 
