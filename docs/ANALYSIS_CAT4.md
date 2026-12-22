@@ -198,3 +198,45 @@ has to be scored, not length-pruned.
    answer path is a bug, not a capability gap, and it is the same family as the `_all_facts` and
    `_participant_recall_idx` mistakes earlier in this investigation.
 3. **Realisation** (4 cases): the only item here that needs the generation subsystem.
+
+---
+
+## Item 1 shipped: why-questions consult ranked evidence first
+
+`participant_recall.why_answer()` runs before the metacognitive refusal. It asks why, resolves the
+participant, and admits a turn only when it shares a term that is **rare in memory** (df ≤ 5 %, min 2), so a
+why-question about something nobody discussed still fails open to the refusal path. The answer is the
+**clause after the statement** — measured: taking the highest-overlap clause returned `Flowers bring joy.`
+(F1 0) while the continuation clause carries the reason; preferring later clauses fixed it.
+
+| | before | after |
+|---|---|---|
+| q116 `Why are flowers important to Melanie?` | `honestly, not totally sure about flowers so far…` (F1 0) | `They were an important part of Melanie's wedding decor and always remind Melanie of that day` (F1 0.50) |
+| q88, q123 | refusals | still wrong record (F1 0) |
+| **78 misses** | exact 5/78, F1 0.1470 | exact 5/78, **F1 0.1534** |
+
+One case gained, zero regressions, +0.0064 F1. Two of the three why-cases still pick the wrong turn: for
+q88 the question says *choose* and the evidence says *chose*, so the shared term is only "adoption" and a
+later turn about the same topic wins on session recency. That is a morphology gap (chose/choose), not a
+routing bug.
+
+## Item 2: the override is real but not yet located
+
+Instrumented the three cases with `RAVANA_RECORD_FEATURES=1`. The `single_best` branch reports the boost
+terms that fired:
+
+| case | best | runner-up | margin | features |
+|---|---|---|---|---|
+| q101 | 20.30 | 18.14 | 2.16 | `expansion 6.75`, `class_weak`, `ctx_other` |
+| q114 | 16.79 | 14.23 | 2.57 | `expansion 2.14`, `triple_match`, `ctx_other` |
+| q146 | 11.24 | 11.03 | 0.21 | `expansion 4.41`, `ctx_other` |
+
+`expansion` is the largest single contributor, so it was zeroed through the fitted-coefficient file
+(`data/participant_recall_ranker.json` = `{"expansion": 0.0}`, path verified, flat-schema accepted by
+`reload_weights`). Result on the 78: **identical** — exact 5/78, F1 0.1534. So expansion is not what
+decides these cases despite appearing in the winning score; the remaining suspects are `triple_match`,
+`ctx_other`, the predicate/echo boosts, and the clause splitter inside the winning turn. Narrowing further
+needs a per-term score dump for the specific winner and runner-up rather than the fired-terms summary.
+
+Recorded as open, with the instrumented numbers, so the next session does not repeat the expansion
+experiment.

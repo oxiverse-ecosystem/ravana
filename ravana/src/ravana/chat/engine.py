@@ -10849,6 +10849,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         return idx
 
     def _participant_recall_answer(self, user_input: str) -> Optional[str]:
+        # Why-questions consult ranked evidence BEFORE the metacognitive refusal can fire. Measured:
+        # docs/ANALYSIS_CAT4.md — q116 was answered "not totally sure about flowers" while the top
+        # record held the answer. Returns None when no rare-term evidence exists, so genuine
+        # unknowns still refuse.
+        try:
+            _idx0 = self._participant_recall_index()
+            _why = getattr(_idx0, "why_answer", None)
+            if _why is not None:
+                _ans0 = _why(user_input)
+                if _ans0:
+                    self._last_strategy = "why_evidence"
+                    return _ans0
+        except Exception:
+            pass
 
         """Answer a question that names a participant from that person's turns.
 

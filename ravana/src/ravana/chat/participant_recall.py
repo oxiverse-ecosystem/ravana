@@ -2391,6 +2391,81 @@ class ParticipantRecall:
                 best = cand
         return best[2] if best else None
 
+    _WHY_Q = re.compile(r"^\s*(?:why|how\s+come)\b|\bwhat\s+made\s+\w+\b", re.I)
+
+    def why_answer(self, question: str) -> Optional[str]:
+        """Answer a why-question from the best-ranked evidence, before any refusal.
+
+        Measured (docs/ANALYSIS_CAT4.md, `scripts/diagnose_cat4_rank1.py`): q116 "Why are flowers
+        important to Melanie?" was answered "honestly, not totally sure about flowers so far" under
+        `metacognitive_uncertainty` while the top-ranked record already said "Flowers bring joy. They
+        represent growth, beauty and reminding us to appreciate the small moments". The why path never
+        consulted the evidence recall had ranked first; q88 and q123 show the same shape.
+
+        Admission is structural rather than tuned: the question must ask why, name a participant, and
+        share at least one term with a turn that is RARE in memory (df <= 5 %), so a why-question about
+        a topic nobody discussed still fails open to the caller's refusal path.
+        """
+        q = question or ""
+        if not self._WHY_Q.search(q) or not self.records:
+            return None
+        low = q.lower()
+        owner = self._resolve_owner(low)
+        pool = [r for r in self.records
+                if (not owner or r["owner"] == owner) and not r["ack"] and not r.get("question")]
+        if not pool:
+            return None
+        q_stems = {stem(w) for w in toks(q)} - {"why", "how", "come", "important", "importance",
+                                                "reason", "matter", "mean", "meaning"}
+        if not q_stems:
+            return None
+        df: Dict[str, int] = {}
+        stems = []
+        for r in pool:
+            st = {stem(w) for w in r["tk"]}
+            stems.append(st)
+            for w in st:
+                df[w] = df.get(w, 0) + 1
+        rare_cap = max(2, int(0.05 * max(len(pool), 1)))
+        best = None
+        for r, st in zip(pool, stems):
+            shared = q_stems & st
+            rare_shared = [w for w in shared if df.get(w, 0) <= rare_cap]
+            if not rare_shared:
+                continue
+            # A why-question wants a REASON, so a turn that states one outranks a later turn that only
+            # names the same topic. The markers are closed-class causal connectives (the same class as
+            # the stop-word and month tables this module already uses), not topic vocabulary.
+            _causal = bool(re.search(
+                r"\b(?:because|'cause|cause|cos|since|so\s+that|in\s+order\s+to|that's\s+why)\b",
+                (r.get("text") or "").lower()))
+            score = (len(rare_shared), 1 if _causal else 0, len(shared), int(r.get("session") or 0))
+            if best is None or score > best[0]:
+                best = (score, r)
+        if best is None:
+            return None
+        _score, rec = best
+        # The REASON is almost never the first clause of a turn: it follows the statement it explains
+        # ("Flowers bring joy. They represent growth, beauty and reminding us to appreciate the small
+        # moments"). Measured: picking the highest-overlap clause returned "Flowers bring joy." (F1 0)
+        # while the continuation clause carries the answer, so later clauses are preferred, then the
+        # one sharing most with the question.
+        _text = rec.get("text") or ""
+        _parts = [p.strip(" .") for p in re.split(
+            r"(?<=[.!?])\s+|;\s+|,\s+(?=and\b|but\b)|\s+—\s+", _text) if p.strip(" .")]
+        if not _parts:
+            return None
+
+        def _clause_key(idx_part):
+            p = _parts[idx_part]
+            st = {stem(w) for w in toks(p)}
+            # A why-answer is the clause AFTER the statement, so later clauses are preferred first;
+            # among equally-late clauses, the one sharing a question term wins, then the richer one.
+            return (1 if idx_part > 0 else 0, 1 if st & q_stems else 0, len(st))
+
+        clause = _parts[max(range(len(_parts)), key=_clause_key)]
+        return _recenter_first_person(clause, rec.get("owner") or owner) if clause else None
+
     def answer(self, question: str) -> Optional[str]:
         self._bind_learned_weights()
         if not self.records:
