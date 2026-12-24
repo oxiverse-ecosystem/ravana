@@ -1,0 +1,55 @@
+{
+  "bench": "brain_gaps_v2_parser_gate",
+  "gate": "docs/RESEARCH_HUMAN_BRAIN_GAPS_20261224.md \u00a71",
+  "pre_registered": "pre_registered/brain_gaps_v2_parser_gate.json",
+  "environment": "RAVANA_OFFLINE=1, RAVANA_TEST_MODE=1, PYTHONHASHSEED=42, GloVe cache warm (data/ravana_glove_cache.npz), spaCy en_core_web_sm optional dependency frame; isolated RAVANA_DATA_DIR; resources scratch/local_resources_20261224_v3.json",
+  "failed_cohort": {
+    "n": 85,
+    "exact": 10.0,
+    "f1": 0.2383,
+    "relational_attributed": [
+      {
+        "case_id": "conv0_q61",
+        "question": "What instruments does Melanie play?",
+        "response": "clarinet and violin",
+        "gold": "clarinet and violin",
+        "exact": 1.0,
+        "branch": "relational_high_conf"
+      }
+    ],
+    "recovered_exact": [
+      "conv0_q1",
+      "conv0_q2",
+      "conv0_q9",
+      "conv0_q10",
+      "conv0_q61",
+      "conv0_q68",
+      "conv0_q74",
+      "conv0_q75",
+      "conv0_q80",
+      "conv0_q81"
+    ],
+    "lost": [],
+    "trace": "reports/traces/20261224_brain_gaps_failed_v3/cases.jsonl"
+  },
+  "glove_front_opinion": {
+    "opinions / stance": {
+      "score": 87,
+      "n": 60,
+      "passed": 52,
+      "log": "C:\\Users\\Likhith\\.capy\\worktrees\\jam_01MAKVEXFMTVZZXTKT08X37CZ2\\ravana\\scratch\\front_subset_opinions_stance.jsonl",
+      "failed_probes": [
+        "what do you think about online learning",
+        "do you think vaccines are important",
+        "is morality objective or subjective",
+        "what do you think about fashion trends",
+        "are you in favor of banning single-use plastic",
+        "what do you think makes something alive",
+        "why do you think suffering exists",
+        "do you believe in free will"
+      ]
+    }
+  },
+  "documented_glove_baseline": "83.3% (50/60) per README 7-front offline baseline; current local run 52/60 = 86.7% (+2, same protocol family)",
+  "note": "The failed cohort contains 10 exact cases under the GloVe-warm environment; only conv0_q61 is attributed to the new relational_high_conf branch (trace evidence). The other 9 are temporal recoveries from warming GloVe and are not claimed as relational gains. Full 154 confirmation is reported separately."
+}

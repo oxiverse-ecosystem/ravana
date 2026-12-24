@@ -98,6 +98,215 @@ def _surface_forms(value: str) -> Set[str]:
     return {_stem(w) for w in _tokens(value) if w not in _CLOSED and len(w) > 1}
 
 
+# ── optional dependency-frame parser (spaCy en_core_web_sm) ───────────────
+_NLP = None
+_NLP_FAILED = False
+
+
+def _get_nlp():
+    global _NLP, _NLP_FAILED
+    if _NLP is not None:
+        return _NLP
+    if _NLP_FAILED:
+        return None
+    try:
+        import spacy
+        _NLP = spacy.load("en_core_web_sm")
+    except Exception:
+        _NLP_FAILED = True
+        _NLP = None
+    return _NLP
+
+
+_OBJ_STOP = frozenset("""it them us me him her you they we i he she that this these those what which
+who how much many myself yourself himself herself itself ourselves themselves anything something
+everything nothing anyone someone everyone difference lot lots bit kind sort""".split())
+
+
+def _np_text(tok) -> str:
+    span = tok.doc[tok.left_edge.i:tok.right_edge.i + 1]
+    words = [t.text for t in span]
+    while words and (words[0].lower() in _DET or words[0].lower() in _CLOSED
+                     or words[0].lower() in {"my", "our", "your", "his", "her", "their"}):
+        words.pop(0)
+    while words and words[-1].lower() in {"&", ",", ";", "."}:
+        words.pop()
+    clean = _norm_value(" ".join(words))
+    if not clean or clean.lower() in _OBJ_STOP:
+        return ""
+    if all(w.lower() in _OBJ_STOP for w in clean.split()):
+        return ""
+    return clean
+
+
+def spacy_frame_triples(speaker: str, text: str) -> Optional[List[Tuple[str, str, str, str]]]:
+    """Dependency-frame relations (owner, relation, value, speaker_owner).
+
+    Returns None when spaCy/model is unavailable so the closed-class fallback
+    handles the turn. Roles come from the parser's dependency labels, not a
+    verb or noun list.
+    """
+    nlp = _get_nlp()
+    if nlp is None:
+        return None
+    spk = (speaker or "").strip().lower()
+    if not spk or not text:
+        return []
+    doc = nlp(text)
+    out: List[Tuple[str, str, str, str]] = []
+    POSS1 = {"my", "our"}
+    PRON1 = {"i", "we"}
+    for tok in doc:
+        if tok.pos_ != "VERB":
+            continue
+        rel = _stem(tok.lemma_)
+        if not rel or rel in _CLOSED:
+            continue
+        subj = None
+        for ch in tok.children:
+            if ch.dep_ in ("nsubj", "nsubjpass"):
+                subj = ch
+                break
+        # Subject control: a non-finite/clausal descendant inherits the
+        # subject of the nearest governing verb ("I loved reading X").
+        if subj is None:
+            _h = tok.head
+            for _ in range(4):
+                if _h.pos_ == "VERB":
+                    for ch in _h.children:
+                        if ch.dep_ in ("nsubj", "nsubjpass"):
+                            subj = ch
+                            break
+                    if subj is not None:
+                        break
+                if _h is _h.head:
+                    break
+                _h = _h.head
+        owner = spk
+        relation = rel
+        if subj is not None:
+            low_sub = subj.text.lower()
+            has_poss1 = any(c.dep_ == "poss" and c.text.lower() in POSS1 for c in subj.children)
+            if low_sub in PRON1:
+                owner = spk
+            elif low_sub in {"it", "they", "he", "she", "you"}:
+                continue
+            elif has_poss1:
+                owner = spk
+                relation = _stem(subj.lemma_)
+            elif subj.pos_ == "PROPN" or (subj.text[:1].isupper() and subj.text.lower() not in _CLOSED):
+                owner = subj.text.lower()
+            elif subj.pos_ == "NOUN":
+                # A speaker discussing "the kids" attributes the predicate to
+                # their own kid-relation, keyed by the subject noun itself.
+                owner = spk
+                relation = _stem(subj.lemma_)
+            else:
+                continue
+        else:
+            continue
+        objects = []
+        for ch in tok.children:
+            if ch.dep_ in ("dobj", "obj", "attr", "oprd"):
+                objects.append(ch)
+                for cc in ch.conjuncts:
+                    objects.append(cc)
+            elif ch.dep_ == "prep":
+                for pc in ch.children:
+                    if pc.dep_ == "pobj":
+                        objects.append(pc)
+        for obj in objects:
+            val = _np_text(obj)
+            # Drop the subject name if the object repeats it.
+            if not val or val.lower() in (owner, spk):
+                continue
+            out.append((owner, relation, val, spk))
+    return out
+
+
+
+
+def _question_head_noun(question: str) -> str:
+    """Syntactic head noun of a factoid question (WH-determiner + noun or a
+    copular nsubj). Used as the semantic compatibility cue."""
+    nlp = _get_nlp()
+    if nlp is None:
+        return ""
+    try:
+        doc = nlp(question or "")
+    except Exception:
+        return ""
+    wh = next((t for t in doc if t.text.lower() in ("what", "which", "who")), None)
+    if wh is None:
+        return ""
+    if wh.dep_ == "det" and wh.head.pos_ in ("NOUN", "PROPN"):
+        h = wh.head
+        if h.lemma_.lower() in ("kind", "type", "sort"):
+            for ch in h.children:
+                if ch.dep_ == "prep" and ch.text.lower() == "of":
+                    for pc in ch.children:
+                        if pc.dep_ == "pobj" and pc.pos_ in ("NOUN", "PROPN"):
+                            return pc.lemma_.lower()
+        return h.lemma_.lower()
+    if wh.head.pos_ == "AUX":
+        for ch in wh.head.children:
+            if ch.dep_ == "nsubj" and ch.pos_ in ("NOUN", "PROPN"):
+                return ch.lemma_.lower()
+    return ""
+
+# ── optional GloVe similarity gate ─────────────────────────────────────────
+_GLOVE_LUT = None
+_GLOVE_FAILED = False
+
+
+def _glove_lut():
+    global _GLOVE_LUT, _GLOVE_FAILED
+    if _GLOVE_LUT is not None:
+        return _GLOVE_LUT
+    if _GLOVE_FAILED:
+        return None
+    try:
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
+        cache = os.path.join(root, "data", "ravana_glove_cache.npz")
+        if not os.path.exists(cache):
+            _GLOVE_FAILED = True
+            return None
+        from ravana.ontology.attribute_encoder import build_glove64_lookup
+        lut, _dim = build_glove64_lookup(cache)
+        _GLOVE_LUT = lut
+        return _GLOVE_LUT
+    except Exception:
+        _GLOVE_FAILED = True
+        return None
+
+
+def _glove_key(w: str, lut: dict) -> str:
+    if w in lut:
+        return w
+    for cand in (w[:-1] if w.endswith("s") and len(w) > 3 else "",
+                 w[:-2] if w.endswith("es") and len(w) > 4 else "",
+                 w[:-3] + "y" if w.endswith("ies") and len(w) > 4 else ""):
+        if cand and cand in lut:
+            return cand
+    return ""
+
+
+def _semantic_sim(a: str, b: str, lut: dict) -> float:
+    import numpy as np
+    aw = [k for k in (_glove_key(w, lut) for w in _tokens(a)) if k]
+    bw = [k for k in (_glove_key(w, lut) for w in _tokens(b)) if k]
+    if not aw or not bw:
+        return -1.0
+    best = -1.0
+    av = [np.asarray(lut[w], dtype=float) for w in aw]
+    bv = [np.asarray(lut[w], dtype=float) for w in bw]
+    for x in av:
+        xn = float(np.linalg.norm(x)) or 1.0
+        for y in bv:
+            yn = float(np.linalg.norm(y)) or 1.0
+            best = max(best, float(np.dot(x, y) / (xn * yn)))
+    return best
+
 class RelationalStore:
     """Append-only (owner, relation, value) slots with learned retrieval."""
 
@@ -129,6 +338,29 @@ class RelationalStore:
             self._next_turn += 1
         self.owners.add(own)
         added: List[dict] = []
+        # Dependency-frame path (optional spaCy en_core_web_sm): requires no
+        # verb or noun list and resolves coordination/possessive subjects.
+        try:
+            _frames = spacy_frame_triples(own, body)
+        except Exception:
+            _frames = None
+        if _frames is not None:
+            for _own, _rel, _val, _spk in _frames:
+                if _own not in self.owners and _own == own:
+                    pass
+                rec = self.observe_triple(_own, _rel, _val, date=date,
+                                          source_turn=turn_id, session=session)
+                if rec:
+                    added.append(rec)
+            for m in _POSS_COPULA.finditer(body):
+                rel = " ".join(w for w in _tokens(m.group(1)) if w not in _DET)
+                val = self._patient_phrase(m.group(2))
+                if rel and val:
+                    rec = self.observe_triple(own, rel, val, date=date,
+                                              source_turn=turn_id, session=session)
+                    if rec:
+                        added.append(rec)
+            return added
         # Frame 1: first-person subject + predicate + patient phrase. The
         # predicate slot is found by closed-class word class (skip auxiliaries,
         # negation, degree adverbs and -ly adverbs), never a verb list.
@@ -283,6 +515,21 @@ class RelationalStore:
                 q.append(s)
         return q
 
+    def _focus_terms(self, question: str, owner: str, q_stems: Sequence[str]) -> List[str]:
+        head = _question_head_noun(question)
+        if head:
+            return [head]
+        out: List[str] = []
+        for w in _tokens(question):
+            if w in _CLOSED or w == owner:
+                continue
+            if w in ("what", "which", "who", "when", "where", "why", "how", "kind", "type"):
+                continue
+            s = _stem(w)
+            if s and s not in out and w not in _CLOSED:
+                out.append(w)
+        return out
+
     def _rel_sim(self, q_stems: Sequence[str], rel: str) -> float:
         rs = {_stem(w) for w in _tokens(rel)}
         if not rs:
@@ -300,12 +547,24 @@ class RelationalStore:
         return 0.0
 
     def _score(self, rec: dict, q_stems: Sequence[str], req_type: str,
-               owner: str, constraints: dict) -> Optional[float]:
+               owner: str, constraints: dict, focus: Sequence[str] = ()) -> Optional[float]:
         if owner and rec["owner"] != owner:
             return None
         rel_sim = self._rel_sim(q_stems, rec["relation"])
         if rel_sim <= 0.0:
             return None
+        # Distributed semantic compatibility between the requested head and
+        # the candidate value (GloVe cosine). Applied only when both have
+        # vectors; a topic unrelated to the question focus is rejected.
+        if focus:
+            lut = _glove_lut()
+            if lut is not None:
+                rel_tokens = {_stem(w) for w in _tokens(rec["relation"])}
+                fterms = [f for f in focus if _stem(f) not in rel_tokens]
+                if fterms:
+                    sim = max(_semantic_sim(f, rec["value"], lut) for f in fterms)
+                    if sim >= 0.0 and sim < 0.30:
+                        return None
         type_match = 1.0 if req_type in ("value", "") or rec["value_type"] == req_type else 0.25
         conf = float(rec.get("confidence", 0.45))
         date_match = 1.0
@@ -340,10 +599,11 @@ class RelationalStore:
             return None
         req_type = _requested_type(question)
         constraints = self._date_constraints(question)
+        focus = self._focus_terms(question, own, q_stems)
         scored: List[Tuple[float, dict, List[dict]]] = []
         seen_vals: Set[str] = set()
         for rec in self.records:
-            sc = self._score(rec, q_stems, req_type, own, constraints)
+            sc = self._score(rec, q_stems, req_type, own, constraints, focus=focus)
             if sc is None:
                 continue
             scored.append((sc, rec, [rec]))
@@ -379,8 +639,10 @@ class RelationalStore:
             vals = self._enumerate_set(scored, q_stems, req_type, own, constraints)
             if not vals:
                 return None
+            _vs = [v["value"] for v in vals]
+            _ans = _vs[0] if len(_vs) == 1 else (" and ".join(_vs) if len(_vs) == 2 else ", ".join(_vs))
             return {
-                "answer": ", ".join(v["value"] for v in vals),
+                "answer": _ans,
                 "values": vals,
                 "score": best_score,
                 "path": path,
@@ -397,6 +659,45 @@ class RelationalStore:
             "branch": "relational_multi_hop" if len(path) > 1 else "relational",
             "multi_hop": len(path) > 1,
         }
+
+    def high_confidence_query(self, question: str, owner: Optional[str] = None) -> Optional[dict]:
+        """Early interception rule: factoid + strong GloVe compatibility with the
+        requested head. Queries with no distributed support stay on the existing
+        path, so the new mechanism cannot overrule a confident baseline hit."""
+        low = (question or "").lower()
+        if not re.match(r"^\s*(?:what|which|who)\b", low):
+            return None
+        own = self._resolve_owner(question, owner)
+        if not own:
+            return None
+        q_stems = self._query_stems(question, own)
+        head = _question_head_noun(question)
+        if not head:
+            return None
+        focus = [head]
+        lut = _glove_lut()
+        if lut is None:
+            return None
+        res = self.query(question, owner=own)
+        if not res:
+            return None
+        recs = res.get("values") or ([res["record"]] if res.get("record") else [])
+        if not recs:
+            return None
+        for rec in recs:
+            rel_tokens = {_stem(w) for w in _tokens(rec["relation"])}
+            fterms = [f for f in focus if _stem(f) not in rel_tokens]
+            if not fterms:
+                return None
+            # Reject a value that merely restates the queried kind/entity
+            # (question echo, Gricean non-informativeness).
+            vtok = {_stem(w) for w in _tokens(rec["value"])}
+            if any(_stem(f) in vtok for f in fterms):
+                return None
+            sim = max(_semantic_sim(f, rec["value"], lut) for f in fterms)
+            if sim < 0.50:
+                return None
+        return res
 
     @staticmethod
     def _looks_set(question: str, scored: Sequence[Tuple[float, dict, List[dict]]]) -> bool:

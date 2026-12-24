@@ -2609,6 +2609,32 @@ class ParticipantRecall:
             pass
 
     def answer(self, question: str) -> Optional[str]:
+        # Early relational answer only when the distributed semantic gate
+        # clears (high_confidence_query); otherwise the existing path runs.
+        # High-precision deterministic branches (recommended title, polarity
+        # verification, joint intersection) keep precedence.
+        try:
+            _low0 = (question or "").lower()
+            _own0 = self._resolve_owner(_low0)
+            _rt0 = self._recommended_title_answer(_low0, _own0)
+            if _rt0 is not None:
+                return _rt0
+        except Exception:
+            pass
+        try:
+            self.consolidate_learned_stores()
+            st0 = getattr(self, "rel_store", None)
+            if st0 is not None:
+                own0 = self._resolve_owner((question or "").lower())
+                early = st0.high_confidence_query(question, owner=own0)
+                if early is not None:
+                    self._ev("relational_high_conf", owner=own0,
+                             score=round(float(early.get("score", 0.0)), 3),
+                             rel_mode=early.get("branch"),
+                             reply=str(early.get("answer") or "")[:120])
+                    return str(early["answer"])
+        except Exception:
+            pass
         ans = self._answer_impl(question)
         if ans is not None:
             return ans

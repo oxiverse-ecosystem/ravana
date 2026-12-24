@@ -1,0 +1,13 @@
+{
+  "cycle": "brain_gaps_v2_parser_gate",
+  "date_utc": "2026-12-24",
+  "research": "docs/RESEARCH_HUMAN_BRAIN_GAPS_20261224.md",
+  "pre_registered_before_measurement": true,
+  "change": "Dependency-frame extraction (optional spaCy en_core_web_sm; closed-class fallback) + distributed GloVe semantic compatibility gate (head-noun cosine >= 0.50 for early interception; >= 0.30 for recall) + learned 2-value coordination.",
+  "hypothesis": "On the LoCoMo conv-0 failed cohort selected from the identical-resource baseline (n=85), high-confidence relational interception recovers at least one exact case (e.g. instruments = clarinet and violin) while losing zero baseline hits.",
+  "split": "conversation-0 development split only, n=154, seed=42, RAVANA_OFFLINE=1, GloVe cache warm, resources manifest scratch/local_resources_20261224_v3.json",
+  "baseline": "pre-mechanism exact 69/154 (0.4481), failed cohort n=85; exact-case predictions independently verified on an in-memory replay (1 gain, 0 losses) before running the engine snapshot",
+  "metric": "exact recovered and lost on the failed cohort; then full 154 exact/F1 confirmation only if clean",
+  "bar": "recovered >= 1, lost == 0, no hardcoded string rule in the diff; parser must degrade gracefully without spaCy",
+  "falsifier": "zero recovered or any lost baseline hit -> record negative result and keep fallback-only"
+}

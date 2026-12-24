@@ -40,9 +40,12 @@ filler a relation admits (Resnik 1996 *Cognition* 60:153).
 
 **Computation.**
 1. *Relation acquisition*: a relation key is the lemmatized predicate of a
-   closed-class syntactic frame (`(agent) PRON + PREDICATE + (patient)`), or a
-   cluster id from `relation_induction.RelationInduction` when two predicates
-   select the same fillers. No authored verb or attribute table.
+   syntactic frame. With spaCy `en_core_web_sm` available, argument roles come
+   from dependency labels (`nsubj`/`nsubjpass`, `dobj`/`obj`, `attr`, `prep`+
+   `pobj`, `conj`, subject-control inheritance up the head chain); without it
+   the closed-class `(agent) PRON + PREDICATE + (patient)` frame is used, and
+   relation clusters come from `relation_induction.RelationInduction`. No
+   authored verb or attribute table.
 2. *Slot store*: append-only records
    `(owner, relation, value, value_type, date, source_turn, confidence)`.
    Multiple values per `(owner, relation)` are retained; subsumed strings are
@@ -54,6 +57,13 @@ filler a relation admits (Resnik 1996 *Cognition* 60:153).
    Accept only when `s ≥ τ_accept`; the initial threshold is the lower
    quartile of observed positive relation evidence and is refined from
    interaction feedback (`w ← w + η (r - s) φ`).
+3b. *Semantic compatibility gate*: for a candidate slot, the distributed
+   cosine between the question's syntactic head noun (`_question_head_noun`,
+   from the WH-determiner/copular-nsubj dependency) and the candidate value must
+   exceed a conservative threshold (0.30 for recall, 0.50 for early
+   interception). This rejects a value that shares the relation frame but is
+   about a different kind of thing (e.g. `games` for an `instrument` question).
+
 4. *Multi-hop*: a traversal edge is any stored `(entity, relation, value)`
    with an exact value/entity binding. A path `A -R1-> B -R2-> C` is admitted
    only if both edges clear `τ_accept`; the returned evidence lists both

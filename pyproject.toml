@@ -45,6 +45,7 @@ full = [
     "beautifulsoup4>=4.11",
     "trafilatura>=1.4",
     "nltk>=3.8",
+    "spacy>=3.7",
     "networkx>=3.0",
     "sentence-transformers>=3.0.0",
     "transformers>=4.30",
