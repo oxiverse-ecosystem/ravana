@@ -1,0 +1,35 @@
+{
+  "label": "brain_gaps_final",
+  "fronts": {
+    "opinions / stance": {
+      "score": 65,
+      "n": 60,
+      "passed": 39,
+      "log": "C:\\Users\\Likhith\\.capy\\worktrees\\jam_01MAKVEXFMTVZZXTKT08X37CZ2\\ravana\\scratch\\front_subset_opinions_stance.jsonl",
+      "failed_probes": [
+        "do you think automation will help workers",
+        "what do you think about robots in hospitals",
+        "what do you think about online learning",
+        "do you think social platforms connect people",
+        "do you think a Mars colony is worth it",
+        "do you think loyalty matters more than honesty",
+        "is morality objective or subjective",
+        "what do you think about forgiveness",
+        "do you think advanced AI should have rights",
+        "what do you think about owning pets",
+        "what do you think about daily exercise",
+        "what do you think about reading books",
+        "what do you think about live music",
+        "do you think homework helps students",
+        "what do you think about smartphones in schools",
+        "what is your opinion on electric cars",
+        "what is your opinion on gene therapy",
+        "are you in favor of banning single-use plastic",
+        "what do you think makes something alive",
+        "why do you think suffering exists",
+        "do you believe in free will"
+      ]
+    }
+  },
+  "elapsed_s": 170.1
+}

@@ -1,0 +1,24 @@
+{
+  "bench": "brain_gaps_20261224_locom\u043e",
+  "split": "conversation-0 development split only",
+  "seed": 42,
+  "condition": "RAVANA_OFFLINE=1 RAVANA_TEST_MODE=1 PYTHONHASHSEED=42; GloVe cache absent; NLTK WordNet corpus absent; local resources from scratch/local_resources_20261224_v2.json",
+  "baseline": {
+    "n": 154,
+    "exact": 69,
+    "exact_rate": 0.4481,
+    "f1": 0.345,
+    "trace": "reports/traces/20261224_brain_gaps_baseline/cases.jsonl"
+  },
+  "failed_cohort": {
+    "n": 85,
+    "exact": 0,
+    "recovered": [],
+    "lost": [],
+    "changed_responses": [],
+    "response_exact_rate": 0.0,
+    "response_f1": 0.1802,
+    "trace": "reports/traces/20261224_brain_gaps_failed/cases.jsonl"
+  },
+  "note": "Relational-store fallback fired on 35/85 failed questions during offline snapshot analysis but produced 0 exact answers and would have lost 21 baseline hits if used early; therefore it is wired fallback-only (zero interception of existing answers) and the LoCoMo hypothesis H1 is NOT confirmed. Recorded as a negative result, not tuned."
+}

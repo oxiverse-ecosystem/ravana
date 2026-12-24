@@ -1,0 +1,53 @@
+{
+  "cycle": "brain_gaps_20261224",
+  "date_utc": "2026-12-24",
+  "research": "docs/RESEARCH_HUMAN_BRAIN_GAPS_20261224.md",
+  "splits": {
+    "locomo": "conversation-0 development split only, n=154, seed=42, RAVANA_OFFLINE=1",
+    "fronts": "held-out 60-probe fronts from scripts/measure_fronts.py, seed=42, RAVANA_OFFLINE=1"
+  },
+  "baseline": {
+    "locomo_conv0": {"exact": "83/154 = 0.5390", "mean_f1": 0.4303,
+                     "trace": "reports/locomo_cycle14_20261224.md"},
+    "fronts_gate": "G4 FAIL (scoring regions identical=False) before Workstream 0"
+  },
+  "hypotheses": [
+    {
+      "id": "H1_relational_slots",
+      "workstream": 1,
+      "prediction": "A learned multi-valued relational slot store with frame-compatible retrieval and multi-hop traversal recovers failed cohort questions whose evidence names a relation (instruments, pets, multi-hop) without losing any baseline hit on the same cohort.",
+      "failed_cohort_metric": "exact and F1 on every non-exact baseline case; recovered must be > 0 and lost must be 0",
+      "full_confirmation": "one full 154-case replay only after a clean failed-cohort result",
+      "bar": "recovered >= 1, lost == 0, no new hardcoded string rule in the diff"
+    },
+    {
+      "id": "H2_constructed_value",
+      "workstream": 2,
+      "prediction": "V(x)=sigmoid(b+sum w_i a_i(x)) learned from interaction/evidence produces committed stances on held-out OPINION probes with GloVe absent, and flipping presented evidence flips the computed sign.",
+      "metric": "OPINION front substantive committed stances / 60; evidence-control direction flip",
+      "bar": "committed stances > 0 without GloVe and evidence control flips sign; passing probes must not regress",
+      "note": "If the local environment has no GloVe cache the run is explicitly labelled degraded; the documented GloVe-enabled baseline is not used as comparison"
+    },
+    {
+      "id": "H3_learned_causal_graph",
+      "workstream": 3,
+      "prediction": "Rescorla-Wagner causal edges learned from separate ordered observations answer A-causes-C, do(X), and counterfactual probes; thinking front recovers failed why/how probes.",
+      "metric": "synthetic chain/intervention/counterfactual tests plus affected THINKING front probes",
+      "bar": "all synthetic tests pass; affected front gains >= 0 and no passing probe regresses"
+    },
+    {
+      "id": "H4_semantic_hub",
+      "workstream": 4,
+      "prediction": "Feature vectors with similarity-gated kind inheritance describe concepts absent from seed definitions above the abstain baseline; ablating the inheritance term returns to baseline.",
+      "metric": "synthetic OOV describe accuracy and grounded/speaking front probes",
+      "bar": "inherited support exceeds margin on the constructed OOV test; ablation returns to abstain; no passing probe regresses"
+    },
+    {
+      "id": "H5_consolidation",
+      "workstream": 5,
+      "prediction": "Post-ingest merge resolves duplicate/subsumed/conflicting slots with provenance and does not regress Cat-2 temporal or any passing test.",
+      "metric": "unit tests plus full 154-case confirmation",
+      "bar": "all consolidation tests pass; cat-2 exact >= 33/37 baseline"
+    }
+  ]
+}
