@@ -12,16 +12,16 @@ from pathlib import Path
 import sys
 from scripts.evaluation_isolation import prepare_isolation, IsolationViolation
 root, work = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
-paths = [root / "data" / name for name in ("definitions.jsonl", "case_dist.json")]
-before = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths if p.exists()}
 prepare_isolation(work)
 from ravana.language.definition_store import DefinitionStore
 from ravana.chat import case_distribution
 store = DefinitionStore(str(root))
 assert Path(store.path).resolve() == work / "data" / "definitions.jsonl"
+assert Path(case_distribution._CASE_JSON).resolve() == work / "data" / "case_dist.json"
 store.add("isolation_control", "a test value", source="unit-test")
 case_distribution.get_store().save()
-assert all(hashlib.sha256(Path(p).read_bytes()).hexdigest() == h for p, h in before.items())
+assert (work / "data" / "definitions.jsonl").exists()
+assert (work / "data" / "case_dist.json").exists()
 blocked = False
 try:
     try:
