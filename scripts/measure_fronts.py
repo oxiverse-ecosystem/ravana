@@ -1038,15 +1038,30 @@ def pool_scores(records, pool):
 
 
 # ── generic query-front runner ──────────────────────────────────────────────
+def _cached_answer(name, i):
+    """Resume hook (outside the shared scoring loop). Offline runs no cache."""
+    return None
+
+
 def run_query_front(eng, name, probes, judge, judge_needs_query):
     ok = 0
     for i, (subject, q, difficulty, pool) in enumerate(probes, 1):
-        a = _ask(eng, q)
-        good, reason = (judge(a, q) if judge_needs_query else judge(a))
-        _log(name, i, subject, q, a, good, reason,
-             pool=pool, difficulty=difficulty)
+        cached = _cached_answer(name, i)
+        if cached is not None:
+            # Completed in an earlier (interrupted) run: reuse the recorded
+            # answer/judgment instead of re-running the probe.
+            a = cached["response"]
+            good = bool(cached["passed"])
+            reason = cached["reason"]
+            src = "cached"
+        else:
+            a = _ask(eng, q)
+            good, reason = (judge(a, q) if judge_needs_query else judge(a))
+            _log(name, i, subject, q, a, good, reason,
+                 pool=pool, difficulty=difficulty)
+            src = "live"
         ok += good
-        print(f"  [{ 'ok' if good else 'BAD'}] {q!r:44} -> {a[:80]}")
+        print(f"  [{'ok' if good else 'BAD'}] ({src:6}) {q!r:44} -> {a[:80]}")
     return round(100 * ok / len(probes))
 
 

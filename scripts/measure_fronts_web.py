@@ -1072,14 +1072,20 @@ def pool_scores(records, pool):
 
 
 # ── generic query-front runner ──────────────────────────────────────────────
+def _cached_answer(name, i):
+    """Resume hook (outside the shared scoring loop)."""
+    if not _RESUME_ROWS:
+        return None
+    return _RESUME_ROWS.get((name, i))
+
+
 def run_query_front(eng, name, probes, judge, judge_needs_query):
     ok = 0
     for i, (subject, q, difficulty, pool) in enumerate(probes, 1):
-        cached = _RESUME_ROWS.get((name, i))
+        cached = _cached_answer(name, i)
         if cached is not None:
-            # Completed in an earlier (interrupted) run at THIS commit: reuse
-            # the recorded answer/judgment, skip the ~57 s web turn, do not
-            # re-log (the row is already in the JSONL).
+            # Completed in an earlier (interrupted) run: reuse the recorded
+            # answer/judgment instead of re-running the probe.
             a = cached["response"]
             good = bool(cached["passed"])
             reason = cached["reason"]
