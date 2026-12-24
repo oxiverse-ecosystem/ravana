@@ -10846,6 +10846,8 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             from ravana.chat.participant_recall import ParticipantRecall
             idx = ParticipantRecall()
             self._participant_recall_idx = idx
+        if getattr(idx, "vector_fn", None) is None and getattr(self, "_glove_vector", None) is not None:
+            idx.vector_fn = self._glove_vector
         return idx
 
     def _participant_recall_answer(self, user_input: str) -> Optional[str]:
@@ -10895,20 +10897,25 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # answers / ordering) already exists. Hypotheticals and causal questions
         # are deferred for the same reason: they need inference, not a span.
         if re.match(r"(?i)^\s*(when|what\s+date|which\s+date|what\s+year|which\s+year|"
-                    r"what\s+day|which\s+day|how\s+long|how\s+many|"
+                    r"what\s+day|which\s+day|how\s+long|"
+                    r"how\s+many\s+(?:days?|weeks?|months?|years?|hours?|minutes?|seconds?|times?|sessions?|seasons?)|"
                     r"how\s+soon|how\s+much\s+time)\b", q):
             return None
-        if re.match(r"(?i)^\s*(would|should|could|is\s+it\s+likely)\b", q):
+        if re.match(r"(?i)^\s*(?:would|should|could|is\s+it\s+likely)\b", q) or re.match(
+            r"(?i)^\s*(?:what|which)\b[^?]{0,80}\b(?:would|might|could)\b", q
+        ):
             _idx0 = self._participant_recall_index()
             _hyp = _idx0.simulate_hypothetical(q)
-            try:
-                if _hyp:
+            if _hyp:
+                try:
                     self._last_recall = {"path": "participant_recall",
                                          "branch": "hypothetical",
                                          "reply": str(_hyp)[:120]}
-            except Exception:
-                pass
-            return _hyp
+                except Exception:
+                    pass
+                return _hyp
+            if re.match(r"(?i)^\s*(?:would|should|could|is\s+it\s+likely)\b", q):
+                return None
         if re.match(r"(?i)^\s*(will|why)\b", q):
             return None
         # A yes/no question expects a truth value, not a supporting span.

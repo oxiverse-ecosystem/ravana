@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-23",
+  "status": "reverted_regression",
+  "benchmark": "LoCoMo (ACL 2024, conv0, n=154, seed=42, RAVANA_OFFLINE=1)",
+  "prior_trace": "reports/traces/20261223_cycle10b_full/cases.jsonl",
+  "cycle11_trace": "reports/traces/20261223_cycle11_full/cases.jsonl",
+  "overall": {
+    "n": 154,
+    "cycle10b_exact": 0.5325,
+    "cycle11_exact": 0.5195,
+    "cycle11_strict": 0.5000,
+    "cycle11_normalized": 0.5130,
+    "cycle10b_f1": 0.4133,
+    "cycle11_f1": 0.4069
+  },
+  "recovered_vs_c10b": [],
+  "lost_vs_c10b": ["conv0_q107", "conv0_q111"]
+}

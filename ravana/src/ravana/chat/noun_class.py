@@ -29,17 +29,27 @@ _DET = re.compile(
     r"\b(?:the|a|an|this|that|these|those|my|our|his|her|their|some|any)\s+"
     r"([a-z][a-z'-]{2,})", re.I)
 
+# Closed-class prepositions & experiential/creation complement frames (Gleitman 1990).
+_PREP_ARG = re.compile(
+    r"\b(?:of|in|at|into|for|with|like|love|enjoy|play|paint|painted|bought|made|read)\s+"
+    r"(?:(?:a|an|the|my|their|some)\s+)?([a-z][a-z'-]{2,})", re.I)
+
 # Function words that can appear inside a value phrase but never end one.
 _JOINERS = {"of", "and", "in", "on", "at", "for", "with", "to"}
 
 
 def learn_noun_class(texts: Iterable[str], min_uses: int = 1) -> Set[str]:
-    """Tokens the corpus places after a determiner. No noun list, no POS tagger."""
+    """Tokens the corpus places after a determiner or argument frame. No noun list, no POS tagger."""
     counts: Dict[str, int] = {}
     for t in texts or ():
-        for m in _DET.finditer(str(t or "")):
+        s = str(t or "")
+        for m in _DET.finditer(s):
             w = m.group(1).lower()
             counts[w] = counts.get(w, 0) + 1
+        for m in _PREP_ARG.finditer(s):
+            w = m.group(1).lower()
+            if w not in _JOINERS:
+                counts[w] = counts.get(w, 0) + 1
     return {w for w, c in counts.items() if c >= min_uses}
 
 

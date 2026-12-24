@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-23",
+  "scope": "Manual dialogue-grounded audit and frozen-ledger validation only",
+  "status": "requested_manual_audit_complete; overall_step1_still_blocked",
+  "source_revision": "a31b3c0a0a6cb94a278121d9c30b70323e291661",
+  "working_tree": "dirty; pre-existing runtime changes not modified or evaluated by this audit",
+  "protocol": "local-legacy-conv0-v1",
+  "seed": 42,
+  "split": "supplied exposed conversation-0 development trace; all 154 eligible QA",
+  "trace": "reports/traces/20261222_full_replay_final/cases.jsonl",
+  "trace_sha256": "399eca7d738092bc8349e0a136769e07b8bc6ffb60b0fb75b7126a4f7189d7ce",
+  "artifacts": {
+    "manual_reviews": "reports/locomo_step1_reviews.json",
+    "joined_report": "reports/locomo_step1_audit.json",
+    "readable_report": "reports/locomo_step1_audit.md",
+    "complete_local_ledger": "reports/locomo_step1_audit.jsonl",
+    "validator": "scripts/validate_locomo_manual_audit.py"
+  },
+  "coverage": {
+    "joined_cases": 154,
+    "target_cases": 106,
+    "reviewed_misses": 74,
+    "reviewed_low_f1_passes": 32,
+    "low_f1_threshold_exclusive": 0.5,
+    "retained_additional_pass_reviews": ["conv0_q64", "conv0_q140"],
+    "prior_total_reviews": 12,
+    "current_total_reviews": 108,
+    "new_reviews": 96,
+    "unreviewed_target_cases": 0,
+    "manual_case_source_links": 252,
+    "unknown_manual_source_ids": 0,
+    "empty_annotation_cases": ["conv0_q31", "conv0_q47"],
+    "missing_annotated_ids": 0,
+    "targets_with_explicit_internal_cause_or_candidate_uncertainty": 106
+  },
+  "baseline_preservation": {
+    "hits_old": 80,
+    "hits_retained": 80,
+    "exact_old": 0.5194805194805194,
+    "exact_retained": 0.5194805194805194,
+    "f1_old": 0.3597793486762869,
+    "f1_retained": 0.3597793486762869,
+    "new_answer_measurements": 0,
+    "all_original_case_fields_equal": true,
+    "grade_changed": false,
+    "runtime_changed_by_this_pass": false,
+    "confidence_interval": "Not estimated: one exposed conversation does not support a conversation-level generalization CI"
+  },
+  "findings": {
+    "source_or_question_conflicts": ["conv0_q6", "conv0_q95", "conv0_q139", "conv0_q145"],
+    "report_time_vs_event_time_conflict": ["conv0_q136"],
+    "supported_core_despite_exact_miss_examples": ["conv0_q84", "conv0_q106", "conv0_q108", "conv0_q129", "conv0_q152"],
+    "alternative_episode_scope_ambiguous": ["conv0_q38", "conv0_q96", "conv0_q151"],
+    "text_caption_title_or_symbol_support_unresolved": ["conv0_q24", "conv0_q27", "conv0_q57"],
+    "annotation_offsets_or_additional_support_examples": ["conv0_q2", "conv0_q44", "conv0_q49", "conv0_q71", "conv0_q73", "conv0_q107", "conv0_q108", "conv0_q112", "conv0_q133", "conv0_q140", "conv0_q150", "conv0_q152"]
+  },
+  "validation": {
+    "audit_command": "$env:RAVANA_OFFLINE='1'; $env:RAVANA_DATA_DIR=\"$PWD\\scratch\\locomo_manual_audit\"; $env:PYTHONHASHSEED='42'; $timer=[Diagnostics.Stopwatch]::StartNew(); uv 'run' 'python' 'scripts\\locomo_failure_audit.py' '--trace' 'reports\\traces\\20261222_full_replay_final\\cases.jsonl' '--reviews' 'reports\\locomo_step1_reviews.json' '--out' 'reports\\locomo_step1_audit.json'; $timer.Stop(); Write-Output \"ElapsedSeconds=$($timer.Elapsed.TotalSeconds)\"",
+    "audit_seconds": 0.37082,
+    "audit_timeout_seconds": 60,
+    "test_command": "$env:RAVANA_OFFLINE='1'; $env:RAVANA_DATA_DIR=\"$PWD\\scratch\\locomo_manual_audit\"; $env:PYTHONHASHSEED='42'; $timer=[Diagnostics.Stopwatch]::StartNew(); uv 'run' 'python' '-m' 'pytest' 'tests\\unit\\test_no_silent_dead_code.py' 'scripts\\validate_locomo_manual_audit.py' 'tests\\unit\\test_locomo_replay_integrity.py' '-q' '-s'; $timer.Stop(); Write-Output \"ElapsedSeconds=$($timer.Elapsed.TotalSeconds)\"",
+    "tests_passed": 16,
+    "pytest_seconds": 8.59,
+    "test_wall_seconds": 9.6121715,
+    "test_timeout_seconds": 120,
+    "execution": "serial; final invocation uses explicitly selected local-evidence validator outside automatic unit-test discovery",
+    "earlier_test_invocation": "Same suites with validator initially at tests/unit/test_locomo_manual_audit.py: 16 passed in 8.73s (9.7767901s wall). Relocated because raw trace and dataset are not tracked; all assertions retained."
+  },
+  "limits": [
+    "Manual review is model-assisted qualitative evaluation, not independent human adjudication or a new metric.",
+    "Exhaustive coverage of the target cohort is not exhaustive causal identification; no intervention or new retrieval telemetry was collected.",
+    "Manual source reconstruction is not evidence that the runtime retrieved that turn.",
+    "Existing raw trace, source annotations, scores, snapshot and grading were preserved; no fresh ingestion or replay was attempted.",
+    "Real-engine isolation, resource inventory, fresh-ingestion equivalence and broader comparable evaluation remain outside this pass."
+  ]
+}

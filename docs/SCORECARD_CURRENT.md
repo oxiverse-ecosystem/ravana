@@ -1,5 +1,21 @@
 # RAVANA-LEARN-5 current scorecard (updated 2026-12-13)
 
+## Active LoCoMo evidence work — 2026-12-23
+
+Step 1 remains **partial/blocked**, not a capability promotion. Conversation-0
+development baseline (n=154, seed=42): legacy exact **80/154 → unmeasured**,
+token-set F1 **0.359779 → unmeasured**. Provenance joins cover every case;
+74 misses and 32 low-F1 passes remain visible. Fresh replay was blocked by stale
+snapshot validation. Broader comparability and human-level claims remain
+unverified; do not advance to another failing front.
+[Run record](../reports/locomo_step1_integrity.md).
+
+Manual-audit follow-up: all **74 misses + 32 low-F1 passes** now have source-grounded
+reviews and explicit unresolved-cause flags; two earlier ordinary-pass reviews
+are retained (108 total). Full 154-row ledger integrity verified, **16 serial tests
+passed**, no new answer scores. [Audit findings](../reports/locomo_step1_manual_completion.md).
+This completes the manual-review slice only, not the blocked replay gates above.
+
 No gate, threshold or rubric was relaxed to alter any verdict. A fake-oracle 1.00 is never reported as capability evidence; a saturated real endpoint must pass a mutation control before it is called valid.
 
 | Component | Verdict | Evidence | Caveat |

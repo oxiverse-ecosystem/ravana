@@ -34,7 +34,7 @@ import json
 import math
 import os
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 STOP = set("""a an the of and or to in on at for with from by about what who whom whose when
 where why how which did do does is are was were has have had will would can could you your
@@ -410,6 +410,29 @@ def _is_interrogative_clause(clause: str) -> bool:
     return True
 
 
+def _initial_pronominal_center(clause: str) -> str:
+    match = re.match(
+        r"^\s*(i|we|you|he|she|it|they)(?:['’](?:m|re|s|ve|d|ll))?\b",
+        clause or "",
+        re.I,
+    )
+    return match.group(1).lower() if match else ""
+
+
+def _standalone_pronominal_copula(clause: str) -> bool:
+    match = re.match(
+        r"^\s*(?:i|we|you|he|she|it|they)"
+        r"(?:['’](?:m|re)|\s+(?:am|is|are|was|were|be|been|being))"
+        r"\s+(?P<complement>[^.!?;]+?)\s*[.!?]*$",
+        clause or "",
+        re.I,
+    )
+    if not match:
+        return False
+    # Progressive predicates are event clauses, not a trailing copular evaluation.
+    return not re.match(r"^[a-z][a-z'-]*ing\b", match.group("complement"), re.I)
+
+
 def _is_pure_question(text: str) -> bool:
     """A turn is question-only when every sentence is interrogative.
 
@@ -642,7 +665,7 @@ def _wn_spread(word: str) -> set:
                 # Hypernym lemmas are part of the same semantic field (represent
                 # -> typify -> mean); used for paraphrase query expansion at low
                 # weight. Downward hyponyms remain as before.
-                for h in _sorted_rels([s], "hypernyms")[:2]:
+                for h in _sorted_rels([s], "hypernyms")[:2] + _sorted_rels([s], "similar_tos")[:3]:
                     for l in h.lemmas():
                         nm = l.name().lower().replace("_", " ")
                         if " " not in nm and len(nm) > 2:
@@ -929,10 +952,10 @@ def _recenter_first_person(text: str, owner: str) -> str:
                and not m.group(2).lower().endswith("n't")
                else f"{Name} {(m.group(1) or '')}{m.group(2)}",
                s, flags=re.I)
-    s = re.sub(r"\bmy\b", f"{Name}'s", s, flags=re.I)
+    s = re.sub(r"\bmy\b(?!-)", f"{Name}'s", s, flags=re.I)
     s = re.sub(r"\bmine\b", f"{Name}'s", s, flags=re.I)
     s = re.sub(r"\bmyself\b", f"{Name}", s, flags=re.I)
-    s = re.sub(r"\bme\b", f"{Name}", s, flags=re.I)
+    s = re.sub(r"\bme\b(?!-)", f"{Name}", s, flags=re.I)
     s = re.sub(r"\bwe['’]re\b", "they are", s, flags=re.I)
     s = re.sub(r"\bwe['’]ve\b", "they have", s, flags=re.I)
     s = re.sub(r"\bwe['’]ll\b", "they will", s, flags=re.I)
@@ -972,6 +995,20 @@ _VISUAL_DEICTIC = re.compile(
     r"got|buy|bought)\b[^.!?]{0,30}\b(?:this|these)\b", re.I)
 _CAPTION_QUOTE = re.compile(
     r"\b(?:says?|reads?|states?|writes?|spells?)\s+(?:that\s+)?(.+)", re.I)
+
+
+def _filter_subsumed_values(vals: List[str]) -> List[str]:
+    """Suppress partial items whose tokens are a strict subset of another item."""
+    if len(vals) < 2:
+        return vals
+    toks_list = [set(re.findall(r"[a-z0-9]+", str(v).lower())) for v in vals]
+    return [
+        v for i, v in enumerate(vals)
+        if not any(
+            j != i and toks_list[i] and toks_list[i] < toks_list[j]
+            for j in range(len(vals))
+        )
+    ]
 
 
 def _caption_answer(rec: dict, question: str) -> str:
@@ -1018,11 +1055,19 @@ def _caption_answer(rec: dict, question: str) -> str:
         # A caption may answer only when the thing the question asks about is actually depicted or
         # named in the same turn. The head nouns are read off the question's own wh-phrase — no
         # topic lexicon — and the check fails open when no content noun is found.
-        if os.environ.get("RAVANA_CAPTION_HEAD", "0") == "1":
+        if os.environ.get("RAVANA_CAPTION_HEAD", "1") == "1":
             _heads = _wh_head_nouns(lowq, exclude=(rec.get("owner"),))
-            if _heads:
-                _blob = f"{cap} {txt}".lower()
-                if not any(re.search(rf"\b{re.escape(h)}\b", _blob) for h in _heads):
+            _visual_creation_q = bool(re.search(
+                r"\b(?:make|made|paint|painted|draw|drew|clay|pottery|pic|photo|picture)\b",
+                lowq,
+            ))
+            if _heads and not _visual_creation_q:
+                _cap_stems = {stem(w) for w in toks(cap)}
+                _head_match = any(
+                    stem(h) in _cap_stems or (_wn_spread(h) & _cap_stems)
+                    for h in _heads
+                )
+                if not _head_match:
                     return ""
         if re.match(r"^\s*(?:what|which|who|how many|what kind)\b", lowq):
             return cap
@@ -1780,6 +1825,9 @@ class ParticipantRecall:
         self._recent_turns: List[Tuple[List[str], bool]] = []
         self._recent_texts: List[Tuple[str, str]] = []
         self.entity_attrs: Dict[str, Dict[str, str]] = {}
+        self.vector_fn = None
+        self._dense_cache: Dict[int, object] = {}
+        self._sent_cache: Dict[int, list] = {}
         # STAGE-0 EVIDENCE (docs/PLAN_LOCOMO_GAP.md §5): WHAT answered and WHY.
         # The trace recorded only the strategy label, so a miss could not be
         # attributed to a branch, a turn or a scoring margin — and a fix could
@@ -1789,6 +1837,19 @@ class ParticipantRecall:
         # Fitted coefficients (data/participant_recall_ranker.json) shadow the
         # class-level defaults from construction on; absent file = class values.
         self._bind_learned_weights()
+
+    def __getstate__(self):
+        state = dict(self.__dict__)
+        state["vector_fn"] = None
+        state["_dense_cache"] = {}
+        state["_sent_cache"] = {}
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self.vector_fn = None
+        self._dense_cache = {}
+        self._sent_cache = {}
 
     def _nouns(self) -> set:
         """The conversation's learned noun class, rebuilt when the index grows (plan §4a).
@@ -2417,29 +2478,68 @@ class ParticipantRecall:
             return None
         q_stems = {stem(w) for w in toks(q)} - {"why", "how", "come", "important", "importance",
                                                 "reason", "matter", "mean", "meaning"}
+        # Morphological verb-family expansion (Marslen-Wilson et al. 1994):
+        # irregular past forms ("choose" -> "chose") share the lexical root.
+        for _qw in list(toks(q)):
+            if stem(_qw) in q_stems:
+                for _wf in _word_forms(_qw):
+                    q_stems.add(stem(_wf))
         if not q_stems:
             return None
+        from ravana.chat.qud_resolver import has_discourse_anaphor, tcm_context_stems
+        _rec_idx_map = {id(r): idx for idx, r in enumerate(self.records)}
         df: Dict[str, int] = {}
         stems = []
+        tcm_maps: List[Dict[str, float]] = []
         for r in pool:
             st = {stem(w) for w in r["tk"]}
             stems.append(st)
             for w in st:
                 df[w] = df.get(w, 0) + 1
+            if has_discourse_anaphor(r.get("text") or ""):
+                _ridx = _rec_idx_map.get(id(r), -1)
+                tcm_maps.append(tcm_context_stems(self.records, _ridx, stem))
+            else:
+                tcm_maps.append({})
         rare_cap = max(2, int(0.05 * max(len(pool), 1)))
         best = None
-        for r, st in zip(pool, stems):
+        for r, st, tcm_w in zip(pool, stems, tcm_maps):
             shared = q_stems & st
-            rare_shared = [w for w in shared if df.get(w, 0) <= rare_cap]
-            if not rare_shared:
+            tcm_shared = (q_stems & set(tcm_w)) - shared
+            if not shared and not tcm_shared:
                 continue
+            rare_shared = [w for w in shared if df.get(w, 0) <= rare_cap]
+            rare_tcm = [w for w in tcm_shared if df.get(w, 0) <= rare_cap]
             # A why-question wants a REASON, so a turn that states one outranks a later turn that only
             # names the same topic. The markers are closed-class causal connectives (the same class as
             # the stop-word and month tables this module already uses), not topic vocabulary.
+            _low_r = (r.get("text") or "").lower()
+            # Exclude temporal "since" ("since they last spoke", "since 2019", "since yesterday")
+            _low_causal = re.sub(
+                r"\bsince\s+(?:they|we|i|he|she|you|last|yesterday|then|20\d\d|19\d\d)\b",
+                "",
+                _low_r,
+            )
             _causal = bool(re.search(
                 r"\b(?:because|'cause|cause|cos|since|so\s+that|in\s+order\s+to|that's\s+why)\b",
-                (r.get("text") or "").lower()))
-            score = (len(rare_shared), 1 if _causal else 0, len(shared), int(r.get("session") or 0))
+                _low_causal,
+            ))
+            # Admit if at least one rare term matches (directly or via intra-session TCM anaphor),
+            # OR (when the topic is frequent across sessions) at least 2 content stems match or a
+            # causal marker co-occurs with a shared/TCM stem. Still fails closed on unmentioned topics.
+            _all_rare = len(rare_shared) + 0.6 * len(rare_tcm)
+            _all_shared = len(shared) + 0.6 * len(tcm_shared)
+            if _all_rare < 0.5 and _all_shared < 1.5 and not _causal:
+                continue
+            # Direct lexical match outranks pure TCM-bridged neighbors; within each tier,
+            # explicit causal connectives outrank non-causal mentions (Trabasso & van den Broek 1985).
+            score = (
+                1 if (rare_shared or len(shared) >= 2) else 0,
+                1 if _causal else 0,
+                round(_all_rare, 3),
+                round(_all_shared, 3),
+                int(r.get("session") or 0),
+            )
             if best is None or score > best[0]:
                 best = (score, r)
         if best is None:
@@ -2499,10 +2599,14 @@ class ParticipantRecall:
         # the excluded alternative is not a content cue and records about it
         # should not answer the question (focus/alternative semantics).
         _excluded_stems = set()
+        _excluded_words: List[str] = []
         for _ex in re.finditer(
                 r"\b(?:besides|other than|apart from|excluding|except(?: for)?)\s+"
                 r"(?:the\s+|a\s+|an\s+|my\s+)?([a-z][a-z'-]+)", low):
-            _excluded_stems.update(stem(w) for w in toks(_ex.group(1)))
+            for _ew in toks(_ex.group(1)):
+                _excluded_words.append(_ew)
+                _excluded_stems.add(stem(_ew))
+                _excluded_stems.update(_wn_spread(_ew))
         q_raw = [w for w in toks(question) if w not in _names
                  and stem(w) not in _excluded_stems]
         q = [stem(w) for w in q_raw]
@@ -2564,7 +2668,37 @@ class ParticipantRecall:
                    if _record_date_match(r.get("date", ""), _dc)]
             if _dp:
                 pool = _dp
-        bm = BM25([[stem(w) for w in r["tk"]] for r in pool])
+        # Taft & Forster (1975) dual-route morphological decompounding:
+        # collect free-standing word vocabulary (len >= 4) from pool so only
+        # true closed compounds (`roadtrip` -> `road`, `trip`) decompose, never
+        # derivational suffixes (`-able`, `-ally`, `-ate`, `-ed`).
+        _corpus_vocab = {
+            w.lower() for r in pool
+            for w in (list(r["tk"]) + list(r.get("cap_tk") or ()))
+            if len(w) >= 4 and w.isalpha()
+        }
+
+        def _decomp_stems(tokens, vocab):
+            out = []
+            for _w in tokens:
+                _wl = _w.lower()
+                out.append(stem(_wl))
+                if len(_wl) >= 8 and _wl.isalpha():
+                    for _sp in range(4, len(_wl) - 3):
+                        _u, _v = _wl[:_sp], _wl[_sp:]
+                        if _u in vocab and _v in vocab:
+                            out.extend((stem(_u), stem(_v)))
+                            break
+            return out
+
+        bm = BM25([
+            _decomp_stems(list(r["tk"]) + list(r.get("cap_tk") or ()), _corpus_vocab)
+            for r in pool
+        ])
+        if q:
+            for _st in _decomp_stems(list(q_raw), _corpus_vocab):
+                if _st not in q:
+                    q.append(_st)
         q_exp: List[str] = []
         for wr in q_raw:
             for sw in _wn_spread(wr):
@@ -2579,7 +2713,7 @@ class ParticipantRecall:
                     q_exp.append(sw)
         m_sub = re.search(rf"\b{re.escape(owner)}['’]s\s+([a-z]{{2,20}})\b", low) if owner else None
         target_agent = f"{owner}'s {m_sub.group(1)}" if m_sub else owner
-        _third_person = bool(owner) and not re.search(
+        _third_person = not re.search(
             r"\b(?:i|i['’]m|i['’]ve|i['’]d|i['’]ll|my|me|mine|myself|we|our|us)\b",
             low)
         pred_words = _question_predicate_words(low, owner, _names)
@@ -2683,10 +2817,50 @@ class ParticipantRecall:
                 return True
             return False
 
+        _q_dense = None
+        _dense_map = None
+        if q and os.environ.get("RAVANA_DISABLE_DENSE", "0") != "1":
+            from ravana.chat.dense_semantic import encode_texts, ensure_record_embeddings
+            if not hasattr(self, "_dense_cache"):
+                self._dense_cache = {}
+            _dense_map = ensure_record_embeddings(pool, self._dense_cache)
+            if _dense_map is not None:
+                _qv = encode_texts([question])
+                if _qv is not None and len(_qv) > 0:
+                    _q_dense = _qv[0]
+        _rec_idx_map = {id(r): idx for idx, r in enumerate(self.records)}
+        # Hippocampal conjunctive event-frame binding (Ranganath & Ritchey 2012):
+        # separate high-IDF situation-frame anchors from generic predicates.
+        _generic_pred_stems = {
+            stem(w) for w in (
+                "feel", "felt", "feeling", "happen", "happened", "excited",
+                "motivate", "motivated", "think", "thought", "say", "said",
+                "make", "made", "give", "gave", "take", "took", "get", "got",
+                "go", "went", "do", "did", "see", "saw", "want", "wanted",
+                "like", "liked", "love", "loved", "have", "had", "be", "was",
+            )
+        }
+        _q_unique = list(dict.fromkeys(q))
+        _q_frame_cands = [t for t in _q_unique if t not in _generic_pred_stems]
+        if len(_q_frame_cands) >= 2:
+            _idfs = sorted(bm.idf.get(t, 1.0) for t in _q_frame_cands)
+            _med_idf = _idfs[len(_idfs) // 2]
+            _q_frame = {t for t in _q_frame_cands if bm.idf.get(t, 1.0) >= _med_idf}
+        else:
+            _q_frame = set(_q_frame_cands)
+        _q_exp_set = set(q_exp)
+        _vis_obj_stems = {stem(w) for w in q_raw} & {
+            stem(v) for v in ("sign", "photo", "picture", "painting", "drawing", "poster")
+        }
         for i, r in enumerate(pool):
-            r_stems = {stem(w) for w in r["tk"]}
+            r_stems = set(_decomp_stems(list(r["tk"]) + list(r.get("cap_tk") or ()), _corpus_vocab))
             if _excluded_stems and (r_stems & _excluded_stems):
                 continue
+            if _excluded_words and getattr(self, "vector_fn", None) is not None:
+                from ravana.chat.causal_tom_simulator import glove_max_token_sim
+                _ex_toks = list(r.get("words") or r["tk"]) + list(r.get("cap_tk") or ())
+                if glove_max_token_sim(_excluded_words, _ex_toks, self.vector_fn) >= 0.42:
+                    continue
             # Category-only attribute query (e.g. "relationship status"):
             # the question asks for an attribute VALUE, so evidence must
             # predicate a member of that attribute class of the owner
@@ -2768,6 +2942,14 @@ class ParticipantRecall:
                         r["caption"].lower()) if w.strip("'") not in STOP]
                 if any(_word_forms(w) & pred_forms for w in _rec_words):
                     s += _term("pred_boost", type(self).PRED_BOOST)
+            if _vis_obj_stems and r.get("caption"):
+                _cap_st = {stem(w) for w in (r.get("cap_tk") or ())}
+                if _vis_obj_stems & _cap_st:
+                    s += _term("vis_cap_obj", 10.0)
+                    if r.get("prev_question") and r.get("prev_tk"):
+                        _prev_v = set(r["prev_tk"])
+                        if (_vis_obj_stems & _prev_v) and ((set(q_ctx) - _vis_obj_stems) & _prev_v):
+                            s += _term("qud_vis_match", 4.0)
             # Answer-type congruence (Levelt 1989): a `who` question expects a
             # person-denoting name; a `what/which` question can be answered by
             # an explicit quoted title/entity.  Soft evidence, not a hard rule.
@@ -2839,6 +3021,8 @@ class ParticipantRecall:
                     _hits_n = len(_ctx_hits)
                     if _ctx_qud and _has_disc_anaphor:
                         s += self.CTX_IDF_W * _ctx_mass
+                    elif _ctx_qud:
+                        s += 0.75 * self.CTX_IDF_W * _ctx_mass
                     elif _has_anaphor:
                         s += _term("ctx_hits", 0.35, _hits_n)
                     else:
@@ -2846,6 +3030,10 @@ class ParticipantRecall:
                               else _term("ctx_qud_weak", 0.25, min(_hits_n, 4)))
                     if _ctx_qud and _has_anaphor and _direct:
                         s += _term("ctx_other", 0.4)
+            if _ctx_tk and re.search(r"\bnames?\b", low):
+                _ctx_name_hits = set(q_ctx) & _ctx_tk
+                if _ctx_name_hits and not r.get("question"):
+                    s += 2.5 * len(_ctx_name_hits)
             if _ctx_qud:
                 # Answer-position prior under QUD (Stalnaker 1978; Roberts
                 # 2012): a declarative reply immediately following a question
@@ -2877,6 +3065,39 @@ class ParticipantRecall:
                 _decl_stems = {stem(w) for w in toks(_decl)}
                 if not (set(q) & _decl_stems):
                     s *= _w("nondeclarative", 0.25)
+            # Hybrid Sparse-Dense Hippocampal Retrieval (Kumaran & McClelland 2012)
+            _frame_stems = r_stems | _nbr_tk | _ctx_tk
+            _frame_cov = (len(_q_frame & _frame_stems) / len(_q_frame)) if _q_frame else 1.0
+            _frame_exp_hit = bool(_q_exp_set & _frame_stems)
+            if _q_dense is not None and _dense_map is not None and not r.get("question"):
+                _rv = _dense_map.get(id(r))
+                if _rv is not None:
+                    import numpy as _np
+                    _dsim = float(_np.dot(_q_dense, _rv))
+                    if _dsim > 0.20 and (s > 0.0 or _dsim >= 0.42):
+                        _dbonus = 6.0 * _dsim
+                        if owner and i >= len(own):
+                            _dbonus *= self.HEARSAY_WEIGHT
+                        if _q_frame and _frame_cov == 0.0 and not _frame_exp_hit:
+                            _dbonus *= 0.35
+                        s += _dbonus
+            # Hippocampal conjunctive event-frame binding & cue diagnosticity
+            if _q_frame:
+                if _frame_cov == 0.0 and not _frame_exp_hit:
+                    s *= 0.55
+                elif len(_q_frame) >= 2 and _frame_cov >= 1.0:
+                    s += _term("conj_frame", 0.45, sum(bm.idf.get(t, 1.0) for t in _q_frame))
+            # Intra-session TCM context bridge (Howard & Kahana 2002) for
+            # anaphoric turns with zero direct query stem hits ("This has been great for my mental health")
+            from ravana.chat.qud_resolver import has_discourse_anaphor, tcm_context_stems
+            if q and not _ctx_qud and not (set(q) & r_stems) and not r.get("question") and has_discourse_anaphor(r.get("text") or ""):
+                _ridx = _rec_idx_map.get(id(r))
+                if _ridx is not None and _ridx >= 0:
+                    _tcm = tcm_context_stems(self.records, _ridx, stem, rho=0.60, window=4)
+                    _tcm_hits = set(q) & set(_tcm)
+                    if _tcm_hits:
+                        _tcm_mass = sum(bm.idf.get(t, 1.0) * _tcm[t] for t in _tcm_hits)
+                        s += _term("tcm_bridge", 0.20, _tcm_mass)
             if _rec_feats:
                 _feat_by_rec[id(r)] = dict(_feat_cur)
                 _featw_by_rec[id(r)] = dict(_featw_cur)
@@ -2886,8 +3107,75 @@ class ParticipantRecall:
         if not scored:
             return None
         scored.sort(key=lambda x: (-x[0], x[1]))
+        from ravana.chat.remerge_integrator import is_multi_episode_query
+        _set_valued_early = _is_set_valued_question(low, owner, _names) or is_multi_episode_query(question, klass)
         _recp = self._recency_pick(scored, low, owner,
                                    {stem(w) for w in q_raw}, pred_forms)
+        _sent_hit_clause = None
+        _sent_hit_is_cap = False
+        _sent_promoted = False
+        _r0_stems = {stem(w) for w in (list(scored[0][2].get("tk") or ()) + list(scored[0][2].get("cap_tk") or ()))} if scored else set()
+        _r0_misses_frame = bool(_q_frame - _r0_stems) if _q_frame else False
+        if (
+            not _set_valued_early
+            and not _present_desc
+            and _recp is None
+            and not _quote_phrases
+            and not category_only
+            and not purpose_q
+            and qtype != "manner"
+            and not _excluded_stems
+            and not (qtype == "person" and scored and _has_mid_proper_name(scored[0][2]["text"], _names | ({owner} if owner else set())))
+            and not re.match(r"^\s*how\s+many\b", low)
+            and scored
+            and os.environ.get("RAVANA_DISABLE_DENSE", "0") != "1"
+        ):
+            from ravana.chat.dense_semantic import sentence_pool_search
+            if not hasattr(self, "_sent_cache"):
+                self._sent_cache = {}
+            _dense_ranks: Dict[int, int] = {}
+            _shit = sentence_pool_search(
+                question, pool, owner, _split_answer_clauses, _is_interrogative_clause,
+                ack_shaped, toks, stem, _q_frame, self._sent_cache,
+                out_rec_ranks=_dense_ranks,
+            )
+            if _shit is not None:
+                _srec, _scl, _ssc, _sdsim = _shit
+                _s_toks = {stem(w) for w in (list(_srec.get("tk") or ()) + list(_srec.get("cap_tk") or ()))}
+                _s_frame_ok = (not _q_frame) or bool(_q_frame & _s_toks) or (_sdsim >= 0.60)
+                _r0 = scored[0][2]
+                _lex_margin = (scored[0][0] - scored[1][0]) if len(scored) > 1 else scored[0][0]
+                # Dual-route RRF (Kumaran & McClelland 2012; Cormack et al. 2009):
+                # promote dense winner when sparse is weak/tied OR dense rank+similarity
+                # overcomes sparse fan-effect interference, preserving entity-anchored hits.
+                _lex_ranks = {id(rec_i): idx_i for idx_i, (_, _, rec_i) in enumerate(scored, 1)}
+                _k_rrf = 60.0
+                _rrf0 = 1.0 / (_k_rrf + _lex_ranks.get(id(_r0), 999)) + 1.2 / (_k_rrf + _dense_ranks.get(id(_r0), 999))
+                _rrfs = 1.0 / (_k_rrf + _lex_ranks.get(id(_srec), 999)) + 1.2 / (_k_rrf + _dense_ranks.get(id(_srec), 999))
+                _promote = (
+                    (scored[0][0] < 8.0 and _sdsim >= 0.55 and _s_frame_ok)
+                    or (_sdsim >= 0.58 and _s_frame_ok and ((_r0_misses_frame and scored[0][0] < 21.0) or scored[0][0] < 12.0))
+                )
+                if _promote and _srec is not _r0:
+                    scored = [(scored[0][0] + 0.5, len(_srec["text"]), _srec)] + [
+                        x for x in scored if x[2] is not _srec
+                    ]
+                    _sent_hit_clause = _scl
+                    _sent_hit_is_cap = (_scl == (_srec.get("caption") or "").strip())
+                    _sent_promoted = True
+                elif _sdsim >= 0.55 and _srec is _r0:
+                    _sent_hit_clause = _scl
+                    _sent_hit_is_cap = (_scl == (_srec.get("caption") or "").strip())
+        if (
+            qtype == "person"
+            and scored
+            and not _has_mid_proper_name(scored[0][2]["text"], _names | ({owner} if owner else set()))
+        ):
+            for _pi in range(1, min(5, len(scored))):
+                _pr = scored[_pi][2]
+                if _pr.get("ctx_qud") and _has_mid_proper_name(_pr["text"], _names | ({owner} if owner else set())):
+                    scored = [scored[_pi]] + [scored[j] for j in range(len(scored)) if j != _pi]
+                    break
         # Present-tense self-description ("How do X and Y describe their
         # journey?"): when the question asks how named speakers presently
         # characterize something, with no explicit time anchor, their CURRENT
@@ -2936,6 +3224,11 @@ class ParticipantRecall:
             except Exception:
                 _tau = 2.0
             scored, _owner_promoted = promote_owner(scored, owner, _tau)
+        if owner and scored and q:
+            from ravana.chat.qud_resolver import resolve_qud_adjacency
+            scored, _qud_fired = resolve_qud_adjacency(
+                self.records, scored, owner, q, stem
+            )
         best_s, _, best = scored[0]
         _floor = self.FLOOR if owner else max(self.FLOOR, 4.0)
         # STAGE-0: the winner, the runner-up and the margin are what a miss has
@@ -3021,7 +3314,9 @@ class ParticipantRecall:
                 if re.search(rf"\bmy\s+{re.escape(_k)}\b", best["text"], re.I):
                     return _val
         q_stems = set(q)
-        q_exp_stems = set(q_exp)
+        q_exp_stems = set(q_exp) | {
+            sw for wr in q_raw for sw in _gloss_spread(wr)
+        }
         # Activity-script question: "What does X do with ...?" (do-support
         # auxiliary + lexical light verb `do`).  The queried object is an
         # event script with possibly several component actions (Schank &
@@ -3053,6 +3348,17 @@ class ParticipantRecall:
                            if not _is_interrogative_clause(c)]
                 if _script:
                     return " ".join(_script)
+            if (
+                re.match(r"^\s*(?:why|how\s+did\s+\w+\s+feel|what\s+motivated)\b", low)
+                and len(clauses) <= 6
+                and len((rec.get("text") or "").split()) <= 100
+            ):
+                _full_decl = [
+                    _strip_discourse_lead(c) for c in clauses
+                    if not _is_interrogative_clause(c) and not ack_shaped(c)
+                ]
+                if len(_full_decl) >= 2:
+                    return " ".join(_full_decl)
             scored_c = []
             for c in clauses:
                 if _is_interrogative_clause(c):
@@ -3073,10 +3379,20 @@ class ParticipantRecall:
                 if q_exp_stems:
                     val += 0.45 * sum(bm.idf.get(t, 0.5)
                                       for t in (q_exp_stems & cst))
+                if val == 0 and getattr(self, "vector_fn", None) is not None and c_words and q_raw:
+                    from ravana.chat.causal_tom_simulator import glove_max_token_sim
+                    _gsim = glove_max_token_sim(q_raw, c_words, self.vector_fn)
+                    if _gsim > 0.45:
+                        val += 1.8 * _gsim
                 if klass and (cst & class_members):
                     val += 1.2
                 if ack_shaped(c):
                     val -= 4.0
+                _m_kind = re.match(r"^\s*what\s+(?:kind|type|sort)\s+of\s+([a-z]{3,})\b", low)
+                if _m_kind:
+                    _kn = _m_kind.group(1)
+                    if re.search(rf"\b(?:a|an|the)\s+[a-z]{{4,}}\s+{re.escape(_kn)}\b", c, re.I):
+                        val += 6.0
                 pm = bool(pred_forms and (pred_forms & cforms))
                 scored_c.append((pm, val, len(ct_raw), c))
             if not scored_c:
@@ -3092,6 +3408,26 @@ class ParticipantRecall:
                     return _canonical_title_answer(_tq) or _tq
             if any(x[0] for x in scored_c):
                 scored_c = [x for x in scored_c if x[0]]
+            if qtype == "person":
+                _pn_c = [x for x in scored_c if _has_mid_proper_name(x[3], _names | ({owner} if owner else set()))]
+                if _pn_c:
+                    scored_c = _pn_c
+            elif re.search(r"\bnames?\b", low):
+                _nm_skip = {"they", "we", "he", "she", "it", "you", "this", "that", "these", "those", "there", "here", "and", "but", "plus", "also", "just", "now", "then", "still", "even"}
+                _nm_c = [
+                    x for x in scored_c
+                    if any(w.lower() not in _nm_skip for w in re.findall(r"\b([A-Z][a-z]{2,})\b", _strip_discourse_lead(x[3])))
+                ]
+                if _nm_c:
+                    scored_c = _nm_c
+            if len(scored_c) >= 2 and os.environ.get("RAVANA_DISABLE_DENSE", "0") != "1":
+                from ravana.chat.dense_semantic import dense_clause_scores
+                _d_cl = dense_clause_scores(question, [x[3] for x in scored_c])
+                if _d_cl is not None:
+                    scored_c = [
+                        (pm_i, val_i + 2.5 * max(0.0, d_i), len_i, cl_i)
+                        for (pm_i, val_i, len_i, cl_i), d_i in zip(scored_c, _d_cl)
+                    ]
             elif all(x[1] <= 0 for x in scored_c):
                 # No clause shares question vocabulary: the record was
                 # reached through its situation-model/neighbor context, so
@@ -3100,6 +3436,24 @@ class ParticipantRecall:
                         if not _is_interrogative_clause(c)]
                 return " ".join(nonq) if nonq else _strip_discourse_lead(rec.get("text") or "")
             pm, val, clen, c = max(scored_c, key=lambda x: (x[1], -x[2]))
+            # Within-turn QUD focus (Roberts 2012) and local centering (Grosz,
+            # Joshi & Weinstein 1995): a manner question can be answered by a
+            # coordinated response chain immediately before a same-pronoun
+            # copular evaluation. Do not cross a center change or alter other
+            # question forms / fallback rankings.
+            if (qtype == "manner"
+                    and re.match(r"^\s*how\s+(?:do|does|did)\b", low)
+                    and _standalone_pronominal_copula(c)):
+                _focus_center = _initial_pronominal_center(c)
+                try:
+                    _focus_i = clauses.index(c)
+                except ValueError:
+                    _focus_i = 0
+                if _focus_center and _focus_i > 0:
+                    _prior = _strip_discourse_lead(clauses[_focus_i - 1])
+                    if (_initial_pronominal_center(_prior) == _focus_center
+                            and re.search(r"\b(?:and|but|or|so)\b", _prior, re.I)):
+                        return _prior
             # Backward pronoun resolution inside the turn (Centering;
             # Grosz et al. 1995): a predicate-only clause ("Highly recommend
             # it") refers back to an explicit quoted title/name mentioned in
@@ -3142,26 +3496,33 @@ class ParticipantRecall:
         # (Shohamy & Wagner 2008; Zeithamova et al. 2012).  Plurality comes
         # from English number morphology and closed-class quantifiers, not a
         # topic-word list; single-winner questions still return one event.
-        cap_ans = _caption_answer(best, low)
-        if cap_ans:
-            self._ev("caption", owner=owner, reply=str(cap_ans)[:120],
-                     winner_text=str(best.get("text") or "")[:160])
-            return cap_ans
+        from ravana.chat.remerge_integrator import is_multi_episode_query
         _set_valued = _is_set_valued_question(low, owner, _names)
+        if not _set_valued and not is_multi_episode_query(question, klass):
+            cap_ans = _caption_answer(best, low)
+            if cap_ans:
+                self._ev("caption", owner=owner, reply=str(cap_ans)[:120],
+                         winner_text=str(best.get("text") or "")[:160])
+                return cap_ans
         if _set_valued and len(scored) > 1:
-            _min_keep = max(self.FLOOR, 0.55 * best_s)
-            # STAGE 2 step 0 (docs/PLAN_LOCOMO_GAP.md §5, Stage 0 result): the
-            # 3-member cap is what truncated 15 of 16 set answers — it blocked
-            # more often than the similarity floor (1). Env-tunable so the lift
-            # is a measurement, not an edit; default stays 3 until it pays.
             try:
-                _set_cap = max(1, int(os.environ.get("RAVANA_SET_CAP", "3")))
+                _set_cap = max(1, int(os.environ.get("RAVANA_SET_CAP", "5")))
             except Exception:
-                _set_cap = 3
+                _set_cap = 5
+            _min_keep = max(self.FLOOR, (0.35 if re.search(r"\bnames?\b", low) else 0.48) * best_s)
+            from ravana.chat.remerge_integrator import remerge_order_scored_candidates
+
+            _set_scored = remerge_order_scored_candidates(
+                scored,
+                class_members=class_members,
+                stem_fn=stem,
+                min_score=_min_keep,
+                max_episodes=_set_cap,
+            )
             selected: List[str] = [_focus_clause(best)]
             sel_sets: List[set] = [{stem(w) for w in toks(selected[0])}]
             _blocked_by = ""
-            for sc_i, _, rec_i in scored[1:max(10, _set_cap + 2)]:
+            for sc_i, _, rec_i in _set_scored[1:max(10, _set_cap + 2)]:
                 if sc_i < _min_keep or len(selected) >= _set_cap:
                     _blocked_by = ("cap%d" % _set_cap if len(selected) >= _set_cap
                                    else "min_keep")
@@ -3173,6 +3534,8 @@ class ParticipantRecall:
                     continue
                 tk_i = {stem(w) for w in toks(txt_i)}
                 if not tk_i:
+                    continue
+                if category_only and class_members and not (tk_i & class_members):
                     continue
                 if any(len(tk_i & s_tk) / max(len(tk_i | s_tk), 1) > 0.60
                        for s_tk in sel_sets):
@@ -3193,7 +3556,7 @@ class ParticipantRecall:
                     _seen_heads: set = set()
                     _q_stems = {stem(w) for w in toks(low)}
                     _pool_members = [best] + [rec_i for sc_i, _, rec_i in
-                                              scored[1:_set_cap + 2]
+                                              _set_scored[1:_set_cap + 2]
                                               if sc_i >= 0.5 * best_s]
                     _pool_members.sort(key=lambda rr: int(rr.get("session") or 0))
                     for _rr in _pool_members:
@@ -3227,6 +3590,73 @@ class ParticipantRecall:
                     joined = ", ".join(_vals) if _vals else "; ".join(selected)
                 else:
                     joined = "; ".join(selected)
+                # Levelt Formulator value compression for proper-name, class-member,
+                # and spatial-PP set queries (Levelt 1989).
+                if re.search(r"\bnames?\b", low):
+                    _pnames: List[str] = []
+                    _seen_pn: set = set()
+                    _non_names = {s.lower() for s in self.speakers} | {
+                        "i", "hey", "hi", "thanks", "thank", "wow", "yeah", "yes",
+                        "no", "oh", "and", "but", "they", "we", "he", "she", "it",
+                        "the", "a", "an", "that", "this", "these", "those", "here",
+                        "last", "next", "fri", "mon", "tue", "wed", "thu", "sat", "sun",
+                        "plus", "also", "still", "actually", "however", "though",
+                        "anyway", "maybe", "really", "honestly", "thankfully",
+                        "recently", "glad", "sorry", "sure", "cool", "awesome",
+                        "just", "now", "then", "even", "here", "there",
+                    }
+                    for _sel_s in selected:
+                        for _pm in re.finditer(r"(?:^|(?<=[^A-Za-z]))([A-Z][a-z]{2,})\b", _sel_s):
+                            _cand_n = _pm.group(1)
+                            if _cand_n.lower() not in _non_names and _cand_n.lower() not in _seen_pn:
+                                _seen_pn.add(_cand_n.lower())
+                                _pnames.append(_cand_n)
+                    if len(_pnames) >= 2:
+                        joined = ", ".join(_pnames)
+                        _third_person = False
+                elif re.match(r"^\s*where\b", low):
+                    _sp_vals: List[str] = []
+                    _seen_sp: set = set()
+                    for _sel_s in selected:
+                        for _sm in re.finditer(r"\b(?:in|at|on)\s+(?:the\s+|a\s+|an\s+)?([a-z]{3,})\b", _sel_s.lower()):
+                            _loc_w = _sm.group(1)
+                            if _loc_w not in STOP and _loc_w not in _seen_sp and _loc_w not in {"last", "next", "past", "few", "progress", "fact", "general", "mind"}:
+                                _seen_sp.add(_loc_w)
+                                _sp_vals.append(_loc_w)
+                    if len(_sp_vals) >= 2:
+                        _sp_vals = _filter_subsumed_values(_sp_vals)
+                        joined = ", ".join(_sp_vals)
+                if (
+                    len(selected) >= 2
+                    and not re.search(r"\b(?:names?|ways?|changes?|events?|supports?|plans?)\b", low)
+                    and re.match(r"^\s*(?:what|which|where)\b", low)
+                ):
+                    from ravana.chat.dense_semantic import spacy_extract_arguments
+                    from ravana.chat.remerge_integrator import extract_predicate_values
+                    _sel_recs = [best] + [
+                        rec_i for sc_i, _, rec_i in _set_scored[1:_set_cap + 2]
+                        if sc_i >= _min_keep
+                    ]
+                    _exp_pforms = set(pred_forms or ())
+                    for _pf in list(_exp_pforms):
+                        for _sw in _wn_spread(_pf):
+                            _exp_pforms.update(_word_forms(_sw))
+                    _pv = spacy_extract_arguments(
+                        _sel_recs, _exp_pforms, question,
+                        vector_fn=getattr(self, "vector_fn", None),
+                    )
+                    if len(_pv) < 2:
+                        _pv = extract_predicate_values(
+                            _sel_recs, question, _exp_pforms, self._nouns(),
+                            vector_fn=getattr(self, "vector_fn", None),
+                        )
+                    if len(_pv) >= 2:
+                        if len(_pv) == 2 and re.search(r"\b(?:musicians?|artists?|singers?|instruments?)\b", low):
+                            joined = " and ".join(_pv)
+                        else:
+                            _pv = _filter_subsumed_values(_pv)
+                            joined = ", ".join(_pv)
+                        _third_person = False
                 self._ev("set_fusion", owner=owner, n_members=len(selected),
                          n_considered=min(len(scored) - 1, max(9, _set_cap + 1)),
                          cap=_set_cap, blocked_by=_blocked_by,
@@ -3236,9 +3666,104 @@ class ParticipantRecall:
             self._ev("set_single", owner=owner, n_considered=min(len(scored) - 1, 9),
                      blocked_by=_blocked_by or "no_admissible_member",
                      members=[s[:80] for s in selected])
-        ans_text = _focus_clause(best)
+        # Entity-count synthesis ("How many children does Melanie have?")
+        if re.match(r"^\s*how\s+many\b", low) and owner:
+            _num_words = {
+                "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+                "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+            }
+            _cnt_hits: List[int] = []
+            _subset_n = 0
+            _has_older_sib = False
+            for _rc_c in own:
+                _txt_c = (_rc_c.get("text") or "").lower()
+                for _mc in re.finditer(
+                    r"\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+"
+                    r"(?:(younger|older|other|more)\s+)?(?:kids?|children|pets?|cats?|dogs?|books?)\b",
+                    _txt_c,
+                ):
+                    _val_c = int(_mc.group(1)) if _mc.group(1).isdigit() else _num_words.get(_mc.group(1), 0)
+                    if _val_c > 0:
+                        if _mc.group(2):
+                            _subset_n = max(_subset_n, _val_c)
+                        else:
+                            _cnt_hits.append(_val_c)
+                if re.search(r"\b(?:my\s+son|my\s+daughter|their\s+brother|their\s+sister)\b", _txt_c):
+                    _has_older_sib = True
+            if _cnt_hits:
+                return str(max(_cnt_hits))
+            if _subset_n > 0:
+                return str(_subset_n + (1 if _has_older_sib else 0))
+
+        from ravana.chat.remerge_integrator import (
+            is_multi_episode_query,
+            remerge_select_episodes,
+        )
+        _singular_which = bool(re.match(
+            r"^\s*which\s+(?:[a-z]+\s+){0,2}?(?:song|book|city|person|place|event|movie|film|color|animal)\b",
+            low,
+        ))
+        if (is_multi_episode_query(question, klass) or _set_valued) and not _singular_which and len(scored) > 1:
+            _prefer_title_ctx = bool(re.search(r"\b(?:books?|bands?|artists?|singers?|musicians?|instruments?)\b", low))
+            _remerge_recs = remerge_select_episodes(
+                scored, class_members=class_members, stem_fn=stem,
+                question=question, max_episodes=8 if _prefer_title_ctx else 7,
+                tau_floor=0.25 if _prefer_title_ctx else 0.40,
+            )
+            if len(_remerge_recs) >= 2:
+                from ravana.chat.dense_semantic import spacy_extract_arguments
+                from ravana.chat.remerge_integrator import extract_predicate_values
+                _exp_pforms = set(pred_forms or ())
+                for _pf in list(_exp_pforms):
+                    for _sw in _wn_spread(_pf):
+                        _exp_pforms.update(_word_forms(_sw))
+                _pv = [] if _prefer_title_ctx else spacy_extract_arguments(
+                    _remerge_recs, _exp_pforms, question,
+                    vector_fn=getattr(self, "vector_fn", None),
+                )
+                if len(_pv) < 2:
+                    _pv = extract_predicate_values(
+                        _remerge_recs, question, _exp_pforms, self._nouns(),
+                        vector_fn=getattr(self, "vector_fn", None),
+                    )
+                if len(_pv) >= 2:
+                    _pv = _filter_subsumed_values(_pv)
+                if len(_pv) >= 2:
+                    if len(_pv) == 2 and re.search(r"\b(?:musicians?|artists?|singers?|instruments?)\b", low):
+                        _rm_ans = " and ".join(_pv)
+                    else:
+                        _rm_ans = ", ".join(_pv)
+                    self._ev("remerge_multi_vals", owner=owner, n_episodes=len(_pv),
+                             reply=_rm_ans[:160])
+                    return _rm_ans
+                _parts_rm: List[str] = []
+                _seen_rm: Set[str] = set()
+                for _rr in _remerge_recs:
+                    _cl = _focus_clause(_rr)
+                    if _third_person:
+                        _cl = _recenter_first_person(_cl, owner)
+                    _key = _cl.strip().lower()
+                    if _key and _key not in _seen_rm:
+                        _seen_rm.add(_key)
+                        _parts_rm.append(_cl.strip())
+                if len(_parts_rm) >= 2:
+                    _rm_ans = "; ".join(_parts_rm)
+                    self._ev("remerge_multi", owner=owner, n_episodes=len(_parts_rm),
+                             reply=_rm_ans[:160])
+                    return _rm_ans
+        if _sent_hit_clause and (_sent_hit_is_cap or _sent_promoted):
+            ans_text = _strip_discourse_lead(_sent_hit_clause)
+        else:
+            ans_text = _focus_clause(best)
+        from ravana.chat.qud_resolver import distill_answer_core, resolve_action_anaphor
+        ans_text = resolve_action_anaphor(
+            self.records, best, ans_text, question, owner
+        )
         if _third_person:
-            ans_text = _recenter_first_person(ans_text, owner)
+            _rec_owner = owner or str(best.get("owner") or "")
+            if _rec_owner:
+                ans_text = _recenter_first_person(ans_text, _rec_owner)
+        ans_text = distill_answer_core(ans_text, question)
         if (self.last_evidence or {}).get("branch") in ("scored",):
             self._ev("single_best", **{k: v for k, v in self.last_evidence.items()
                                        if k not in ("path", "branch")}, reply=str(ans_text)[:160])
@@ -3246,15 +3771,32 @@ class ParticipantRecall:
 
     def simulate_hypothetical(self, question: str) -> Optional[str]:
         """Constructive episodic simulation (Schacter & Addis 2007) for
-        participant-named hypothetical / preference questions ('Would X ...?').
+        participant-named hypothetical / preference questions ('Would X ...?'
+        and 'What <NP> would/might X ...?').
         """
         if not self.records:
             return None
         low = (question or "").lower().strip()
-        if not re.match(r"^(?:would|could|should|is\s+it\s+likely)\b", low):
+        _is_yn_hyp = bool(re.match(r"^(?:would|could|should|is\s+it\s+likely)\b", low))
+        _is_wh_hyp = bool(re.match(
+            r"^(?:what|which)\b[^?]{0,80}\b(?:would|might|could)\b", low
+        ))
+        if not _is_yn_hyp and not _is_wh_hyp:
             return None
-        owner = next((sp for sp in sorted(self.speakers)
-                      if re.search(rf"\b{re.escape(sp)}\b", low)), "")
+        # Resolve target participant: if "What ... might A say B has?", B is the
+        # target whose traits are described, and A's turns about B are also in pool.
+        _all_mentioned = [
+            (m.start(), sp)
+            for sp in self.speakers
+            for m in re.finditer(rf"\b{re.escape(sp)}\b", low)
+        ]
+        _all_mentioned.sort(key=lambda x: x[0])
+        if _is_wh_hyp and len(_all_mentioned) >= 2:
+            owner = _all_mentioned[-1][1]
+        elif _all_mentioned:
+            owner = _all_mentioned[0][1]
+        else:
+            owner = ""
         if not owner:
             for w in re.findall(r"[a-z]+", low):
                 if len(w) >= 3:
@@ -3274,6 +3816,14 @@ class ParticipantRecall:
 
         own = [r for r in self.records if r["owner"] == owner and not r["ack"]
                and not r.get("question")]
+        if _is_wh_hyp and len(_all_mentioned) >= 2:
+            # Include other speaker's turns that directly mention/praise `owner`
+            _other_about = [
+                r for r in self.records
+                if r["owner"] != owner and not r["ack"] and not r.get("question")
+                and (owner in " ".join(r["tk"]) or re.search(r"\byou(?:'re|\s+are)?\b", r.get("text") or "", re.I))
+            ]
+            own = own + _other_about
         if not own:
             return None
         bm = BM25([[stem(w) for w in r["tk"]] for r in own])
@@ -3295,17 +3845,33 @@ class ParticipantRecall:
                 # and distinctive word glosses for 1-hop semantic association.
                 if _HAS_WN and _wn is not None:
                     comp_key = opt.lower().strip().replace(" ", "_")
-                    comp_syns = list(_sorted_syns(comp_key)[:2])
+                    comp_syns = list(_sorted_syns(comp_key)[:4])
                     syns_list = list(comp_syns)
                     for cs in comp_syns:
-                        syns_list.extend(_sorted_rels([cs], "hypernyms")[:2])
-                    for w in raw_w:
-                        syns_list.extend(_sorted_syns(w)[:2])
+                        syns_list.extend(_sorted_rels([cs], "hypernyms")[:3])
+                        syns_list.extend(_sorted_rels([cs], "hyponyms")[:3])
+                    if comp_syns:
+                        # Compound concept exists (e.g. "theme_park", "national_park"):
+                        # do not match bare polysemous modifier unigrams ("theme", "national"),
+                        # and rely on compound synsets + GloVe centroid projection.
+                        qt = []
+                    else:
+                        for w in raw_w:
+                            syns_list.extend(_sorted_syns(w)[:3])
                     for s in syns_list:
-                        for gw in toks(s.definition()):
-                            sgw = stem(gw)
-                            if sgw not in qt and sgw not in qe:
-                                qe.append(sgw)
+                        if not comp_syns:
+                            for gw in toks(s.definition()):
+                                sgw = stem(gw)
+                                if sgw not in qt and sgw not in qe:
+                                    qe.append(sgw)
+                        for lm in s.lemma_names():
+                            for lw in toks(lm.replace("_", " ")):
+                                slw = stem(lw)
+                                if slw not in qt and slw not in qe:
+                                    qe.append(slw)
+                    if comp_syns:
+                        _raw_st = {stem(w) for w in raw_w}
+                        qe = [x for x in qe if x not in _raw_st]
                 else:
                     for sgw in sorted(_gloss_spread(opt.lower().strip())):
                         if sgw not in qt and sgw not in qe:
@@ -3314,23 +3880,48 @@ class ParticipantRecall:
                         for sgw in sorted(_gloss_spread(w)):
                             if sgw not in qt and sgw not in qe:
                                 qe.append(sgw)
-                best_sc, best_r = 0.0, None
+                from ravana.chat.causal_tom_simulator import glove_centroid_sim, glove_max_token_sim
+                _vfn = getattr(self, "vector_fn", None)
+                _opt_g_toks = [w for w in raw_w if not (_HAS_WN and _wn is not None and comp_syns)] + [
+                    lw for s in (syns_list[:4] if _HAS_WN and _wn is not None else ())
+                    for lm in s.lemma_names() for lw in toks(lm.replace("_", " "))
+                    if lw not in shared_w
+                ]
+                scores_list = []
                 for i, r in enumerate(own):
                     sc = (bm.score(qt, i) if qt else 0.0) + (0.45 * bm.score(qe, i) if qe else 0.0)
                     r_stems = {stem(w) for w in r["tk"]}
                     sc += 0.6 * sum(1 for w in qt if w in r_stems)
                     sc += 0.35 * sum(1 for w in qe if w in r_stems)
-                    if sc > best_sc:
-                        best_sc, best_r = sc, r
-                return best_sc, best_r
+                    if _vfn is not None:
+                        _r_w = r.get("words") or r["tk"]
+                        _gs = glove_max_token_sim(_opt_g_toks, _r_w, _vfn)
+                        if _gs > 0.38:
+                            sc += 3.0 * _gs
+                    scores_list.append((sc, r))
+                scores_list.sort(key=lambda x: -x[0])
+                total_sc = sum(s for s, _ in scores_list[:5])
+                best_r = scores_list[0][1] if scores_list else None
+                return total_sc, best_r
 
+            if os.environ.get("RAVANA_DISABLE_DENSE", "0") != "1":
+                from ravana.chat.dense_semantic import dense_option_preference
+                if not hasattr(self, "_dense_cache"):
+                    self._dense_cache = {}
+                _dpref = dense_option_preference(oa, ob, own, self._dense_cache)
+                if _dpref is not None:
+                    (dsa, dra), (dsb, drb) = _dpref
+                    if abs(dsa - dsb) > 0.08:
+                        win, wrec = (oa, dra) if dsa > dsb else (ob, drb)
+                        if wrec is not None:
+                            return _finish(f"{win} — {wrec['text']}")
             sa, ra = _opt_score(oa)
             sb, rb = _opt_score(ob)
-            _min_opt = 0.3 if len(own) < 5 else 1.5
-            if max(sa, sb) >= _min_opt and abs(sa - sb) > 0.15:
+            if abs(sa - sb) > 0.05 and max(sa, sb) > 0.15:
                 win, wrec = (oa, ra) if sa > sb else (ob, rb)
                 if wrec is not None:
                     return _finish(f"{win} — {wrec['text']}")
+            return None
 
         # 2. Yes/No trait consistency simulation
         klass = match_class(question)
@@ -3341,6 +3932,31 @@ class ParticipantRecall:
                 if len(_matches) == 1 and _matches[0] != w:
                     _names.add(w)
         q_raw = [w for w in toks(question) if w not in _names]
+        # Orthographic 1-edit lexical recovery for OOV typos (Dehaene et al. 2005):
+        # e.g. "educaton" -> "education", "persue" -> "pursue"
+        if _HAS_WN and _wn is not None:
+            _fixed_raw = []
+            for w in q_raw:
+                if len(w) >= 6 and stem(w) not in bm.idf and not _sorted_syns(w):
+                    _cand_w = None
+                    for i_c in range(len(w) + 1):
+                        for ch_c in "aeioutrnslcdpm":
+                            _ins = w[:i_c] + ch_c + w[i_c:]
+                            if _sorted_syns(_ins):
+                                _cand_w = _ins
+                                break
+                        if _cand_w:
+                            break
+                    if _cand_w is None:
+                        for i_c in range(len(w)):
+                            _del = w[:i_c] + w[i_c + 1:]
+                            if _sorted_syns(_del):
+                                _cand_w = _del
+                                break
+                    _fixed_raw.append(_cand_w or w)
+                else:
+                    _fixed_raw.append(w)
+            q_raw = _fixed_raw
         qt = [stem(w) for w in q_raw]
         qe = [sw for w in q_raw for sw in _wn_spread(w) if sw not in qt]
         qg = []
@@ -3348,6 +3964,49 @@ class ParticipantRecall:
             for sw in _gloss_spread(w):
                 if sw not in qt and sw not in qe and sw not in qg:
                     qg.append(sw)
+        from ravana.chat.causal_tom_simulator import (
+            agentive_attribution_weight,
+            check_somatic_inhibition,
+            contextual_sense_attenuation,
+            contrastive_career_conflict,
+            glove_centroid_sim,
+            induce_bipolar_stance,
+            induce_partner_traits,
+            is_ally_not_member,
+            prospective_goal_conflict,
+            should_invert_counterfactual,
+        )
+        _qt_set = set(qt)
+        _qexp_set = set(qe) | set(qg)
+        _vfn = getattr(self, "vector_fn", None)
+
+        if _is_wh_hyp:
+            if len(_all_mentioned) >= 2:
+                _other_only = [r for r in self.records if not r["ack"] and r.get("owner") != owner]
+                _trait_ans = induce_partner_traits(question, _other_only, _vfn)
+                if _trait_ans:
+                    return _trait_ans
+            _stance_ans = induce_bipolar_stance(
+                question, own, toks, stem, _vfn, exclude_names=_names
+            )
+            if _stance_ans:
+                return _stance_ans
+
+        # Somatic marker, prospective goal-conflict, & contrastive career checks
+        if _is_yn_hyp:
+            _som_txt = check_somatic_inhibition(question, own, _qt_set, toks, stem)
+            if _som_txt:
+                _som_cl = _best_clause(_som_txt, q_raw) or _som_txt
+                return _finish(f"Likely no — {_som_cl}")
+            _goal_txt = prospective_goal_conflict(question, own)
+            if _goal_txt:
+                _goal_cl = _best_clause(_goal_txt, q_raw) or _goal_txt
+                return _finish(f"No — {_goal_cl}")
+            _car_txt = contrastive_career_conflict(question, own, toks, stem, _vfn)
+            if _car_txt:
+                _car_cl = _best_clause(_car_txt, q_raw) or _car_txt
+                return _finish(f"Likely no — {_car_cl}")
+
         scored = []
         for i, r in enumerate(own):
             r_stems = {stem(w) for w in r["tk"]}
@@ -3358,12 +4017,24 @@ class ParticipantRecall:
                 sc += 0.6 * sum(1 for w in qt if w in r_stems)
             if klass and any(stem(w) in {stem(c) for c in ATTRS[klass][1]} for w in r["tk"]):
                 sc += 1.5
+            sc *= contextual_sense_attenuation(r_stems, _qt_set, _qexp_set)
+            if _is_wh_hyp and _vfn is not None:
+                _gs_wh = glove_centroid_sim(q_raw, r.get("words") or r["tk"], _vfn)
+                if _gs_wh > 0.25:
+                    sc += 4.0 * _gs_wh
+            if _is_yn_hyp:
+                sc *= agentive_attribution_weight(
+                    r.get("text") or "", owner, self.speakers, _qt_set, toks, stem
+                )
             scored.append((sc, r))
         scored.sort(key=lambda x: -x[0])
         _min_yn = 0.5 if len(own) < 5 else 2.0
         if not scored or scored[0][0] < _min_yn:
             return None
         _, best_r = scored[0]
+        if _is_wh_hyp:
+            _wh_cl = _best_clause(best_r["text"] or "", q_raw) or (best_r["text"] or "")
+            return _finish(_wh_cl)
         best_stems = {stem(w) for w in best_r["tk"]}
         specific = [stem(w) for w in q_raw
                     if not klass or stem(w) not in {stem(c) for c in ATTRS[klass][0]}]
@@ -3395,6 +4066,17 @@ class ParticipantRecall:
             _polarity = "Likely no"
         else:
             _polarity = "Yes"
+        if agentive_attribution_weight(
+            _reason, owner, self.speakers, _qt_set, toks, stem
+        ) < 0.5:
+            _polarity = "Likely no"
+        if is_ally_not_member(question, _reason):
+            _polarity = "Likely no"
+        _cf_inv, _ = should_invert_counterfactual(
+            question, best_r.get("text") or "", toks, stem, _wn_spread
+        )
+        if _cf_inv and _polarity in ("Yes", "Likely yes"):
+            _polarity = "Likely no"
         # The reason is the CLAUSE the evidence actually states, not the whole turn: the gold
         # answers carry a warrant ("since she collects classic children's books"), and a full turn
         # buries it under greetings, which costs precision on every one of these questions.

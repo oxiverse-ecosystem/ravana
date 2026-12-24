@@ -7,12 +7,12 @@ ingest cost again and again. This harness snapshots the in-memory stores the ans
 (participant-scoped utterance index, hippocampal buffer, episodic transcript, turn counter) after one
 ingest, and restores them into a fresh engine for each replay.
 
-The snapshot is only valid for the code that produced it: the answer path is pure over these stores,
-but a change to `add_turn` (what a record contains) invalidates it — hence the recorded signature, and
-the refusal below rather than a silently wrong replay.
+Snapshots are conservatively invalidated by upstream source, dataset, configuration and declared
+resource changes. Each query runs in a fresh process against a disposable store copy; query-time
+mutations must never accumulate across evaluation cases. Startup is consequently not free.
 
 Usage
-  python scripts/locomo_replay.py --ingest --data-dir /tmp/locomo0
+  python scripts/locomo_replay.py --ingest --data-dir /tmp/locomo0 --resource-manifest resources.json
   python scripts/locomo_replay.py --ask --data-dir /tmp/locomo0 --all
   python scripts/locomo_replay.py --ask --data-dir /tmp/locomo0 \
       --failed-from reports/traces/<run>/cases.jsonl --out reports/traces/<run-new>/cases.jsonl
@@ -30,6 +30,11 @@ import pickle
 import re
 import sys
 import time
+import subprocess
+import shutil
+import tempfile
+from pathlib import Path
+from datetime import datetime, timezone
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (_ROOT, os.path.join(_ROOT, "ravana", "src"), os.path.join(_ROOT, "scripts")):
@@ -39,6 +44,8 @@ for _p in (_ROOT, os.path.join(_ROOT, "ravana", "src"), os.path.join(_ROOT, "scr
 from scripts.eval_longmem import (  # noqa: E402
     make_engine, grade, grade_all, gold_item_recall,
 )
+from scripts.bench_trace import classify_reply, summarize
+from scripts.locomo_failure_audit import read_rows, diff_rows, validate_rows, merge_ledger
 
 DATA = os.path.join(_ROOT, "data", "benchmarks", "locomo", "locomo10.json")
 SNAP_NAME = "replay_snapshot.pkl"
@@ -77,33 +84,49 @@ def build_utterances(sample):
     return utter
 
 
-SCHEMA_VERSION = 2          # bump when a record dict gains/loses a key
+SCHEMA_VERSION = 3          # old snapshots require fresh ingestion, not re-signing
 
 
 def _sig():
-    """Fingerprint of what determines a RECORD, not of the whole file.
-
-    Hashing whole modules made every answer-path edit force a 13-minute re-ingest, which defeats the
-    point of the harness — and the guard then either blocks useful work or gets bypassed, both worse
-    than a precise check. What must invalidate a snapshot is a change to how a record is BUILT:
-    `ParticipantRecall.add_turn`, the triple extractor it calls, and the buffer's own `add`. Scoring
-    changes (weights, branches, answer assembly) do not touch the stored records and must not.
-    """
-    import inspect
-    import ravana.chat.participant_recall as PR
+    """Conservative upstream source identity until an encoding dependency graph exists."""
     h = hashlib.sha256()
     h.update(str(SCHEMA_VERSION).encode())
-    for fn in (PR.ParticipantRecall.add_turn, PR.extract_deictic_triples):
-        try:
-            h.update(inspect.getsource(fn).encode())
-        except (OSError, TypeError):
-            pass
-    try:
-        from ravana.core.hippocampal_buffer import HippocampalBuffer
-        h.update(inspect.getsource(HippocampalBuffer.add).encode())
-    except Exception:
-        pass
-    return h.hexdigest()[:16]
+    root = Path(_ROOT)
+    for package in ("ravana", "ravana-v2", "ravana_ml"):
+        for path in sorted((root / package / "src").rglob("*.py")):
+            h.update(path.relative_to(root).as_posix().encode())
+            h.update(path.read_bytes())
+    for name in ("uv.lock", "scripts/eval_longmem.py", "scripts/ravana_chat.py", "scripts/locomo_replay.py",
+                 "scripts/evaluation_isolation.py"):
+        h.update((root / name).read_bytes())
+    h.update(Path(DATA).read_bytes())
+    return h.hexdigest()
+
+
+def resource_identity(manifest):
+    """Manifest is a JSON list of explicitly declared semantic-resource file paths."""
+    files = json.loads(Path(manifest).read_text(encoding="utf-8"))
+    if not isinstance(files, list) or not files:
+        raise ValueError("resource manifest must be a nonempty list of file paths")
+    result = {}
+    for name in files:
+        path = Path(name)
+        if not path.is_absolute():
+            path = Path(_ROOT) / path
+        digest = hashlib.sha256()
+        with path.open("rb") as fh:
+            for block in iter(lambda: fh.read(1024 * 1024), b""):
+                digest.update(block)
+        result[str(path.resolve())] = digest.hexdigest()
+    return result
+
+
+def snapshot_context(manifest):
+    return {"schema": SCHEMA_VERSION, "dataset_sha256": hashlib.sha256(Path(DATA).read_bytes()).hexdigest(),
+            "config": {"seed": 42, "dim": 64, "baby_mode": True},
+            "resources": resource_identity(manifest),
+            "environment": {k: v for k, v in os.environ.items()
+                            if k.startswith("RAVANA_") and k != "RAVANA_DATA_DIR"}}
 
 
 def _stores(engine):
@@ -124,30 +147,84 @@ def _stores(engine):
     }
 
 
-def do_ingest(data_dir: str) -> int:
-    os.environ.setdefault("RAVANA_OFFLINE", "1")
+def do_ingest(data_dir: str, resource_manifest: str = "", freeze_to: str = "",
+              reference_out: str = "", reference_case: str = "conv0_q1") -> int:
+    os.environ["RAVANA_OFFLINE"] = "1"
     os.environ["RAVANA_DATA_DIR"] = data_dir
+    target = Path(data_dir)
+    if target.exists() and any(target.iterdir()):
+        raise ValueError("fresh ingestion requires an empty isolated directory")
+    if freeze_to and Path(freeze_to).exists():
+        raise FileExistsError("--freeze-to must not exist")
+    if reference_out and (not freeze_to or Path(reference_out).parent.exists()):
+        raise ValueError("reference requires a new trace directory and --freeze-to")
+    from scripts.evaluation_isolation import prepare_isolation
+    prepare_isolation(data_dir)
+    if not resource_manifest:
+        raise SystemExit("--resource-manifest is required for fresh ingestion")
+    context = snapshot_context(resource_manifest)
+    signature = _sig()
+    if os.path.exists(os.path.join(data_dir, SNAP_NAME)):
+        raise SystemExit("refusing to overwrite an existing snapshot; use a new isolated directory")
     os.makedirs(data_dir, exist_ok=True)
     sample = json.load(open(DATA, encoding="utf-8"))[0]
     utter = build_utterances(sample)
     print(f"[ingest] utterances={len(utter)} data_dir={data_dir}")
     t0 = time.time()
-    engine = make_engine("_locomo_0")
-    for u in utter:
-        try:
+    progress = Path(data_dir) / "ingest_progress.json"
+    completed = 0
+    _write_json(progress, {"status": "running", "completed": 0, "total": len(utter),
+                           "signature": signature, "context": context, "argv": sys.argv})
+    try:
+        engine = make_engine("_locomo_0")
+        for u in utter:
             engine.process_turn(u)
-        except Exception:
-            pass
+            completed += 1
+            _write_json(progress, {"status": "running", "completed": completed,
+                                   "total": len(utter), "elapsed_seconds": time.time() - t0})
+    except BaseException as exc:
+        _write_json(progress, {"status": "interrupted", "completed": completed,
+                               "total": len(utter), "error": str(exc)})
+        raise
+    if signature != _sig() or context != snapshot_context(resource_manifest):
+        raise RuntimeError("source or resources changed during ingestion; snapshot not published")
     dt = time.time() - t0
     stores = _stores(engine)
     if stores["index"] is None:
         print("[ingest] FATAL: no participant index was created during ingest")
         return 2
-    snap = {"sig": _sig(), "stores": stores, "utterances": len(utter),
-            "ingest_seconds": round(dt, 1), "n_records": len(stores["index"].records)}
+    snap = {"sig": signature, "stores": stores, "utterances": len(utter),
+            "ingest_seconds": round(dt, 1), "n_records": len(stores["index"].records),
+            "context": context, "resource_manifest": str(Path(resource_manifest).resolve())}
     path = os.path.join(data_dir, SNAP_NAME)
-    with open(path, "wb") as fh:
+    with open(path + ".tmp", "wb") as fh:
         pickle.dump(snap, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(path + ".tmp", path)
+    _write_json(progress, {"status": "complete", "completed": completed, "total": len(utter),
+                           "elapsed_seconds": dt, "signature": signature, "context": context,
+                           "argv": sys.argv})
+    if freeze_to:
+        shutil.copytree(data_dir, freeze_to)
+    if reference_out:
+        if not freeze_to:
+            raise ValueError("a direct-ingestion reference requires --freeze-to before querying")
+        out = Path(reference_out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        cases = select_cases(sample, argparse.Namespace(failed_from="", limit=0, case_id=reference_case))
+        if len(cases) != 1:
+            raise ValueError("reference must select one existing case")
+        _write_json(out.parent / "meta.json", {"bench": "locomo-direct-ingestion-reference",
+            "argv": sys.argv, "seed": 42, "snapshot_sig": signature, "snapshot_context": context,
+            "reference_case": reference_case, "frozen_snapshot": freeze_to,
+            "scope": "one first query on the live ingestion engine, not full-suite equivalence"})
+        with out.open("x", encoding="utf-8") as fh:
+            row = _ask_row(engine, *cases[0])
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        _write_json(out.parent / "summary.json", {**summarize([row]), "status": "complete"})
     print(f"[ingest] {dt:.1f}s  records={snap['n_records']}  "
           f"buffer_facts={len(getattr(stores['buffer'], '_all_facts', []) or [])}  "
           f"transcript={len(stores['transcript'])}\n[ingest] snapshot -> {path} "
@@ -155,8 +232,8 @@ def do_ingest(data_dir: str) -> int:
     return 0
 
 
-def load_engine(data_dir: str):
-    os.environ.setdefault("RAVANA_OFFLINE", "1")
+def load_snapshot(data_dir: str):
+    os.environ["RAVANA_OFFLINE"] = "1"
     os.environ["RAVANA_DATA_DIR"] = data_dir
     path = os.path.join(data_dir, SNAP_NAME)
     if not os.path.exists(path):
@@ -165,34 +242,27 @@ def load_engine(data_dir: str):
         snap = pickle.load(fh)
     if snap.get("sig") != _sig():
         raise SystemExit(
-            "snapshot is STALE: participant_recall.py or hippocampal_buffer.py changed since ingest.\n"
+            "snapshot is STALE: schema, source dependencies or dataset changed since ingest.\n"
             "  Re-run --ingest. Silently replaying a stale record layout would measure nothing.")
+    if not snap.get("resource_manifest") or snap.get("context") != snapshot_context(snap["resource_manifest"]):
+        raise SystemExit("snapshot context/resources changed or missing; re-ingest in a new directory")
+    return snap
+
+
+def load_engine(data_dir: str):
+    snap = load_snapshot(data_dir)
+    from scripts.evaluation_isolation import prepare_isolation
+    prepare_isolation(data_dir)
     engine = make_engine("_locomo_0")
     st = snap["stores"]
+    engine.turn_count = st["turn_count"]
     if st.get("index") is not None:
         engine._participant_recall_idx = st["index"]
     if st.get("buffer") is not None and hasattr(engine, "hippocampal_buffer"):
-        try:
-            engine.hippocampal_buffer = st["buffer"]
-        except Exception:
-            pass
-    if st.get("transcript"):
-        try:
-            engine._episodic_transcript = list(st["transcript"])
-        except Exception:
-            pass
+        engine.hippocampal_buffer = st["buffer"]
+    engine._episodic_transcript = list(st["transcript"])
     if st.get("episodic_indexer") is not None:
-        try:
-            engine._episodic_indexer = st["episodic_indexer"]
-        except Exception:
-            pass
-    try:
-        _n_ep = len(engine._all_episodic_records())
-        if _n_ep <= len(getattr(engine, "_episodic_transcript", []) or []):
-            print(f"[ask] WARNING: only {_n_ep} episodic records restored (transcript ring only) — "
-                  "the temporal path will drift; re-run --ingest with the indexer snapshotted.")
-    except Exception:
-        pass
+        engine._episodic_indexer = st["episodic_indexer"]
     return engine, snap
 
 
@@ -206,46 +276,119 @@ def select_cases(sample, args):
         i += 1
         cases.append((f"conv0_q{i}", qa))
     if args.failed_from:
-        failed = set()
-        with open(args.failed_from, encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                row = json.loads(line)
-                if row.get("exact") != 1.0:
-                    failed.add(row["case_id"])
+        prior = read_rows(args.failed_from)
+        validate_rows(prior, sample, complete=True)
+        failed = {r["case_id"] for r in prior if r["exact"] != 1.0}
         cases = [(c, qa) for c, qa in cases if c in failed]
         print(f"[ask] failed-subset from {os.path.basename(args.failed_from)}: {len(cases)} questions")
+    if getattr(args, "low_f1_from", ""):
+        prior = read_rows(args.low_f1_from)
+        validate_rows(prior, sample, complete=True)
+        ids = {r["case_id"] for r in prior if r["exact"] == 1 and r["f1"] < args.low_f1}
+        cases = [(c, qa) for c, qa in cases if c in ids]
+    if getattr(args, "case_id", ""):
+        cases = [(c, qa) for c, qa in cases if c == args.case_id]
     if args.limit:
         cases = cases[: args.limit]
     return cases
 
 
-def do_ask(data_dir: str, args) -> int:
-    engine, snap = load_engine(data_dir)
-    sample = json.load(open(DATA, encoding="utf-8"))[0]
-    cases = select_cases(sample, args)
-    print(f"[ask] {len(cases)} questions against records={snap['n_records']}")
-    t0 = time.time()
-    rows = []
-    for cid, qa in cases:
-        q, gold = qa["question"], str(qa["answer"])
-        try:
-            engine._last_recall = None
-            resp = engine.process_turn(q) or ""
-        except Exception as e:                                  # noqa: BLE001
-            resp = f"<error: {e}>"
-        ex, f1 = grade(resp, gold)
-        rows.append({
-            "case_id": cid, "category": qa.get("category"), "question": q,
+def _write_json(path, value):
+    path = Path(path)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    with temporary.open("w", encoding="utf-8") as fh:
+        json.dump(value, fh, ensure_ascii=False, indent=2)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(temporary, path)
+
+
+def _ask_row(engine, cid, qa):
+    q, gold = qa["question"], str(qa["answer"])
+    started = time.perf_counter()
+    error = None
+    try:
+        engine._last_recall = None
+        engine._last_strategy = ""
+        resp = engine.process_turn(q) or ""
+    except Exception as exc:
+        error = repr(exc)
+        resp = f"<error: {exc}>"
+    ex, f1 = grade(resp, gold)
+    return {"case_id": cid, "category": qa.get("category"), "question": q,
             "gold": gold, "response": resp, "exact": ex, "f1": f1,
             "strategy": str(getattr(engine, "_last_strategy", "") or ""),
             "gold_evidence": qa.get("evidence") or [],
             "item_recall": gold_item_recall(gold, resp),
             "recall": getattr(engine, "_last_recall", None),
-            **grade_all(resp, gold),
-        })
+            "latency_ms": (time.perf_counter() - started) * 1000,
+            "shape": classify_reply(resp), "error": error, **grade_all(resp, gold)}
+
+
+def isolated_row(data_dir, cid, timeout=120):
+    """OS process isolation covers module caches as well as engine and persistent state."""
+    scratch = Path(_ROOT) / "scratch"
+    scratch.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="locomo_case_", dir=scratch) as work:
+        store = Path(work) / "store"
+        shutil.copytree(data_dir, store)
+        output = Path(work) / "trace" / "cases.jsonl"
+        env = dict(os.environ, RAVANA_DATA_DIR=str(store), PYTHONHASHSEED="42")
+        command = [sys.executable, str(Path(__file__).resolve()), "--ask", "--worker",
+                   "--data-dir", str(store), "--case-id", cid, "--out", str(output)]
+        subprocess.run(command, cwd=work, env=env, check=True, timeout=timeout)
+        rows = read_rows(output)
+        if len(rows) != 1 or rows[0]["case_id"] != cid:
+            raise ValueError(f"worker returned wrong membership for {cid}")
+        return rows[0]
+
+
+def do_ask(data_dir: str, args) -> int:
+    out = Path(args.out) if args.out else Path(_ROOT) / "reports" / "traces" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f_locomo") / "cases.jsonl"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if any(p.exists() for p in (out, out.parent / "meta.json", out.parent / "summary.json")):
+        raise FileExistsError(f"use a fresh trace directory: {out.parent}")
+    metadata = {
+        "bench": "locomo-replay", "argv": sys.argv, "seed": 42,
+        "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=_ROOT, text=True).strip(),
+        "git_status": subprocess.check_output(["git", "status", "--porcelain"], cwd=_ROOT, text=True),
+        "env": {k: v for k, v in os.environ.items() if k.startswith("RAVANA_")},
+        "protocol": "local-legacy-conv0-v1", "query_isolation": "fresh-process-and-store-per-case"}
+    _write_json(out.parent / "meta.json", metadata)
+    worker = getattr(args, "worker", False)
+    try:
+        if worker:
+            engine, snap = load_engine(data_dir)
+        else:
+            snap = load_snapshot(data_dir)
+        sample = json.load(open(DATA, encoding="utf-8"))[0]
+        cases = select_cases(sample, args)
+        if not cases:
+            raise ValueError("selection contains no cases")
+    except BaseException as exc:
+        out.touch(exist_ok=False)
+        _write_json(out.parent / "summary.json", {"n": 0, "status": "blocked", "error": str(exc)})
+        raise
+    print(f"[ask] {len(cases)} questions against records={snap['n_records']}")
+    t0 = time.time()
+    rows = []
+    with out.open("x", encoding="utf-8") as fh:
+        _write_json(out.parent / "meta.json", {**metadata,
+            "snapshot_sig": snap.get("sig"), "snapshot_context": snap.get("context"),
+            "selected_ids": [c for c, _ in cases]})
+        _write_json(out.parent / "summary.json", {**summarize(rows), "status": "running"})
+        try:
+            for cid, qa in cases:
+                row = _ask_row(engine, cid, qa) if worker else isolated_row(data_dir, cid)
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+                rows.append(row)
+                _write_json(out.parent / "summary.json", {**summarize(rows), "status": "running"})
+        except BaseException:
+            _write_json(out.parent / "summary.json", {**summarize(rows), "status": "interrupted"})
+            raise
+    _write_json(out.parent / "summary.json", {**summarize(rows), "status": "complete"})
     dt = time.time() - t0
     n = len(rows)
     hits = sum(r["exact"] for r in rows)
@@ -265,48 +408,31 @@ def do_ask(data_dir: str, args) -> int:
     if ir:
         print(f"[ask]   [diag] set-item recall {sum(ir) / len(ir):.3f} (n={len(ir)})")
 
-    if args.compare:
-        base = {}
-        with open(args.compare, encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if line:
-                    r = json.loads(line)
-                    base[r["case_id"]] = r
-        pa = pb = same = diff = 0
-        for r in rows:
-            b = base.get(r["case_id"])
-            if not b:
-                continue
-            if b.get("exact") == 1.0 and r["exact"] == 1.0:
-                pa += 1
-            elif b.get("exact") == 1.0:
-                pb += 1
-            if b.get("response") == r["response"]:
-                same += 1
-            else:
-                diff += 1
-        print(f"[ask] vs full run: both_hit={pa} lost={pb} identical_response={same} differing={diff}")
-        if diff:
-            print("[ask] EQUIVALENCE FAILED — do not trust subset numbers from this snapshot")
-            for r in rows[:400]:
-                b = base.get(r["case_id"])
-                if b and b.get("response") != r["response"]:
-                    print(f"   [{r['case_id']}] full={b.get('response')[:90]!r}")
-                    print(f"                replay={r['response'][:90]!r}")
-                    break
-        return 0 if diff == 0 else 3
-
-    if args.out:
-        os.makedirs(os.path.dirname(args.out), exist_ok=True)
-        with open(args.out, "w", encoding="utf-8") as fh:
-            for r in rows:
-                fh.write(json.dumps(r, ensure_ascii=False) + "\n")
-        print(f"[ask] wrote {args.out}")
-    return 0
+    comparison = args.compare or getattr(args, "regression_from", "")
+    status = 0
+    if comparison:
+        delta = diff_rows(read_rows(comparison), rows)
+        _write_json(out.parent / "comparison.json", delta)
+        print(json.dumps(delta, indent=2))
+        if args.compare and any(delta[k] for k in ("changed", "new_ids", "unmeasured")):
+            status = 3
+    if getattr(args, "ledger_from", ""):
+        base = read_rows(args.ledger_from)
+        for row in base:
+            row.setdefault("measurement_source", args.ledger_from)
+        merged = merge_ledger(base, rows, sample, str(out))
+        with (out.parent / "ledger.jsonl").open("x", encoding="utf-8") as fh:
+            for row in merged:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return status
 
 
 def main() -> int:
+    import random
+    import numpy as np
+    random.seed(42)
+    np.random.seed(42)
+    os.environ["RAVANA_OFFLINE"] = "1"
     ap = argparse.ArgumentParser()
     ap.add_argument("--ingest", action="store_true")
     ap.add_argument("--ask", action="store_true")
@@ -314,16 +440,35 @@ def main() -> int:
     ap.add_argument("--all", action="store_true", help="ask every graded question")
     ap.add_argument("--failed-from", default="", help="cases.jsonl; ask only its misses")
     ap.add_argument("--compare", default="", help="cases.jsonl of the full run, for equivalence check")
+    ap.add_argument("--regression-from", default="", help="cross-version per-case gains/losses (not equivalence)")
+    ap.add_argument("--ledger-from", default="", help="complete prior ledger to retain unmeasured cases")
+    ap.add_argument("--low-f1-from", default="", help="complete ledger; select passing rows below threshold")
+    ap.add_argument("--low-f1", type=float, default=0.5)
+    ap.add_argument("--case-id", default="", help="single-case worker selection")
+    ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--resource-manifest", default="", help="JSON list of semantic-resource paths used at ingest")
+    ap.add_argument("--freeze-to", default="", help="copy freshly ingested stores before direct-reference queries")
+    ap.add_argument("--reference-out", default="", help="trace for one first query on the actual ingestion engine")
+    ap.add_argument("--reference-case", default="conv0_q1")
     ap.add_argument("--out", default="", help="write the replay trace here")
     ap.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()
+    if args.worker and not args.case_id:
+        ap.error("worker requires a single case ID")
+    if sum(bool(x) for x in (args.all, args.failed_from, args.low_f1_from, args.case_id)) > 1:
+        ap.error("choose only one case selection mode")
+    if args.compare and args.regression_from:
+        ap.error("equivalence and regression comparison are separate modes")
     if not args.data_dir:
         raise SystemExit("--data-dir is required (it holds the snapshot)")
-    args.data_dir = _norm_dir(args.data_dir)
+    args.data_dir = str(Path(_norm_dir(args.data_dir)).resolve())
     if not (args.ingest or args.ask):
         raise SystemExit("choose --ingest or --ask")
     if args.ingest:
-        return do_ingest(args.data_dir)
+        if args.reference_out and not args.freeze_to:
+            ap.error("--reference-out requires --freeze-to")
+        return do_ingest(args.data_dir, args.resource_manifest, args.freeze_to,
+                         args.reference_out, args.reference_case)
     return do_ask(args.data_dir, args)
 
 

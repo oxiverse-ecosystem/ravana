@@ -1,5 +1,19 @@
 # Acceptance Ledger
 
+## LoCoMo evidence-pipeline gate — 2026-12-23
+
+**BLOCKED / Step 1 partial.** Baseline conversation 0, seed 42, n=154:
+legacy exact 80/154 (51.948%) → unmeasured; token-set F1 0.359779 → unmeasured.
+All 154 rows have evidence joins; manual review now covers all 74 misses and 32
+low-F1 passes, plus two retained ordinary passes (108 total, previously 12).
+[Audit completion and validation](../reports/locomo_step1_manual_completion.md)
+does not establish every internal cause: explicit uncertainty remains on all
+106 target cases. Copied legacy snapshot rejected without bypass. Fresh ingestion,
+resource-dependency audit, real-engine query-order controls and equivalence remain
+open. [Evidence and commands](../reports/locomo_step1_integrity.md).
+The ≥85% frozen local exact and ≥87.9 comparable-protocol F1 objectives are
+unchanged and unverified on a declared broader split. No next-front promotion.
+
 Grades each cognitive module **GREEN / YELLOW / RED** with real numbers.
 A module is GREEN only when a named test file covers it AND the CI gate exercises it.
 Last refreshed: 2026-09-14 against the live test collection (`pytest --co`).

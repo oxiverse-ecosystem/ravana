@@ -350,17 +350,24 @@ def rank_facts_by_rarity(facts, cues, overlap) -> list:
     cue_list = sorted(cues or ())
     if not facts or not cue_list:
         return facts
+    def _cue_in(c: str, o: str) -> bool:
+        if c in o:
+            return True
+        if len(c) >= 4 and c[-1] in ("y", "e"):
+            return (c[:-1] in o)
+        return False
+
     df: Dict[str, int] = {}
     for f in facts:
         o = (getattr(f, "object", "") or "").lower()
         for c in cue_list:
-            if c in o:
+            if _cue_in(c, o):
                 df[c] = df.get(c, 0) + 1
     rare_cap = max(2, int(0.05 * max(len(facts), 1)))
 
     def rare(f):
         o = (getattr(f, "object", "") or "").lower()
-        return sum(1 for c in cue_list if c in o and df.get(c, 0) <= rare_cap)
+        return sum(1 for c in cue_list if _cue_in(c, o) and df.get(c, 0) <= rare_cap)
 
     return sorted(facts, key=lambda f: (rare(f), overlap(f)), reverse=True)
 
@@ -1744,6 +1751,12 @@ class ReasoningMixin:
             for f in _extra:
                 if id(f) not in _have and getattr(f, "absolute_date", None):
                     facts.append(f)
+                    _have.add(id(f))
+            for _fl in (getattr(self.hippocampal_buffer, "facts", None) or {}).values():
+                for f in _fl:
+                    if id(f) not in _have and getattr(f, "absolute_date", None):
+                        facts.append(f)
+                        _have.add(id(f))
         except Exception:
             pass
         ql = user_input.lower()
@@ -1883,12 +1896,12 @@ class ReasoningMixin:
                         _rexact, _rsem = _text_cue_parts(_ep_cues, _rtxt)
                         if _rexact == 0 and _rsem == 0:
                             continue
+                        _rwe = 1 if (_joint_action and re.search(r"\b(?:we|us|our|together|both)\b", _rtxt, re.I)) else 0
                         _rexp = 1 if (_rsd is not None
                                       and hasattr(_rsd, "month")
                                       and _rd != _rsd) else 0
-                        # Exact cue overlap first, then explicit relative-event
-                        # grounding, then semantic associates.
-                        _rkey = (_rexact, _rexp, _rsem)
+                        # Joint-subject prefix, followed by (exact, explicit, semantic) tail for prefer_episodic_candidate.
+                        _rkey = (_rwe, _rexact, _rexp, _rsem)
                         if _ep_best is None or _rkey > _ep_best[0]:
                             _ep_best = (_rkey, _rd, _rsd, _rtxt)
             except Exception:
@@ -1944,6 +1957,7 @@ class ReasoningMixin:
 
                 _best_dur = None
                 _best_fact = None
+                _best_sess_year = None
                 _best_key = (0.0, 0.0)
                 _qlow = (user_input or "").lower()
                 for _fl in self.hippocampal_buffer.facts.values():
@@ -1976,6 +1990,45 @@ class ReasoningMixin:
                             _best_key = _fk
                             _best_dur = _dm.group(0)
                             _best_fact = _f
+                # Dehaene (1992) + Roberts (2012) QUD duration fallback:
+                # check episodic records (including prev_tk / ctx_tk) when
+                # facts missed a spelled-out duration reply (e.g. "Seven years
+                # now" following "How long have you been into art?").
+                _pr_idx = getattr(self, "_participant_recall_idx", None)
+                if _pr_idx is not None and (_best_dur is None or _best_key[0] < 3.0):
+                    _q_owners = {
+                        sn.lower() for sn in _speaker_names
+                        if re.search(rf"\b{re.escape(sn.lower())}\b", _qlow)
+                    }
+                    for _rec in getattr(_pr_idx, "records", ()):
+                        if _q_owners and str(_rec.get("owner") or "").lower() not in _q_owners:
+                            continue
+                        _rtxt = str(_rec.get("text") or "")
+                        _dm = _dur_re.search(_rtxt)
+                        if not _dm:
+                            continue
+                        _rcues = set(_cl(_rtxt)) | set(_rec.get("prev_tk") or ()) | set(_rec.get("ctx_tk") or ())
+                        _ov = len(_q_cues & _rcues)
+                        _sem = 0
+                        if _ov < 2:
+                            _r_raw = {
+                                w for w in re.findall(r"[a-z]+", _rtxt.lower())
+                                if len(w) >= 3 and w not in _q_stop
+                            }
+                            _sem = sum(1 for _qc in _q_sem_raw
+                                       if len(_qc) >= 3 and _wn_related(_qc, _r_raw))
+                        if _ov == 0 and _sem < 1:
+                            continue
+                        _score = float(3 * _ov + min(_sem, 2))
+                        if _rec.get("prev_question"):
+                            _score += 1.5
+                        _fk = (_score, 0.9)
+                        if _fk > _best_key:
+                            _best_key = _fk
+                            _best_dur = _dm.group(0)
+                            _best_fact = None
+                            _myr = re.search(r"\b(20\d\d)\b", str(_rec.get("date") or ""))
+                            _best_sess_year = int(_myr.group(1)) if _myr else None
                 if _best_dur:
                     _dm2 = re.match(
                         r"\s*(\d+|a|an|one|two|three|four|five|six|seven|"
@@ -2006,9 +2059,9 @@ class ReasoningMixin:
                             _act = (_m_act.group(1).strip()
                                     if _m_act else "")
                             if (_been_q and _unit == "year"
-                                    and _sess is not None):
+                                    and (_sess is not None or _best_sess_year is not None)):
                                 try:
-                                    _yr = _sess.year - _numval
+                                    _yr = (_sess.year if _sess is not None else _best_sess_year) - _numval
                                     _base = f"Since {_yr} — {_dur_out} now"
                                     if _act:
                                         return _base + "; " + _act + "."
@@ -2087,6 +2140,10 @@ class ReasoningMixin:
                    if not _neg_joint.search(getattr(f, "object", "") or "")]
             if _jf:
                 facts = _jf
+            _we_re = re.compile(r"\b(?:we|us|our|together|both)\b", re.I)
+            _jf_we = [f for f in facts if _we_re.search(getattr(f, "object", "") or "")]
+            if _jf_we:
+                facts = _jf_we
 
         def _ov(f):
             return _text_cue_score(_temporal_cues, getattr(f, "object", ""))
@@ -2303,8 +2360,11 @@ class ReasoningMixin:
             # Measured: docs/ANALYSIS_CAT2.md.
             _ep_rare_n = count_rare_cues(_ep_best[3], _ep_cues,
                                          [str(_r2.get("text") or "") for _r2 in _records])
-            _f_rare_n = _rare(best) if "_rare" in locals() else 0
-            if prefer_episodic_candidate(_ep_best[0], _ep_rare_n, _f_rare_n,
+            _f_rare_n = count_rare_cues(best.object or "", _ep_cues,
+                                        [str(_r2.get("text") or "") for _r2 in _records])
+            _ep_rwe = (_ep_best[0][0] if isinstance(_ep_best[0], tuple) and len(_ep_best[0]) >= 4 else 0)
+            _f_has_we = bool(re.search(r"\b(?:we|our|us|together|both)\b", best.object or "", re.I))
+            if (_ep_rwe == 1 and not _f_has_we) or prefer_episodic_candidate(_ep_best[0], _ep_rare_n, _f_rare_n,
                                          _fexact, _fexp, _fsem):
                 _use_ep = _ep_best
         dt = _use_ep[1] if _use_ep is not None else best.absolute_date
@@ -2321,8 +2381,47 @@ class ReasoningMixin:
         # from a relative phrase (absolute != session date), report both.
         sdt = (_use_ep[2] if _use_ep is not None
                else getattr(best, "session_date", None))
+        if sdt is None and _ep_best is not None and _ep_best[1] is not None and _ep_best[1].date() == dt.date():
+            sdt = _ep_best[2]
+        if sdt is None and _plain_when:
+            try:
+                _bobj = (getattr(best, "object", None) or "").lower()
+                for _r2 in _records:
+                    _rsd2 = _r2.get("session_date")
+                    _red2 = _r2.get("event_date")
+                    if _rsd2 is None:
+                        continue
+                    _txt2 = (_r2.get("text") or "").lower()
+                    if _red2 is not None and _red2.date() == dt.date() and (_txt2[:30] in _bobj or _text_cue_parts(_ep_cues, _txt2)[0] >= 2):
+                        sdt = _rsd2
+                        break
+                    if _rsd2.date() == dt.date() and _text_cue_parts(_ep_cues, _txt2)[0] >= 2 and re.search(r"\bthis\s+week\b", _txt2):
+                        sdt = _rsd2
+                        break
+                    if 6 <= (_rsd2.date() - dt.date()).days <= 11 and _text_cue_parts(_ep_cues, _txt2)[0] >= 1 and re.search(r"\b(?:last\s+week|the\s+week\s+before)\b", _txt2):
+                        sdt = _rsd2
+                        break
+            except Exception:
+                pass
         _src_text = (_use_ep[3] if _use_ep is not None
                      else (getattr(best, "object", None) or ""))
+        if _use_ep is None and _plain_when:
+            try:
+                for _r2 in _records:
+                    _rsd2 = _r2.get("session_date")
+                    _txt2 = (_r2.get("text") or "")
+                    if _rsd2 is None or not _txt2:
+                        continue
+                    _d_diff = (_rsd2.date() - dt.date()).days
+                    _need_rel_sd = (sdt is None) or (sdt.date() == dt.date() and 6 <= _d_diff <= 10 and re.search(r"\blast\s+week\b", _txt2, re.I))
+                    if (sdt is not None and _rsd2.date() == sdt.date()) or (_need_rel_sd and 0 <= _d_diff <= 10):
+                        if _text_cue_parts(_ep_cues, _txt2)[0] >= 2 and (not _need_rel_sd or re.search(r"\b(?:this|last)\s+week\b", _txt2, re.I)):
+                            if _need_rel_sd:
+                                sdt = _rsd2
+                            _src_text = f"{_src_text} {_txt2}"
+                            break
+            except Exception:
+                pass
         return self._format_temporal_anchor_answer(dt, sdt, _src_text)
 
     # ── Tier 1.5: "which X happened first/last" sequence handler ──────────

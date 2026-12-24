@@ -1,5 +1,55 @@
 # Benchmarks & Diagnostics
 
+## LoCoMo replay integrity, 2026-12-23 (not yet promoted)
+
+Frozen local protocol: conversation 0, non-null QA in dataset order, seed 42,
+dim 64, baby mode, offline. `grade()` is unchanged: both lenient and strict
+exact are containment, not equality; F1 uses token sets. No official-compatible
+evaluation or broader split has been verified. See
+[specification](RESEARCH_LOCOMO_EVIDENCE_INTEGRITY.md) and
+[run record](../reports/locomo_step1_integrity.md).
+
+- `scripts/locomo_failure_audit.py --trace <complete.jsonl> --out <audit.json>`
+  validates dataset identities and writes JSON/Markdown plus a complete JSONL
+  ledger. `--updates <partial.jsonl>` merges measured rows without dropping
+  retained passes; `--recover-tail` explicitly warns when recovering a truncated
+  final updates line. Malformed complete lines still fail.
+- `--reviews <reviews.json>` attaches evaluation-only manual notes to their exact
+  source trace hash, never to changed measurement rows. All annotated spans are
+  joined; literal trace-span reconstruction is not evidence of semantic support.
+- Replay creates a fresh trace directory; every completed case is flushed and
+  fsynced, including with `--compare`. Running/interrupted/blocked status is
+  explicit. Existing outputs are not overwritten. `--compare` requires matching
+  membership, identities, responses and scores; reserve it for known same-code
+  runs. It is a behavioral comparison, not automatic certification of the prior
+  run's source provenance. `--regression-from` reports cross-version gains/losses
+  without requiring identical wording. `--ledger-from` preserves untested rows.
+- Failure selection requires a complete ledger. After failure-first replay,
+  `--low-f1-from <complete.jsonl> --low-f1 0.5` selects lenient passes below that
+  declared diagnostic threshold; it does not change benchmark acceptance bars.
+- Default QA isolation uses a fresh process and disposable store copy per case,
+  with a 120-second worker cap. Unit tests cover copy isolation, not full-engine
+  order independence. Full ingestion/replay equivalence remains required.
+- Schema 3 rejects legacy snapshots. Fresh `--ingest` requires
+  `--resource-manifest <json-list-of-resource-file-paths>`; files are content-hashed
+  with source dependencies, dataset and configuration checks. The operator must
+  audit resource completeness; a list alone cannot certify all hidden dependencies.
+  Do not re-sign old snapshots. The conservative source hash also invalidates
+  answer-only changes, until a validated encoding-dependency graph replaces it.
+
+Measured baseline: 80/154 exact, F1 0.359779, 74 misses, 32 low-F1 passes;
+new answer measurements unavailable because the copied snapshot is stale.
+No meaningful conversation-aware 95% CI is available from one exposed conversation.
+
+Manual-audit follow-up: **106/106 target cases reviewed**, plus retained q64/q140
+reviews (108 total). Historical scores and source annotations remain untouched;
+alternative support, source conflicts and unsupported inference are documented
+separately. `uv run python -m pytest scripts/validate_locomo_manual_audit.py -q -s`
+checks the local trace/dataset/report identities, complete coverage, every original
+case field, uncertainty flags and 252 manual source links. These explicit local
+checks require the supplied untracked inputs; they do not silently skip missing
+evidence. [Results and full PowerShell commands](../reports/locomo_step1_manual_completion.md).
+
 Every benchmark/diagnostic entry point in the repo. Benchmarks mostly measure
 the properties the architecture is built for: honest abstention, held-out
 generalization, cross-domain transfer, catastrophic-forgetting resistance, and
