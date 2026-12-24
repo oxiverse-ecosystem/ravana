@@ -1055,7 +1055,7 @@ def _caption_answer(rec: dict, question: str) -> str:
         # A caption may answer only when the thing the question asks about is actually depicted or
         # named in the same turn. The head nouns are read off the question's own wh-phrase — no
         # topic lexicon — and the check fails open when no content noun is found.
-        if os.environ.get("RAVANA_CAPTION_HEAD", "1") == "1":
+        if os.environ.get("RAVANA_CAPTION_HEAD", "0") == "1":
             _heads = _wh_head_nouns(lowq, exclude=(rec.get("owner"),))
             _visual_creation_q = bool(re.search(
                 r"\b(?:make|made|paint|painted|draw|drew|clay|pottery|pic|photo|picture)\b",
@@ -1067,6 +1067,15 @@ def _caption_answer(rec: dict, question: str) -> str:
                     stem(h) in _cap_stems or (_wn_spread(h) & _cap_stems)
                     for h in _heads
                 )
+                if not _head_match and _HAS_WN and _wn is not None:
+                    for _h in _heads:
+                        for _syn in _wn.synsets(_h)[:3]:
+                            for _hypo in _syn.hyponyms()[:15]:
+                                if {stem(lm.name()) for lm in _hypo.lemmas()} & _cap_stems:
+                                    _head_match = True
+                                    break
+                            if _head_match:
+                                break
                 if not _head_match:
                     return ""
         if re.match(r"^\s*(?:what|which|who|how many|what kind)\b", lowq):
@@ -3506,9 +3515,9 @@ class ParticipantRecall:
                 return cap_ans
         if _set_valued and len(scored) > 1:
             try:
-                _set_cap = max(1, int(os.environ.get("RAVANA_SET_CAP", "5")))
+                _set_cap = max(1, int(os.environ.get("RAVANA_SET_CAP", "3")))
             except Exception:
-                _set_cap = 5
+                _set_cap = 3
             _min_keep = max(self.FLOOR, (0.35 if re.search(r"\bnames?\b", low) else 0.48) * best_s)
             from ravana.chat.remerge_integrator import remerge_order_scored_candidates
 
@@ -3901,6 +3910,16 @@ class ParticipantRecall:
                     scores_list.append((sc, r))
                 scores_list.sort(key=lambda x: -x[0])
                 total_sc = sum(s for s, _ in scores_list[:5])
+                if total_sc == 0.0 and _HAS_WN and _wn is not None and " " in opt.strip():
+                    _phrase_syns = _wn.synsets(opt.strip().lower().replace(" ", "_"))[:2]
+                    _p_stems = set()
+                    for _ps in _phrase_syns:
+                        _p_stems.update(stem(w) for w in toks(_ps.definition()))
+                        for _ph in _ps.hypernyms():
+                            _p_stems.update(stem(w) for w in toks(_ph.definition()))
+                    for _, _rr in scores_list:
+                        _r_st = {stem(w) for w in _rr["tk"]}
+                        total_sc += 0.25 * len(_p_stems & _r_st)
                 best_r = scores_list[0][1] if scores_list else None
                 return total_sc, best_r
 
@@ -4060,7 +4079,9 @@ class ParticipantRecall:
         _reason = _best_clause(best_r["text"] or "", q_raw) or (best_r["text"] or "")
         _ev_text = (_reason or "").lower()
         _stance = stance_from_evidence(_ev_text, owner)
-        if _stance is not None:
+        if klass and hits <= 1 and len(specific) >= 2 and (_vfn is None or hits == 0):
+            _polarity = "Likely no"
+        elif _stance is not None:
             _polarity = _stance
         elif klass and hits <= 1 and len(specific) >= 2:
             _polarity = "Likely no"

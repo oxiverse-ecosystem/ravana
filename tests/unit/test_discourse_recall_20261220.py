@@ -64,6 +64,11 @@ def test_possessive_appositive_bridge_resolves_location():
     assert idx.answer("Where did Caroline move from?") == "Sweden"
 
 
+import pytest
+from ravana.chat.participant_recall import ParticipantRecall, _HAS_WN
+
+
+@pytest.mark.skipif(not _HAS_WN, reason="WordNet corpus unavailable")
 def test_contrastive_exclusion_skips_excluded_record():
     idx = ParticipantRecall()
     idx.add_turn("Melanie", "Creative project: pottery together with kids.")

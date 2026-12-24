@@ -75,6 +75,11 @@ def test_interrogative_and_object_np_theta_binding():
     assert w_obj <= 0.30
 
 
+import pytest
+from ravana.chat.participant_recall import _HAS_WN
+
+
+@pytest.mark.skipif(not _HAS_WN, reason="WordNet corpus unavailable")
 def test_somatic_prospective_and_ally_checks():
     from ravana.chat.causal_tom_simulator import (
         check_somatic_inhibition,
@@ -107,6 +112,7 @@ def test_somatic_prospective_and_ally_checks():
     ) is True
 
 
+@pytest.mark.skipif(not _HAS_WN, reason="WordNet corpus unavailable")
 def test_induce_bipolar_stance():
     from ravana.chat.causal_tom_simulator import induce_bipolar_stance
 

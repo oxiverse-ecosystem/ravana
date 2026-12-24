@@ -11,7 +11,7 @@ import hashlib
 from pathlib import Path
 import sys
 from scripts.evaluation_isolation import prepare_isolation, IsolationViolation
-root, work = Path(sys.argv[1]), Path(sys.argv[2])
+root, work = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 paths = [root / "data" / name for name in ("definitions.jsonl", "case_dist.json")]
 before = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths if p.exists()}
 prepare_isolation(work)

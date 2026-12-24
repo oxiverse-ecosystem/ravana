@@ -114,6 +114,11 @@ def test_participant_recall_centering_discourse_anaphora():
     assert ans is not None and "love, faith, and strength" in ans.lower()
 
 
+import pytest
+from ravana.chat.participant_recall import ParticipantRecall, _HAS_WN
+
+
+@pytest.mark.skipif(not _HAS_WN, reason="WordNet corpus unavailable")
 def test_participant_recall_alias_wn_spread_and_unnamed_fallback():
     pr = ParticipantRecall()
     pr.add_turn("Melanie", "I took my kids to a pottery workshop and we made pots.")
