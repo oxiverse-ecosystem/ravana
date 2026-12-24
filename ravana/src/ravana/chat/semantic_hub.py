@@ -246,9 +246,9 @@ class SemanticHub:
             text = f"{c} is a kind of {kind} that involves {spec}."
         elif kind:
             text = f"{c} is a kind of {kind}."
-        elif spec:
-            text = f"{c} is associated with {spec}."
         else:
+            # Without an induced kind edge or inherited exemplar support a
+            # feature bag is not a grounded description: abstain.
             return None
         return {"concept": c, "kind": kind, "features": parts,
                 "confidence": confidence, "direct_overlap": direct, "text": text,

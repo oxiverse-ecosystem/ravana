@@ -867,6 +867,9 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
                     break
             hub = SemanticHub(data_root=root)
             engine._semantic_hub = hub
+        _qn = (getattr(engine, "_last_user_input", "") or "").strip().lower()
+        if not re.match(r"^(?:what\s+(?:is|are)|describe|tell\s+me\s+about|define|explain)", _qn):
+            raise ValueError("not a definitional description query")
         _desc = hub.describe(s)
         if _desc and _desc.get("text"):
             print(f"  [consult_internal] HUB preview={_desc['text'][:120]!r}")
