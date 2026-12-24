@@ -1,0 +1,16 @@
+{
+  "topic": "gardening",
+  "seed_values": 13,
+  "margin": 0.010492200910904997,
+  "before": {
+    "value": 0.5135593698623068,
+    "direction": 1,
+    "confident": true
+  },
+  "after": {
+    "value": 0.47961532279094293,
+    "direction": -1,
+    "confident": true
+  },
+  "direction_flipped": true
+}

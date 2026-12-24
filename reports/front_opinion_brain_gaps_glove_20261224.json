@@ -1,0 +1,22 @@
+{
+  "label": "brain_gaps_glove",
+  "fronts": {
+    "opinions / stance": {
+      "score": 87,
+      "n": 60,
+      "passed": 52,
+      "log": "C:\\Users\\Likhith\\.capy\\worktrees\\jam_01MAKVEXFMTVZZXTKT08X37CZ2\\ravana\\scratch\\front_subset_opinions_stance.jsonl",
+      "failed_probes": [
+        "what do you think about online learning",
+        "do you think vaccines are important",
+        "is morality objective or subjective",
+        "what do you think about fashion trends",
+        "are you in favor of banning single-use plastic",
+        "what do you think makes something alive",
+        "why do you think suffering exists",
+        "do you believe in free will"
+      ]
+    }
+  },
+  "elapsed_s": 162.1
+}

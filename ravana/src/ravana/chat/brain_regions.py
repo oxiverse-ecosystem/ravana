@@ -23,6 +23,7 @@ exercise the mechanism without booting the full engine.
 from __future__ import annotations
 
 import operator
+import os
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
@@ -853,6 +854,28 @@ def consult_internal(subject: str, engine) -> Optional[InternalAnswer]:
                     text = "i picked up that " + text[0].lower() + text[1:]
                 print(f"  [consult_internal] HIT belief preview={text[:120]!r}")
                 return InternalAnswer(text, "belief")
+    # Semantic feature hub (research doc §4): OOV concept inheritance via
+    # similarity-gated kind features; abstains below the margin.
+    try:
+        from ravana.chat.semantic_hub import SemanticHub
+        hub = getattr(engine, "_semantic_hub", None)
+        if hub is None:
+            root = os.path.dirname(os.path.abspath(__file__))
+            for _ in range(4):
+                root = os.path.dirname(root)
+                if os.path.exists(os.path.join(root, "data", "definitions.jsonl")):
+                    break
+            hub = SemanticHub(data_root=root)
+            engine._semantic_hub = hub
+        _qn = (getattr(engine, "_last_user_input", "") or "").strip().lower()
+        if not re.match(r"^(?:what\s+(?:is|are)|describe|tell\s+me\s+about|define|explain)", _qn):
+            raise ValueError("not a definitional description query")
+        _desc = hub.describe(s)
+        if _desc and _desc.get("text"):
+            print(f"  [consult_internal] HUB preview={_desc['text'][:120]!r}")
+            return InternalAnswer(_desc["text"], "semantic_hub")
+    except Exception:
+        pass
     print(f"  [consult_internal] MISS subject={s!r}")
     return None
 

@@ -357,6 +357,28 @@ class SelfQueryMixin:
             t = "whether " + t
         return t
 
+    def _constructive_value(self, topic: str, feedback: Optional[float] = None) -> dict:
+        """Learned value function V(x)=sigmoid(b+sum w_i a_i(x)) (research doc §2)."""
+        try:
+            vm = getattr(self, "_constructive_value_model", None)
+            if vm is None:
+                from ravana.chat.value_model import ConstructedValueModel
+                root = os.path.dirname(os.path.abspath(__file__))
+                for _ in range(4):
+                    root = os.path.dirname(root)
+                    if os.path.exists(os.path.join(root, "data", "definitions.jsonl")):
+                        break
+                vm = ConstructedValueModel(
+                    data_root=root,
+                    embedding_fn=getattr(self, "_glove_vector", None),
+                    seed_values=getattr(self, "_agent_values", {}) or {})
+                self._constructive_value_model = vm
+            if feedback is not None:
+                vm.observe_feedback(topic, float(feedback))
+            return vm.predict(topic)
+        except Exception:
+            return {}
+
     def _agent_stance_on(self, target: str) -> Tuple[str, str]:
         """vmPFC value resolver: compute a stance + affect-reason over an
         ARBITRARY target concept (not just a curated palette).
@@ -517,6 +539,10 @@ class SelfQueryMixin:
             (getattr(self, "_last_user_input", "") or "").lower()))
         if _user_stance is not None and not _is_contradiction:
             _up = float(getattr(_user_stance, "polarity", 0.0) or 0.0)
+            try:
+                self._constructive_value(target, feedback=_up)
+            except Exception:
+                pass
             _uc = float(getattr(_user_stance, "confidence", 0.5) or 0.5)
             # Derive RAVANA's lean: if the user is strongly positive,
             # RAVANA leans positive (but with its own confidence scaling).
@@ -567,6 +593,11 @@ class SelfQueryMixin:
         #    the user's, the orientation is RAVANA's own state.
         _display_target = self._normalize_stance_topic(target)
         _values = getattr(self, "_agent_values", {}) or {}
+        # Constructed value over learned concept attributes (research doc §2):
+        # supplies direction when the semantic embedding is unavailable.
+        _cpred = self._constructive_value(target)
+        _cpol = (0.5 * float(_cpred["direction"])
+                 if _cpred.get("confident") and _cpred.get("direction") != 0 else None)
         # Find the closest seeded value by GloVe proximity
         _best_val = None
         _best_sim = -1.0
@@ -606,6 +637,10 @@ class SelfQueryMixin:
                         _best_val = _k
                 except Exception:
                     continue
+        if _best_val is None and _cpol is not None and _values:
+            _keys = list(_values)
+            _best_val = _keys[-1] if _cpol > 0 else _keys[0]
+            _best_sim = 0.35
         if _best_val is not None and _best_sim > 0.15:
             _vword, _vconf, _vreason = _values[_best_val]
             # Derive a lean: the topic is semantically close to a value
@@ -623,6 +658,8 @@ class SelfQueryMixin:
                     _tpol = float(_sc2.get("polarity", 0.0))
             except Exception:
                 _tpol = None
+            if _tpol is None and _cpol is not None:
+                _tpol = _cpol
             if _tpol is not None and _tpol <= -0.3:
                 _lean_word = "wary of" if _tpol <= -0.55 else "unsettled by"
             elif _tpol is not None and _tpol >= 0.3:

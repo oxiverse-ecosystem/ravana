@@ -35,6 +35,8 @@ import math
 import os
 import re
 from typing import Dict, List, Optional, Set, Tuple
+from ravana.chat.relational_store import RelationalStore
+from ravana.chat.causal_graph import CausalGraph
 
 STOP = set("""a an the of and or to in on at for with from by about what who whom whose when
 where why how which did do does is are was were has have had will would can could you your
@@ -1834,6 +1836,8 @@ class ParticipantRecall:
         self._recent_turns: List[Tuple[List[str], bool]] = []
         self._recent_texts: List[Tuple[str, str]] = []
         self.entity_attrs: Dict[str, Dict[str, str]] = {}
+        self.rel_store = RelationalStore()
+        self.causal_graph = CausalGraph()
         self.vector_fn = None
         self._dense_cache: Dict[int, object] = {}
         self._sent_cache: Dict[int, list] = {}
@@ -1998,6 +2002,12 @@ class ParticipantRecall:
         self._recent_texts.append((spk, text))
         if len(self._recent_texts) > 2:
             self._recent_texts.pop(0)
+        try:
+            self.rel_store.observe_text(spk, text, date=date, session=session,
+                                        turn_id=len(self.records) - 1)
+            self.causal_graph.learn_from_text(text, source=str(len(self.records) - 1))
+        except Exception:
+            pass
         self._bm = None
 
     _OBJ_CREATE = re.compile(
@@ -2552,6 +2562,17 @@ class ParticipantRecall:
             if best is None or score > best[0]:
                 best = (score, r)
         if best is None:
+            # Learned causal graph fallback (research doc §3): only when
+            # lexical why-evidence is absent.
+            try:
+                cg = getattr(self, "causal_graph", None)
+                if cg is not None:
+                    cres = cg.answer(q)
+                    if cres and cres.get("answer"):
+                        self._ev("causal_graph", reply=str(cres["answer"])[:120])
+                        return str(cres["answer"])
+            except Exception:
+                pass
             return None
         _score, rec = best
         # The REASON is almost never the first clause of a turn: it follows the statement it explains
@@ -2575,7 +2596,68 @@ class ParticipantRecall:
         clause = _parts[max(range(len(_parts)), key=_clause_key)]
         return _recenter_first_person(clause, rec.get("owner") or owner) if clause else None
 
+    def consolidate_learned_stores(self) -> None:
+        """Post-ingest merge of learned slots (research doc §5)."""
+        if getattr(self, "_consolidated", False):
+            return
+        self._consolidated = True
+        try:
+            from ravana.chat.consolidation import merge_slots
+            if getattr(self, "rel_store", None) is not None:
+                merge_slots(self.rel_store)
+        except Exception:
+            pass
+
     def answer(self, question: str) -> Optional[str]:
+        # Early relational answer only when the distributed semantic gate
+        # clears (high_confidence_query); otherwise the existing path runs.
+        # High-precision deterministic branches (recommended title, polarity
+        # verification, joint intersection) keep precedence.
+        try:
+            _low0 = (question or "").lower()
+            _own0 = self._resolve_owner(_low0)
+            _rt0 = self._recommended_title_answer(_low0, _own0)
+            if _rt0 is not None:
+                return _rt0
+        except Exception:
+            pass
+        try:
+            self.consolidate_learned_stores()
+            st0 = getattr(self, "rel_store", None)
+            if st0 is not None:
+                own0 = self._resolve_owner((question or "").lower())
+                early = st0.high_confidence_query(question, owner=own0)
+                if early is not None:
+                    self._ev("relational_high_conf", owner=own0,
+                             score=round(float(early.get("score", 0.0)), 3),
+                             rel_mode=early.get("branch"),
+                             reply=str(early.get("answer") or "")[:120])
+                    return str(early["answer"])
+        except Exception:
+            pass
+        ans = self._answer_impl(question)
+        if ans is not None:
+            return ans
+        # Relational fallback: only when the existing recall abstains, so a
+        # new mechanism can recover misses without replacing a hit.
+        try:
+            self.consolidate_learned_stores()
+            st = getattr(self, "rel_store", None)
+            if st is not None:
+                owner = self._resolve_owner((question or "").lower())
+                res = st.query(question, owner=owner)
+                if res is not None:
+                    self._ev("relational_fallback", owner=owner,
+                             score=round(float(res.get("score", 0.0)), 3),
+                             rel_mode=res.get("branch"),
+                             multi_hop=bool(res.get("multi_hop")),
+                             reply=str(res.get("answer") or "")[:120])
+                    return str(res["answer"])
+        except Exception:
+            pass
+        return None
+
+    def _answer_impl(self, question: str) -> Optional[str]:
         self._bind_learned_weights()
         if not self.records:
             self._ev("empty_index")
