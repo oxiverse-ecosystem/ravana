@@ -1,0 +1,26 @@
+{
+  "status": "partial_blocked",
+  "source_revision": "a31b3c0a0a6cb94a278121d9c30b70323e291661",
+  "working_tree": "dirty; pre-existing runtime changes retained; this pass edits harness, tests, reports and documentation only",
+  "seed": 42,
+  "split": "exposed conversation-0 development, 154 eligible QA",
+  "baseline_trace": "reports/traces/20261222_full_replay_final/cases.jsonl",
+  "baseline": {"n": 154, "hits": 80, "exact": 0.5194805194805194, "f1": 0.3597793486762869},
+  "new_measurements": null,
+  "capability_delta": null,
+  "uncertainty": "Conversation-level generalization CI not estimable from one exposed conversation; no IID-question CI substituted.",
+  "audit": {"artifact": "reports/locomo_step1_audit.json", "n": 154, "misses": 74, "low_f1_passes": 32, "low_f1_threshold": 0.5, "empty_annotations": 2, "missing_annotations": 0, "manual_reviews": 12, "seconds": 0.3861604},
+  "tests": {"command": "uv 'run' 'python' '-m' 'pytest' 'tests\\unit\\test_no_silent_dead_code.py' 'tests\\unit\\test_locomo_replay_integrity.py' '-q'", "passed": 12, "pytest_seconds": 8.58, "wall_seconds": 9.6579166, "timeout_seconds": 120},
+  "probe": {"artifact": "reports/locomo_step1_probe.json", "transcript": "reports/locomo_step1_probe.txt", "turns": 20, "wall_seconds": 45.9564045, "template_hits": 3, "repeat_shape_rate": 0, "thread_continuity": 0.9, "echo": 1, "empty": 0, "leak": 0, "timeout_seconds": 120},
+  "final_probe": {"artifact": "reports/locomo_step1_probe_final.json", "transcript": "reports/locomo_step1_probe_final.txt", "wall_seconds": 44.3644171, "turns": 20, "template_hits": 3, "thread_continuity": 0.9, "repeat_shape_rate": 0, "echo": 1, "empty": 0, "leak": 0, "timeout_seconds": 120},
+  "template_audit": {"reply_prose": 434, "question_tpl": 164, "slot_tpl": 16, "authored_prose_total": 614, "literals_total": 57869, "wall_seconds": 5.3675428, "timeout_seconds": 60},
+  "final_template_audit": {"authored_prose_total": 614, "literals_total": 57869, "wall_seconds": 6.5959118, "timeout_seconds": 60},
+  "replay": {"status": "blocked_stale_snapshot", "n": 0, "wall_seconds": 8.9913236, "trace": "reports/traces/locomo_step1_failed", "isolated_copy": "scratch/locomo_step1_snapshot_copy", "baseline_snapshot_untouched": true, "timeout_seconds": 120},
+  "remaining": [
+    "Exhaustive manual miss review and candidate/temporal instrumentation; 12 case notes are not a full causal audit.",
+    "Inventory all semantic resources and cached learned state before constructing a manifest and fresh isolated snapshot.",
+    "Verify full-engine order independence, hidden persistent-state isolation and same-code fresh-ingestion/replay equivalence.",
+    "Run failure-first replay, low-F1 cohort and retained-pass checks; no new answer score exists in this pass.",
+    "Verify published human/RAG protocols and freeze a broader split only in the later assigned step."
+  ]
+}

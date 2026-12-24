@@ -718,11 +718,16 @@ def _collect_mentions(text: str, session: Optional[datetime]) -> List[_Mention]:
                      m.group(0), duration=spec, state_duration=True))
 
     # 7a) "last/next/this <weekday>" -> calendar day anchor
-    _wd_rx = "|".join(_WEEKDAYS.keys())
+    _wd_map = dict(_WEEKDAYS)
+    _wd_map.update({
+        "mon": 0, "tue": 1, "tues": 1, "wed": 2, "weds": 2,
+        "thu": 3, "thur": 3, "thurs": 3, "fri": 4, "sat": 5, "sun": 6,
+    })
+    _wd_rx = "|".join(sorted(_wd_map.keys(), key=len, reverse=True))
     for m in re.finditer(rf"\b(last|next|this|coming|previous|past)\s+({_wd_rx})\b", low):
         if overlaps(m.start(), m.end()):
             continue
-        target = _WEEKDAYS[m.group(2)]
+        target = _wd_map[m.group(2)]
         wd = session.weekday()
         qual = m.group(1)
         if qual in ("last", "previous", "past"):

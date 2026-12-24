@@ -71,13 +71,71 @@ def _gold_alternatives(gold):
     return alts
 
 
-def grade(response, gold):
-    """Return (exact_hit, token_f1). Lenient recall grading with multi-alt gold support."""
+def gold_items(gold):
+    """Split a conjunctive (comma/'and') gold into items; [] when it is not one.
+
+    A LoCoMo set answer is a CONJUNCTION (`pottery, camping, painting, swimming`), not a list of
+    alternatives, and `_gold_alternatives` intentionally does not split on commas — so the official
+    exact-substring judge can only ever score a reply that reproduces the whole string in gold order.
+    Measured on conv-0: 17 golds are ≥3-item conjunctions, 0 of them currently hit, and only 3 have
+    gold order equal to the order the items are mentioned. That makes the official metric blind to
+    whether set retrieval improved; this function feeds a DIAGNOSTIC (§6), never the headline.
+    """
+    s = str(gold or "").strip()
+    if not s:
+        return []
+    parts = [p.strip(" .;") for p in re.split(r",\s*|\s+and\s+", s)]
+    parts = [p for p in parts if len(p) >= 2]
+    return parts if len(parts) >= 3 else []
+
+
+def gold_item_recall(gold, response):
+    """Fraction of a conjunctive gold's items present in the reply. None when gold is not conjunctive.
+
+    Substring match on normalised text, with the item's own words required in order. It is a diagnostic
+    of CONTENT coverage and is deliberately not part of `exact`/`f1`.
+    """
+    items = gold_items(gold)
+    if not items:
+        return None
+    r = _norm(response)
+    hit = 0
+    for it in items:
+        n = _norm(it)
+        if not n:
+            continue
+        if n in r or _norm_ctl(it) in _norm_ctl(response):
+            hit += 1
+            continue
+        toks = n.split()
+        if toks and all(t in r for t in toks):
+            hit += 1
+    return hit / len(items)
+
+
+def grade(response, gold, mode: str = "lenient"):
+    """Return (exact_hit, token_f1). Lenient recall grading with multi-alt gold support.
+
+    ``mode`` selects the containment rule (docs/PLAN_LOCOMO_GAP.md §6):
+      lenient    — gold OR any `;`/`. `-split alternative is a substring (default,
+                   the historical headline; it can score a wrong-content reply when
+                   an alternative is as short as "Yes").
+      strict     — the FULL gold string must appear (capability number).
+      normalized — a CONTROL arm: person names and pronouns collapse to a single
+                   placeholder and articles are dropped, so `She got hurt` matches
+                   `Melanie got hurt`. Report it beside the others; never bank its
+                   delta as capability.
+    """
     r = _norm(response)
     g = _norm(gold)
     if not g:
         return 0.0, 0.0
-    exact = 1.0 if any(_norm(a) and _norm(a) in r for a in _gold_alternatives(gold)) else 0.0
+    if mode == "strict":
+        exact = 1.0 if g in r else 0.0
+    elif mode == "normalized":
+        exact = 1.0 if _norm_ctl(gold) in _norm_ctl(response) else 0.0
+    else:
+        exact = 1.0 if any(_norm(a) and _norm(a) in r for a in _gold_alternatives(gold)) else 0.0
     gt = set(_tokens(gold))
     rt = set(_tokens(response))
     if not gt:
@@ -87,6 +145,34 @@ def grade(response, gold):
     prec = overlap / len(rt) if rt else 0.0
     f1 = (2 * prec * recall / (prec + recall)) if (prec + recall) else 0.0
     return exact, f1
+
+
+_PERSON_RE = re.compile(r"\b(?:caroline|melanie)\b", re.I)
+_PRONOUN_RE = re.compile(r"\b(?:she|he|they|her|his|their|them|him|hers|theirs)\b", re.I)
+_ARTICLE_RE = re.compile(r"\b(?:a|an|the)\b", re.I)
+
+
+def _norm_ctl(text) -> str:
+    """Control-arm normaliser: names and pronouns -> one placeholder, no articles.
+
+    Deterministic, applied identically to gold and reply. It exists so the
+    pronoun/name substitution the engine performs (first person -> third) is not
+    scored as a wrong answer; it is a grader control, not a capability claim.
+    """
+    t = _PERSON_RE.sub(" _p ", str(text))
+    t = _PRONOUN_RE.sub(" _p ", t)
+    t = _ARTICLE_RE.sub(" ", t)
+    return re.sub(r"\s+", " ", _norm(t)).strip()
+
+
+def grade_all(response, gold) -> dict:
+    """All three judge modes, for side-by-side reporting and per-case recording."""
+    out = {}
+    for mode in ("strict", "lenient", "normalized"):
+        ex, f1 = grade(response, gold, mode=mode)
+        out[f"exact_{mode}"] = ex
+        out[f"f1_{mode}"] = round(f1, 4)
+    return out
 
 
 def make_engine(suffix):
@@ -185,9 +271,11 @@ def run_locomo(path, limit, max_q=None, trace=None):
             except Exception as e:
                 resp = f"<error: {e}>"
             ex, f1 = grade(resp, gold)
+            _jm = grade_all(resp, gold)
+            _ir = gold_item_recall(gold, resp)
             results.append({"cat": qa.get("category"), "exact": ex,
                             "f1": f1, "q": q, "gold": gold,
-                            "resp": resp[:120]})
+                            "resp": resp[:120], "item_recall": _ir, **_jm})
             if trace is not None:
                 trace.add_case(
                     case_id=f"conv{si}_q{len(results)}",
@@ -196,7 +284,15 @@ def run_locomo(path, limit, max_q=None, trace=None):
                     strategy=str(getattr(engine, "_last_strategy", "") or ""),
                     extra={"sessions": max(0, n - 1),
                            "turns_ingested": len(utter),
-                           "recall": getattr(engine, "_last_recall", None)})
+                           # STAGE-0 (docs/PLAN_LOCOMO_GAP.md §5): the gold
+                           # evidence ids this row is answerable from, and the
+                           # route's own record of what it used. Without these
+                           # a miss cannot be attributed to retrieval,
+                           # composition or the grader.
+                           "gold_evidence": qa.get("evidence") or [],
+                           "item_recall": _ir,
+                           "recall": getattr(engine, "_last_recall", None),
+                           **_jm})
     return results
 
 
@@ -245,8 +341,21 @@ def summarize(name, results):
     f1 = sum(r["f1"] for r in results) / n
     print(f"\n{'='*66}")
     print(f"  {name}: {n} questions")
-    print(f"  Exact-substring recall : {ex:.3f}")
+    print(f"  Exact-substring recall : {ex:.3f}   (lenient, historical headline)")
+    # The three judges side by side (docs/PLAN_LOCOMO_GAP.md §6). Only `strict`
+    # is a capability number; `normalized` is a grader CONTROL for the engine's
+    # first-person -> third-person re-centring.
+    for _m in ("strict", "lenient", "normalized"):
+        _k = f"exact_{_m}"
+        if results and _k in results[0]:
+            print(f"  judge {_m:11s}     : {sum(r[_k] for r in results) / n:.3f}")
     print(f"  Token-overlap F1       : {f1:.3f}")
+    # DIAGNOSTIC, not part of the score: content coverage on conjunctive set golds. The official
+    # judge requires the whole comma string in gold order, so it cannot see whether set retrieval
+    # improved at all (see gold_items()). Never quote this as the benchmark number.
+    _ir = [r["item_recall"] for r in results if r.get("item_recall") is not None]
+    if _ir:
+        print(f"  [diag] set-item recall   : {sum(_ir) / len(_ir):.3f}  (n={len(_ir)} conjunctive golds)")
     # per-category
     from collections import defaultdict
     byc = defaultdict(list)

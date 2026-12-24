@@ -1,0 +1,26 @@
+{
+  "bench": "locomo",
+  "n": 154,
+  "baseline_trace": "reports/traces/20261221T185916Z_locomo_d9778126",
+  "new_trace": "reports/traces/20261223_full_replay_dense2",
+  "exact": 0.5195,
+  "exact_strict": 0.5,
+  "exact_normalized": 0.513,
+  "f1": 0.3681,
+  "gained": [
+    "conv0_q13",
+    "conv0_q15",
+    "conv0_q19",
+    "conv0_q41",
+    "conv0_q54",
+    "conv0_q75",
+    "conv0_q76",
+    "conv0_q78"
+  ],
+  "lost": [
+    "conv0_q42",
+    "conv0_q95",
+    "conv0_q112",
+    "conv0_q122"
+  ]
+}

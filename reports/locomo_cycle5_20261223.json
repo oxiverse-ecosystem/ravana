@@ -1,0 +1,32 @@
+{
+  "date": "2026-12-23",
+  "benchmark": "LoCoMo (ACL 2024, conv0, n=154, seed=42, RAVANA_OFFLINE=1)",
+  "baseline_trace": "reports/traces/20261222_full_replay_final/cases.jsonl",
+  "cycle5_trace": "reports/traces/20261223_cycle5_full/cases.jsonl",
+  "snapshot_dir": "scratch/locomo_snap_c5",
+  "research_docs": [
+    "docs/RESEARCH_EVENT_FRAME_AND_ARGUMENT_PROJECTION.md",
+    "docs/RESEARCH_SENTENCE_UNIFICATION_AND_CAPTION_INDEXING.md"
+  ],
+  "overall": {
+    "n": 154,
+    "baseline_exact": 0.5195,
+    "cycle5_exact": 0.5065,
+    "cycle5_strict": 0.4870,
+    "cycle5_normalized": 0.5000,
+    "baseline_f1": 0.3598,
+    "cycle5_f1": 0.3851,
+    "delta_exact": -0.0130,
+    "delta_f1": 0.0253,
+    "set_item_recall": 0.358
+  },
+  "by_category": {
+    "1": {"n": 32, "baseline_exact": 0.3125, "cycle5_exact": 0.3125, "baseline_f1": 0.2468, "cycle5_f1": 0.2943},
+    "2": {"n": 37, "baseline_exact": 0.8649, "cycle5_exact": 0.8378, "baseline_f1": 0.5658, "cycle5_f1": 0.5503},
+    "3": {"n": 13, "baseline_exact": 0.2308, "cycle5_exact": 0.3846, "baseline_f1": 0.1572, "cycle5_f1": 0.2624},
+    "4": {"n": 70, "baseline_exact": 0.4714, "cycle5_exact": 0.4286, "baseline_f1": 0.3219, "cycle5_f1": 0.3446},
+    "5": {"n": 2, "baseline_exact": 1.0000, "cycle5_exact": 1.0000, "baseline_f1": 1.0000, "cycle5_f1": 1.0000}
+  },
+  "recovered": ["conv0_q28", "conv0_q51"],
+  "lost": ["conv0_q54", "conv0_q112", "conv0_q122", "conv0_q131"]
+}

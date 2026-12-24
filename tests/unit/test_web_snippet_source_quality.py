@@ -87,6 +87,8 @@ def test_roblox_snippet_withheld_end_to_end():
 # ── 4. END-TO-END: an encyclopedic snippet is still surfaced ──────────────────
 def test_encyclopedic_snippet_surfaced_end_to_end():
     eng = _build_engine()
+    eng._web_blocked = lambda: False
+    eng._definitions.pop("invisible", None)
     wiki_result = [{
         "title": "Invisible - Encyclopedia",
         "url": "https://example.com/invisible",

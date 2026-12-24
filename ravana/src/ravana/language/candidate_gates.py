@@ -43,6 +43,29 @@ _NON_CLASS_HEADS = {
 _TAIL_STOP = {"and", "or", "of", "to", "with", "its", "their", "other", "such",
               "as", "in", "on", "for", "than", "between", "including", "by",
               "into", "from", "about", "approximately", "towards", "toward"}
+# Procedural discourse-connective / quantifier shells (Goldberg 1995) that
+# form idiomatic prepositional phrases ("in addition to", "in a variety of ways")
+# rather than substantive domain targets.
+_DISCOURSE_SHELLS = {"addition", "contrast", "variety", "ways", "usage", "example", "purposes", "sense"}
+# Obligatory-complement predicative adjectives / control nouns (Goldberg 1995)
+# that are incoherent gists when stranded without their `to`/`on` complement.
+_INCOMPLETE_PREDS = {"able", "dependent", "similar", "characteristic", "ability"}
+# Locative/directional phrases ("south west of London miles from Southampton")
+# misparsed from copular location sentences ("X is south-west of Y") as `is_a`.
+_LOCATIVE_IS_A_RE = re.compile(
+    r"^(?:north|south|east|west|northeast|northwest|southeast|southwest)\b|"
+    r"\b(?:miles|km|kilometers)\s+from\b",
+    re.I,
+)
+# Delexical / light-verb collocation objects (Jespersen 1965; Goldberg 1995)
+# where `take`/`make`/`give`/`use` + bare shell noun is an idiom, not a fact.
+_LIGHT_VERB_IDIOMS = {
+    "take": {"place", "care", "part", "effect", "time", "advantage", "shape", "form", "name", "pleasure"},
+    "make": {"sense", "use", "way", "room", "progress", "fun", "difference"},
+    "give": {"rise", "way", "birth", "credit", "ability"},
+    "provide": {"ability"},
+    "use": {"word", "words", "sense"},
+}
 
 
 def head_noun(target: str) -> str:
@@ -80,8 +103,22 @@ def gist_gate(subject: str, relation: str, target: str,
         return "not_a_class"
     if head not in known_classes:
         return "ungrounded_head"
-    if head == (subject or "").strip().lower():
+    subj = (subject or "").strip().lower()
+    if head == subj or (len(subj) >= 4 and len(head) >= 4 and head[:4] == subj[:4]):
         return "subject_echo"
+    rel = (relation or "").strip().lower()
+    if rel == "know_as" and len(subj) >= 4 and any(t == subj or (len(t) >= 4 and t[:4] == subj[:4]) for t in toks):
+        return "subject_echo"
+    if rel == "has_property" and len(toks) == 1 and toks[0] in _INCOMPLETE_PREDS:
+        return "incomplete_predicate"
+    if rel in {"use_in", "use_for", "have"} and (head in _DISCOURSE_SHELLS or toks[0] in _DISCOURSE_SHELLS):
+        return "discourse_shell"
+    if rel == "is_a" and _LOCATIVE_IS_A_RE.search(t):
+        return "locative_is_a"
+    if rel in _LIGHT_VERB_IDIOMS and head in _LIGHT_VERB_IDIOMS[rel]:
+        return "light_verb_idiom"
+    if toks[0] == "about" and len(toks) >= 2:
+        return "clipped_head"
     return None
 
 

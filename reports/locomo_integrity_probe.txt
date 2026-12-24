@@ -1,0 +1,82 @@
+[01] U: hey
+     A: hey. what are you thinking about?
+     [thr=1 tpl=0 rep=0.00 ask=1 cur=0 aff=(+0.05,0.00,neutral)] [ECHO]
+
+[02] U: i've had a long day, my exam got moved up a week
+     A: got it — your exam. what happened with it?
+     [thr=1 tpl=0 rep=0.00 ask=1 cur=0 aff=(+0.06,0.04,neutral)]
+
+[03] U: what is a river?
+     A: river is a natural stream of fresh water
+     [thr=1 tpl=0 rep=0.00 ask=0 cur=0 aff=(+0.07,0.04,neutral)] [NO-QUESTION]
+
+[04] U: where do bees live?
+     A: Bees are found on every continent except Antarctica , and in every habitat on the planet that contains insect-pollinated flowering plants .
+     [thr=1 tpl=0 rep=0.00 ask=0 cur=0 aff=(+0.07,0.05,neutral)]
+
+[05] U: what do bees eat?
+     A: i don't know what bees eat — what i do know: bees is known for their creation of perennial nests within cavities (i
+     [thr=1 tpl=0 rep=0.00 ask=0 cur=0 aff=(+0.04,0.08,neutral)]
+
+[06] U: that's wrong, bees eat honey not nectar
+     A: thanks — corrected: bees eat honey.
+     [thr=1 tpl=0 rep=0.00 ask=0 cur=0 aff=(-0.02,0.06,neutral)]
+
+[07] U: sorry, i mean they make honey from nectar
+     A: got it — bees make honey from nectar.
+     [thr=1 tpl=0 rep=0.00 ask=0 cur=0 aff=(+0.00,0.05,neutral)] [NO-QUESTION]
+
+[08] U: what is basalt used for?
+     A: i don't know what basalt is used for — what i do know: Basalt results in a volcanic rock.
+     [thr=1 tpl=0 rep=0.00 ask=0 cur=0 aff=(-0.04,0.12,neutral)] [NO-QUESTION]
+
+[09] U: i keep a quail named pip
+     A: noted — i'll remember you keep quail named pip. back to hello — continue?
+     [thr=1 tpl=0 rep=0.00 ask=1 cur=0 aff=(-0.02,0.13,neutral)]
+
+[10] U: do you remember what my bird is called?
+     A: your quail's name is pip.
+     [thr=1 tpl=0 rep=0.00 ask=0 cur=0 aff=(+0.00,0.11,neutral)] [NO-QUESTION]
+
+[11] U: why do rivers flood?
+     A: don't know why that happens to rivers — what i do know: A river is a natural stream of fresh water that flows on land or inside caves towards another body of water at a lower elevation, such as an ocean, lake, or another river.
+     [thr=1 tpl=1 rep=0.00 ask=0 cur=0 aff=(+0.02,0.10,neutral)] [TEMPLATE: don't know why that happens to]
+
+[12] U: tell me a joke
+     A: water and rust — common link? they both lead to oxidation.
+     [thr=0 tpl=0 rep=0.00 ask=1 cur=0 aff=(+0.03,0.07,neutral)]
+
+[13] U: what is love?
+     A: i don't have anything settled on that yet — how would you describe it?
+     [thr=1 tpl=1 rep=0.00 ask=1 cur=0 aff=(+0.00,0.10,neutral)] [TEMPLATE: i don't have anything settled on]
+
+[14] U: i think you are wrong about that
+     A: fair point — rethinking.
+     [thr=1 tpl=0 rep=0.00 ask=0 cur=0 aff=(-0.09,0.14,neutral)] [NO-QUESTION]
+
+[15] U: what are you?
+     A: i'm ravana, a cognitive architecture that's been learning; i've been wrestling with some uncertain ground. currently curious about honey.
+     [thr=1 tpl=0 rep=0.00 ask=0 cur=0 aff=(-0.06,0.12,neutral)] [NO-QUESTION]
+
+[16] U: do you dream?
+     A: i don't sleep — but a replay of what i learned is live: nothing is waiting to be replayed yet. whether that counts as dreaming is open. what do you think?
+     [thr=1 tpl=1 rep=0.00 ask=1 cur=0 aff=(-0.03,0.16,neutral)] [TEMPLATE: nothing is waiting to be replayed yet]
+
+[17] U: what should we learn next?
+     A: curious about earthquake and bees — earthquake first?
+     [thr=0 tpl=0 rep=0.00 ask=1 cur=0 aff=(-0.03,0.16,neutral)]
+
+[18] U: i'm anxious about the exam
+     A: i hear you. feeling anxious is a lot. what's behind it?
+     [thr=1 tpl=0 rep=0.00 ask=1 cur=0 aff=(-0.00,0.12,neutral)]
+
+[19] U: thanks for talking with me
+     A: no problem. what are you thinking about?
+     [thr=1 tpl=0 rep=0.00 ask=1 cur=0 aff=(+0.01,0.12,neutral)]
+
+[20] U: goodbye
+     A: bye. take care.
+     [thr=1 tpl=0 rep=0.00 ask=0 cur=0 aff=(+0.04,0.12,neutral)] [NO-QUESTION]
+
+--- 20 turns | template 3 | repeat_shape 0 (0.000) | speech_rep_avg 0.000 | thread_cont 0.900 | curiosity_asks 0 (total '?' 9) | no-question 7 | echo 1 | empty 0 | leak 0
+gap_ledger: counters={'opened': 0, 'asked': 0, 'closed': 0, 'dormant': 0} by_status={'open': 0, 'asked': 0, 'dormant': 0, 'closed': 0} asked_buckets={'low': 0, 'mid': 0, 'high': 0}

@@ -139,3 +139,35 @@ def test_category_words_do_not_leak_wordnet_gloss_matches(monkeypatch):
     assert out is not None
     assert "single parent" in out.lower()
     assert "mentee" not in out.lower()
+
+
+def test_manner_question_prefers_coherent_pronominal_response_chain():
+    pr = ParticipantRecall()
+    pr.add_turn(
+        "melanie",
+        "They were scared but the children were reassured and we explained "
+        "their brother would be OK. They're resilient children after the accident.",
+    )
+    pr.FLOOR = 0.0  # Isolate clause focus from the unrelated retrieval-admission threshold.
+
+    out = pr.answer("How did Melanie's children handle the accident?")
+
+    assert out is not None, pr.last_evidence
+    assert "scared" in out.lower()
+    assert "reassured" in out.lower()
+
+
+def test_manner_focus_does_not_cross_a_pronominal_center_change():
+    pr = ParticipantRecall()
+    pr.add_turn(
+        "melanie",
+        "She was scared but the children were reassured by us. They are "
+        "resilient children after the accident.",
+    )
+    pr.FLOOR = 0.0  # Isolate clause focus from the unrelated retrieval-admission threshold.
+
+    out = pr.answer("How did Melanie's children handle the accident?")
+
+    assert out is not None
+    assert "resilient children" in out.lower()
+    assert "scared" not in out.lower()

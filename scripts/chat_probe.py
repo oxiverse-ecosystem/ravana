@@ -159,7 +159,13 @@ def main() -> int:
     # is measuring.
     if not getattr(args, "_keep_root", False):
         import tempfile
-        _root = tempfile.mkdtemp(prefix="ravana_probe_")
+        _root = os.environ.get("RAVANA_DATA_DIR")
+        if not _root:
+            scratch = os.path.join(ROOT, "scratch")
+            os.makedirs(scratch, exist_ok=True)
+            _root = tempfile.mkdtemp(prefix="ravana_probe_", dir=scratch)
+        _root = os.path.abspath(_root)
+        os.makedirs(_root, exist_ok=True)
         # RAVANA_DATA_DIR, not chdir: the stores anchor themselves to the source
         # tree by walking up from __file__, so a working-directory change isolates
         # nothing and the probe kept writing into the real store.
@@ -167,8 +173,11 @@ def main() -> int:
         os.chdir(_root)
     lits = prose_literals()
 
+    from scripts.evaluation_isolation import prepare_isolation
+    prepare_isolation(os.environ["RAVANA_DATA_DIR"])
     from ravana.chat.engine import CognitiveChatEngine
-    eng = CognitiveChatEngine(dim=64, seed=42, baby_mode=True, user_suffix="_probe")
+    eng = CognitiveChatEngine(dim=64, seed=42, baby_mode=True, user_suffix="_probe",
+                              data_dir=os.environ["RAVANA_DATA_DIR"])
     eng.process_turn("hello")
 
     lines, flags = [], []

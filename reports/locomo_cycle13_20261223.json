@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-24",
+  "benchmark": "LoCoMo (ACL 2024, conv0, n=154, seed=42, RAVANA_OFFLINE=1)",
+  "baseline_trace": "reports/traces/20261222_full_replay_final/cases.jsonl",
+  "prior_trace": "reports/traces/20261223_cycle12_full/cases.jsonl",
+  "cycle13_trace": "reports/traces/20261223_cycle13_full/cases.jsonl",
+  "snapshot_dir": "scratch/locomo_snap_c13",
+  "overall": {
+    "n": 154,
+    "cycle12_exact": 0.5325,
+    "cycle13_exact": 0.5325,
+    "cycle13_strict": 0.5130,
+    "cycle13_normalized": 0.5260,
+    "cycle12_f1": 0.4177,
+    "cycle13_f1": 0.4199,
+    "delta_f1_vs_c12": 0.0022,
+    "delta_f1_vs_baseline": 0.0601,
+    "set_item_recall": 0.426
+  },
+  "by_category": {
+    "1": {"n": 32, "cycle12_exact": 0.3125, "cycle13_exact": 0.3125, "cycle12_f1": 0.3215, "cycle13_f1": 0.3215},
+    "2": {"n": 37, "cycle12_exact": 0.8919, "cycle13_exact": 0.8919, "cycle12_f1": 0.5581, "cycle13_f1": 0.5581},
+    "3": {"n": 13, "cycle12_exact": 0.3846, "cycle13_exact": 0.3846, "cycle12_f1": 0.2618, "cycle13_f1": 0.2618},
+    "4": {"n": 70, "cycle12_exact": 0.4571, "cycle13_exact": 0.4571, "cycle12_f1": 0.3998, "cycle13_f1": 0.4045},
+    "5": {"n": 2, "cycle12_exact": 1.0000, "cycle13_exact": 1.0000, "cycle12_f1": 1.0000, "cycle13_f1": 1.0000}
+  },
+  "recovered_vs_c12": [],
+  "lost_vs_c12": [],
+  "f1_decreases_vs_c12": [],
+  "changed": ["conv0_q139"]
+}

@@ -1,0 +1,28 @@
+{
+  "benchmark": "locomo_conv0",
+  "cycle": 14,
+  "date": "2026-12-24",
+  "trace": "reports/traces/20261224_cycle14_inproc/cases.jsonl",
+  "baseline_trace": "reports/traces/20261223_cycle13_full/cases.jsonl",
+  "n": 154,
+  "seed": 42,
+  "offline": true,
+  "exact": 0.5390,
+  "exact_count": 83,
+  "f1": 0.4303,
+  "prior_exact": 0.5325,
+  "prior_exact_count": 82,
+  "prior_f1": 0.4199,
+  "delta_exact": 0.0065,
+  "delta_f1": 0.0104,
+  "gained": ["conv0_q133"],
+  "lost": [],
+  "by_category": {
+    "1": {"n": 32, "exact": 0.3125, "f1": 0.3390},
+    "2": {"n": 37, "exact": 0.8919, "f1": 0.5581},
+    "3": {"n": 13, "exact": 0.3846, "f1": 0.2618},
+    "4": {"n": 70, "exact": 0.4714, "f1": 0.4196},
+    "5": {"n": 2, "exact": 1.0000, "f1": 1.0000}
+  },
+  "repro": "RAVANA_OFFLINE=1 uv run python scratch/eval_all_c14.py"
+}

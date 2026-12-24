@@ -1,0 +1,42 @@
+{
+  "bench": "locomo_failed_replay_batch2",
+  "baseline_trace": "reports/traces/20261221T185916Z_locomo_d9778126",
+  "n_failed_replayed": 78,
+  "recovered_exact": 1,
+  "mean_f1": 0.1002,
+  "baseline_mean_f1": 0.1062,
+  "by_category": {
+    "1": {
+      "n": 24,
+      "recovered_exact": 0,
+      "mean_f1": 0.091,
+      "baseline_mean_f1": 0.1064
+    },
+    "2": {
+      "n": 7,
+      "recovered_exact": 0,
+      "mean_f1": 0.0476,
+      "baseline_mean_f1": 0.2738
+    },
+    "3": {
+      "n": 11,
+      "recovered_exact": 1,
+      "mean_f1": 0.1074,
+      "baseline_mean_f1": 0.0432
+    },
+    "4": {
+      "n": 36,
+      "recovered_exact": 0,
+      "mean_f1": 0.1144,
+      "baseline_mean_f1": 0.0928
+    }
+  },
+  "recovered_cases": [
+    {
+      "idx": 14,
+      "cat": "3",
+      "question": "Would Caroline still want to pursue counseling as a career if she hadn't received support growing up?",
+      "response": "Likely no \u2014 Caroline is still looking into counseling and mental health jobs."
+    }
+  ]
+}

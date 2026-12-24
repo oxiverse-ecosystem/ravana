@@ -10846,9 +10846,26 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             from ravana.chat.participant_recall import ParticipantRecall
             idx = ParticipantRecall()
             self._participant_recall_idx = idx
+        if getattr(idx, "vector_fn", None) is None and getattr(self, "_glove_vector", None) is not None:
+            idx.vector_fn = self._glove_vector
         return idx
 
     def _participant_recall_answer(self, user_input: str) -> Optional[str]:
+        # Why-questions consult ranked evidence BEFORE the metacognitive refusal can fire. Measured:
+        # docs/ANALYSIS_CAT4.md — q116 was answered "not totally sure about flowers" while the top
+        # record held the answer. Returns None when no rare-term evidence exists, so genuine
+        # unknowns still refuse.
+        try:
+            _idx0 = self._participant_recall_index()
+            _why = getattr(_idx0, "why_answer", None)
+            if _why is not None:
+                _ans0 = _why(user_input)
+                if _ans0:
+                    self._last_strategy = "why_evidence"
+                    return _ans0
+        except Exception:
+            pass
+
         """Answer a question that names a participant from that person's turns.
 
         Returns None (fail closed) unless a participant is named, that person has
@@ -10880,18 +10897,42 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # answers / ordering) already exists. Hypotheticals and causal questions
         # are deferred for the same reason: they need inference, not a span.
         if re.match(r"(?i)^\s*(when|what\s+date|which\s+date|what\s+year|which\s+year|"
-                    r"what\s+day|which\s+day|how\s+long|how\s+many|"
+                    r"what\s+day|which\s+day|how\s+long|"
+                    r"how\s+many\s+(?:days?|weeks?|months?|years?|hours?|minutes?|seconds?|times?|sessions?|seasons?)|"
                     r"how\s+soon|how\s+much\s+time)\b", q):
             return None
-        if re.match(r"(?i)^\s*(would|should|could|is\s+it\s+likely)\b", q):
-            return self._participant_recall_index().simulate_hypothetical(q)
+        if re.match(r"(?i)^\s*(?:would|should|could|is\s+it\s+likely)\b", q) or re.match(
+            r"(?i)^\s*(?:what|which)\b[^?]{0,80}\b(?:would|might|could)\b", q
+        ):
+            _idx0 = self._participant_recall_index()
+            _hyp = _idx0.simulate_hypothetical(q)
+            if _hyp:
+                try:
+                    self._last_recall = {"path": "participant_recall",
+                                         "branch": "hypothetical",
+                                         "reply": str(_hyp)[:120]}
+                except Exception:
+                    pass
+                return _hyp
+            if re.match(r"(?i)^\s*(?:would|should|could|is\s+it\s+likely)\b", q):
+                return None
         if re.match(r"(?i)^\s*(will|why)\b", q):
             return None
         # A yes/no question expects a truth value, not a supporting span.
         # `answer()` first runs source-monitoring polar verification
         # (Johnson 1993) and returns `Yes`/`No` only when self-attribution
         # supports it; otherwise it falls through to the normal span path.
-        return self._participant_recall_index().answer(q)
+        _idx = self._participant_recall_index()
+        _ans = _idx.answer(q)
+        # STAGE-0 EVIDENCE: carry the branch / winner / margin into the trace, so
+        # a miss is attributable and a fix can be shown to fire.
+        try:
+            _ev = getattr(_idx, "last_evidence", None)
+            if _ev:
+                self._last_recall = _ev
+        except Exception:
+            pass
+        return _ans
 
     def record_assistant_turn(self, text: str) -> None:
         """Record an assistant-side history turn without polluting the user episodic buffer.
@@ -11397,6 +11438,29 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                                 _known = re.sub(
                                     r"^\s*(?:according\s+to\s+[^,]+,\s*|per\s+[^,]+,\s*|"
                                     r"from\s+the\s+web,?\s*)", "", _known, flags=re.I)
+                        # STAGE 4a (docs/PLAN_LOCOMO_GAP.md §5): a WHY-hedge may
+                        # only be followed by a claim that states a REASON.
+                        # Measured: all five why-failures appended an unrelated
+                        # fact ("Melanie is important.") after "don't know why",
+                        # while the real reason was already ingested in 4 of 5
+                        # (BRAIN_SOURCE_AND_REASON.md §0). Flag default-OFF until
+                        # the paired run shows it deletes wrong claims and moves
+                        # nothing else.
+                        if (_known and os.environ.get("RAVANA_CAUSE_GATE", "0") == "1"
+                                and re.match(r"(?i)^\s*why\b", user_input or "")):
+                            try:
+                                from ravana.chat.cause_marker import has_cause_marker
+                                _keep_claim = has_cause_marker(_known)
+                            except Exception:
+                                _keep_claim = True
+                            if not _keep_claim:
+                                _known = ""
+                            try:
+                                self._last_recall = dict(
+                                    getattr(self, "_last_recall", None) or {},
+                                    cause_gate=("kept" if _keep_claim else "deleted"))
+                            except Exception:
+                                pass
                         _known_is_uncertain = bool(_known and re.search(
                             r"\b(?:i'm not sure|i don't know|not sure about|don't have a clear read)\b",
                             _known, re.I))
@@ -11537,8 +11601,27 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
                             # clarifying question suppressed, the raw page leaked
                             # into the answer ("bass is Bass or Basses may refer
                             # to.", "Topics referred to by the same term.").
-                            response = (f"no definition for {_subj or 'that'} "
-                                        f"yet — only multiple senses.")
+                            # A duration question is not a definition question. Measured
+                            # (docs/ANALYSIS_CAT2.md q13): "how long ago was Caroline's 18th
+                            # birthday?" was answered here with a dictionary refusal while the
+                            # transcript says "for my 18th birthday ten years ago". Ask memory for
+                            # the stated duration before refusing.
+                            _dur_ans = None
+                            try:
+                                # the index lives on `_participant_recall_idx` (see
+                                # _participant_recall_index); `_participant_recall` is not an attribute
+                                # of this engine, which is why the first wiring returned None silently
+                                _idx = self._participant_recall_index()
+                                _fn = getattr(_idx, "duration_answer", None)
+                                if _fn is not None:
+                                    _dur_ans = _fn(user_input)
+                            except Exception:
+                                _dur_ans = None
+                            if _dur_ans:
+                                response = _dur_ans
+                            else:
+                                response = (f"no definition for {_subj or 'that'} "
+                                            f"yet — only multiple senses.")
                         if getattr(self, "_trace_enabled", False):
                             print("  [emit] pointer-page reply replaced with a "
                                   "clarifying question")

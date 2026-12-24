@@ -1,0 +1,440 @@
+{
+  "turns": 20,
+  "template_hits": 3,
+  "repeat_shape_rate": 0.0,
+  "avg_speech_rep_rate": 0.0,
+  "thread_continuity": 0.9,
+  "curiosity_asks": 0,
+  "question_turns": 9,
+  "empty": 0,
+  "echo": 1,
+  "leak": 0,
+  "gap_ledger": {
+    "counters": {
+      "opened": 0,
+      "asked": 0,
+      "closed": 0,
+      "dormant": 0
+    },
+    "by_status": {
+      "open": 0,
+      "asked": 0,
+      "dormant": 0,
+      "closed": 0
+    },
+    "opened_buckets": {
+      "low": 0,
+      "mid": 0,
+      "high": 0
+    },
+    "asked_buckets": {
+      "low": 0,
+      "mid": 0,
+      "high": 0
+    },
+    "gaps": []
+  },
+  "thirds": [],
+  "per_turn": [
+    {
+      "turn": 1,
+      "user": "hey",
+      "reply": "hey. what are you thinking about?",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": true,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": true,
+      "leak": false,
+      "affect": {
+        "v": 0.053,
+        "a": 0.0,
+        "ev": 0.167,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 2,
+      "user": "i've had a long day, my exam got moved up a week",
+      "reply": "got it \u2014 your exam. what happened with it?",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": true,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": 0.06,
+        "a": 0.037,
+        "ev": 0.126,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 3,
+      "user": "what is a river?",
+      "reply": "river is a natural stream of fresh water",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": false,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": 0.067,
+        "a": 0.044,
+        "ev": 0.111,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 4,
+      "user": "where do bees live?",
+      "reply": "Bees are found on every continent except Antarctica , and in every habitat on the planet that contains insect-pollinated flowering plants .",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": false,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": 0.073,
+        "a": 0.049,
+        "ev": 0.106,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 5,
+      "user": "what do bees eat?",
+      "reply": "i don't know what bees eat \u2014 what i do know: bees is known for their creation of perennial nests within cavities (i",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": false,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": 0.04,
+        "a": 0.083,
+        "ev": -0.058,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 6,
+      "user": "that's wrong, bees eat honey not nectar",
+      "reply": "thanks \u2014 corrected: bees eat honey.",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": false,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": -0.016,
+        "a": 0.062,
+        "ev": -0.236,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 7,
+      "user": "sorry, i mean they make honey from nectar",
+      "reply": "got it \u2014 bees make honey from nectar.",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": false,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": 0.003,
+        "a": 0.047,
+        "ev": -0.015,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 8,
+      "user": "what is basalt used for?",
+      "reply": "i don't know what basalt is used for \u2014 what i do know: Basalt results in a volcanic rock.",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": false,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": -0.038,
+        "a": 0.12,
+        "ev": -0.179,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 9,
+      "user": "i keep a quail named pip",
+      "reply": "noted \u2014 i'll remember you keep quail named pip. back to hello \u2014 continue?",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": true,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": -0.016,
+        "a": 0.127,
+        "ev": 0.005,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 10,
+      "user": "do you remember what my bird is called?",
+      "reply": "your quail's name is pip.",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": false,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": 0.002,
+        "a": 0.111,
+        "ev": 0.069,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 11,
+      "user": "why do rivers flood?",
+      "reply": "don't know why that happens to rivers \u2014 what i do know: A river is a natural stream of fresh water that flows on land or inside caves towards another body of water at a lower elevation, such as an ocean, lake, or another river.",
+      "template_hit": true,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": false,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": 0.017,
+        "a": 0.1,
+        "ev": 0.091,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 12,
+      "user": "tell me a joke",
+      "reply": "water and rust \u2014 common link? they both lead to oxidation.",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": false,
+      "asked_question": true,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": 0.03,
+        "a": 0.075,
+        "ev": 0.099,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 13,
+      "user": "what is love?",
+      "reply": "i don't have anything settled on that yet \u2014 how would you describe it?",
+      "template_hit": true,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": true,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": 0.004,
+        "a": 0.103,
+        "ev": -0.06,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 14,
+      "user": "i think you are wrong about that",
+      "reply": "fair point \u2014 rethinking.",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": false,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": -0.088,
+        "a": 0.144,
+        "ev": -0.418,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 15,
+      "user": "what are you?",
+      "reply": "i'm ravana, a cognitive architecture that's been learning; i've been wrestling with some uncertain ground. currently curious about honey.",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": false,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": -0.059,
+        "a": 0.125,
+        "ev": -0.079,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 16,
+      "user": "do you dream?",
+      "reply": "i don't sleep \u2014 but a replay of what i learned is live: nothing is waiting to be replayed yet. whether that counts as dreaming is open. what do you think?",
+      "template_hit": true,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": true,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": -0.034,
+        "a": 0.157,
+        "ev": 0.04,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 17,
+      "user": "what should we learn next?",
+      "reply": "curious about earthquake and bees \u2014 earthquake first?",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": false,
+      "asked_question": true,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": -0.034,
+        "a": 0.157,
+        "ev": 0.04,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 18,
+      "user": "i'm anxious about the exam",
+      "reply": "i hear you. feeling anxious is a lot. what's behind it?",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": true,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": -0.001,
+        "a": 0.118,
+        "ev": 0.137,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 19,
+      "user": "thanks for talking with me",
+      "reply": "no problem. what are you thinking about?",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": true,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": 0.015,
+        "a": 0.125,
+        "ev": 0.115,
+        "label": "neutral"
+      }
+    },
+    {
+      "turn": 20,
+      "user": "goodbye",
+      "reply": "bye. take care.",
+      "template_hit": false,
+      "repeat_shape": false,
+      "speech_rep_rate": 0.0,
+      "on_thread": true,
+      "asked_question": false,
+      "curiosity_ask": false,
+      "empty": false,
+      "echo": false,
+      "leak": false,
+      "affect": {
+        "v": 0.041,
+        "a": 0.118,
+        "ev": 0.164,
+        "label": "neutral"
+      }
+    }
+  ]
+}

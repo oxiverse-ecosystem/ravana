@@ -1,0 +1,22 @@
+{
+  "benchmark": "probe_gates_paired",
+  "date": "2026-12-24",
+  "n_labelled": 408,
+  "precision_before": 0.674,
+  "G1_precision_kept": 0.803,
+  "G1_CI": [0.752, 0.845],
+  "G1_pass": true,
+  "prior_G1_precision_kept": 0.715,
+  "delta_G1": 0.088,
+  "G2_recall": 0.815,
+  "G2_pass": true,
+  "G3_mcnemar_p": 0.0,
+  "G3_pass": true,
+  "measure_all_fast": {
+    "pbe": "8/3 PASS",
+    "transitions": "10/8 PASS",
+    "gates": "0.803/0.8 PASS",
+    "failed": []
+  },
+  "repro": "uv run python scripts/probe_gates_paired.py; uv run python scripts/measure_all.py"
+}
