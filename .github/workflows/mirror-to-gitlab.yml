@@ -11,30 +11,9 @@ concurrency:
 
 jobs:
   mirror:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Push mirror to GitLab
-        env:
-          GITLAB_SSH_KEY: ${{ secrets.GITLAB_MIRROR_SSH_KEY }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO_NAME: ${{ github.event.repository.name }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.ssh
-          printf '%s\n' "$GITLAB_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -H gitlab.com >> ~/.ssh/known_hosts 2>/dev/null
-          printf 'protocol=https\nhost=github.com\nusername=x-access-token\npassword=%s\n\n' "$GH_TOKEN" > ~/.git-credentials
-          git config --global credential.helper 'store --file=$HOME/.git-credentials'
-          git clone --bare "https://github.com/${{ github.repository }}.git" repo.git
-          cd repo.git
-          # LFS objects before refs: GitLab rejects refs when they're missing.
-          if git lfs ls-files | grep -q .; then
-            git lfs fetch --all origin
-            git lfs push --all "git@gitlab.com:oxiverse/${REPO_NAME}.git"
-          fi
-          # Only branches and tags: GitHub's refs/pull/* are rejected by GitLab.
-          git push --prune "git@gitlab.com:oxiverse/${REPO_NAME}.git" \
-            "+refs/heads/*:refs/heads/*" "+refs/tags/*:refs/tags/*"
+    uses: oxiverse-ecosystem/mirror-workflows/.github/workflows/mirror-to-gitlab.yml@main
+    secrets:
+      GITLAB_MIRROR_SSH_KEY: ${{ secrets.GITLAB_MIRROR_SSH_KEY }}
+    with:
+      repo_slug: ${{ github.repository }}
+      repo_name: ${{ github.event.repository.name }}
