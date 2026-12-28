@@ -14,7 +14,7 @@ jobs:
     uses: oxiverse-ecosystem/mirror-workflows/.github/workflows/mirror-to-gitlab.yml@main
     secrets:
       GITLAB_MIRROR_SSH_KEY: ${{ secrets.GITLAB_MIRROR_SSH_KEY }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
     with:
       repo_slug: ${{ github.repository }}
       repo_name: ${{ github.event.repository.name }}
