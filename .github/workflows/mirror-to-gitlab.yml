@@ -12,9 +12,7 @@ concurrency:
 jobs:
   mirror:
     uses: oxiverse-ecosystem/mirror-workflows/.github/workflows/mirror-to-gitlab.yml@main
-    secrets:
-      GITLAB_MIRROR_SSH_KEY: ${{ secrets.GITLAB_MIRROR_SSH_KEY }}
-      GH_SSH_KEY: ${{ secrets.GH_SSH_KEY }}
+    secrets: inherit
     with:
       repo_slug: ${{ github.repository }}
       repo_name: ${{ github.event.repository.name }}
