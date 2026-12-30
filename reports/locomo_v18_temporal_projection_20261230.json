@@ -1,0 +1,140 @@
+{
+  "date": "2026-12-30",
+  "benchmark": "LoCoMo (ACL 2024, conv0, n=154, seed=42, RAVANA_OFFLINE=1)",
+  "snapshot_dir": "scratch/locomo_snap_v18_fresh",
+  "final_trace": "reports\\traces\\20261230_v18_full_inproc\\cases.jsonl",
+  "comparison_trace": "reports\\traces\\20261230_v17_full_inproc\\cases.jsonl",
+  "research_docs": [
+    "docs/RESEARCH_EVENT_REASON_BINDING.md"
+  ],
+  "pre_registered": "pre_registered/relational_slot_qud.json",
+  "overall": {
+    "n": 154,
+    "exact_count": 96,
+    "exact": 0.6233766233766234,
+    "exact_ci95_wilson": [
+      0.5447,
+      0.696
+    ],
+    "strict": 0.5974025974025974,
+    "normalized": 0.6103896103896104,
+    "f1": 0.5454696362128357,
+    "set_item_recall": 0.49509803921568624,
+    "set_item_recall_n": 17,
+    "by_category": {
+      "1": {
+        "n": 32,
+        "exact": 0.4375,
+        "f1": 0.5034844377114114
+      },
+      "2": {
+        "n": 37,
+        "exact": 1.0,
+        "f1": 0.6096642096642096
+      },
+      "3": {
+        "n": 13,
+        "exact": 0.46153846153846156,
+        "f1": 0.2708150111996266
+      },
+      "4": {
+        "n": 70,
+        "exact": 0.5285714285714286,
+        "f1": 0.5687521580977232
+      },
+      "5": {
+        "n": 2,
+        "exact": 1.0,
+        "f1": 1.0
+      }
+    },
+    "v17_exact_count": 89,
+    "v17_exact": 0.577922077922078,
+    "v17_f1": 0.5130195407153674,
+    "v17_set_item_recall": 0.4264705882352941
+  },
+  "by_category": {
+    "1": {
+      "n": 32,
+      "v17_exact": 0.375,
+      "v18_exact": 0.4375,
+      "v17_f1": 0.4355463633588634,
+      "v18_f1": 0.5034844377114114
+    },
+    "2": {
+      "n": 37,
+      "v17_exact": 0.9459459459459459,
+      "v18_exact": 1.0,
+      "v17_f1": 0.5787761787761788,
+      "v18_f1": 0.6096642096642096
+    },
+    "3": {
+      "n": 13,
+      "v17_exact": 0.46153846153846156,
+      "v18_exact": 0.46153846153846156,
+      "v17_f1": 0.2708150111996266,
+      "v18_f1": 0.2708150111996266
+    },
+    "4": {
+      "n": 70,
+      "v17_exact": 0.4857142857142857,
+      "v18_exact": 0.5285714285714286,
+      "v17_f1": 0.5447458840338454,
+      "v18_f1": 0.5687521580977232
+    },
+    "5": {
+      "n": 2,
+      "v17_exact": 1.0,
+      "v18_exact": 1.0,
+      "v17_f1": 1.0,
+      "v18_f1": 1.0
+    }
+  },
+  "vs_v17": {
+    "exact_delta": 0.045454545454545414,
+    "f1_delta": 0.032450095497468356,
+    "recovered": [
+      "conv0_q110",
+      "conv0_q129",
+      "conv0_q50",
+      "conv0_q6",
+      "conv0_q61",
+      "conv0_q62",
+      "conv0_q95"
+    ],
+    "lost": [],
+    "f1_decreases": [
+      {
+        "case_id": "conv0_q131",
+        "old": 1.0,
+        "new": 0.12903225806451613
+      },
+      {
+        "case_id": "conv0_q24",
+        "old": 0.6666666666666666,
+        "new": 0.2105263157894737
+      },
+      {
+        "case_id": "conv0_q71",
+        "old": 0.33333333333333337,
+        "new": 0.3
+      }
+    ]
+  },
+  "mechanisms": [
+    "Temporal grain realization in _format_temporal_anchor_answer: weekend-day sources realize the Sunday endpoint, while generic last-weekend sources keep the weekend label.",
+    "Joint-event year anchoring in _answer_temporal_recall: same-sentence collective actor + last/previous year event resolves the event year.",
+    "Minimal NP projection in dense_semantic.spacy_wh_project: WordNet-expanded predicate matching, compound+head NP with indefinite article."
+  ],
+  "verification": {
+    "targeted_pytest": "25 passed in 86.57s",
+    "chat_probe": {
+      "template": 3,
+      "repeat_shape": 0,
+      "thread_cont": 0.95,
+      "leak": 0
+    },
+    "template_audit": "authored prose 614/61254 literals = 1.0%"
+  },
+  "repro": "RAVANA_OFFLINE=1 uv run python scripts/locomo_replay.py --ingest --data-dir scratch/locomo_snap_v18_fresh --resource-manifest reports/locomo_resources_v2.manifest.json; RAVANA_OFFLINE=1 RAVANA_SILENT=1 uv run python scripts/locomo_replay.py --ask --all --inproc --data-dir scratch/locomo_snap_v18_fresh --out reports/traces/20261230_v18_full_inproc/cases.jsonl --regression-from reports/traces/20261230_v17_full_inproc/cases.jsonl"
+}
