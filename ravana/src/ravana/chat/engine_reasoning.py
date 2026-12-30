@@ -1711,6 +1711,22 @@ class ReasoningMixin:
                                 f"{_wk.group(1)} weekends before {sess_str}.")
                 if 1 <= _delta <= 6:
                     if dt.weekday() >= 5:
+                        # If the source named a weekend day (e.g. "last
+                        # Saturday") rather than the generic "weekend",
+                        # realize the closed weekend interval by its Sunday
+                        # endpoint (Friedman 1993). A source that said
+                        # "last weekend" keeps the weekend label.
+                        _src_now = (source_text or "").lower()
+                        if (re.search(r"\b(?:sun(?:day)?|sat(?:urday)?)\b",
+                                      _src_now)
+                                and not re.search(r"\bweekend\b", _src_now)):
+                            _wkday = dt
+                            if dt.weekday() == 5:
+                                from datetime import timedelta as _td_anchor
+                                _wkday = dt + _td_anchor(days=1)
+                            _wd = _wkday.strftime('%A').lower()
+                            return (_mentioned + " — "
+                                    f"the {_wd} before {sess_str}.")
                         return (_mentioned + " — "
                                 f"the weekend before {sess_str}.")
                     _wd = dt.strftime('%A').lower()
@@ -1896,7 +1912,7 @@ class ReasoningMixin:
                         _rexact, _rsem = _text_cue_parts(_ep_cues, _rtxt)
                         if _rexact == 0 and _rsem == 0:
                             continue
-                        _rwe = 1 if (_joint_action and re.search(r"\b(?:we|us|our|together|both)\b", _rtxt, re.I)) else 0
+                        _rwe = 1 if (_joint_action and re.search(r"\b(?:we|us|together|both)\b", _rtxt, re.I)) else 0
                         _rexp = 1 if (_rsd is not None
                                       and hasattr(_rsd, "month")
                                       and _rd != _rsd) else 0
@@ -1906,6 +1922,38 @@ class ReasoningMixin:
                             _ep_best = (_rkey, _rd, _rsd, _rtxt)
             except Exception:
                 _ep_best = None
+
+        # Joint-event year anchoring (Friedman 1993 mental time; Johnson 1993
+        # source monitoring): when a "when" question names a joint action and
+        # two participants, a record that binds the collective actor ("we") to
+        # the event in the SAME sentence and states year granularity ("last
+        # year") supplies the event's year directly. This preserves the
+        # event's own temporal grain instead of letting a later, more precise
+        # solo episode override it with a week/day anchor.
+        if (_joint_action and _plain_when and len(_q_speakers) >= 2
+                and not _q_mon and not _q_yr
+                and not re.search(r"\bhow\s+long\b", ql)):
+            try:
+                from ..core.event_time import content_lemmas as _cl_y
+                for _ry in _records:
+                    _rsdy = _ry.get("session_date")
+                    _rtxty = _ry.get("text") or ""
+                    if _rsdy is None or not _rtxty:
+                        continue
+                    _spky = str(_ry.get("said_by") or "").strip().lower()
+                    if _q_speakers and _spky and _spky not in _q_speakers:
+                        continue
+                    for _senty in re.split(r"(?<=[.!?])\s+", _rtxty):
+                        if not re.search(r"\b(?:last|previous)\s+year\b",
+                                         _senty, re.I):
+                            continue
+                        if not re.search(r"\b(?:we|us|together|both)\b",
+                                         _senty, re.I):
+                            continue
+                        if _text_cue_parts(_ep_cues, _senty)[0] >= 1:
+                            return str(int(_rsdy.year) - 1)
+            except Exception:
+                pass
 
         # Explicitly stated durations in episodic facts ("I've known these
         # friends for 4 years") answer a `how long has/have ...` question
@@ -2140,7 +2188,7 @@ class ReasoningMixin:
                    if not _neg_joint.search(getattr(f, "object", "") or "")]
             if _jf:
                 facts = _jf
-            _we_re = re.compile(r"\b(?:we|us|our|together|both)\b", re.I)
+            _we_re = re.compile(r"\b(?:we|us|together|both)\b", re.I)
             _jf_we = [f for f in facts if _we_re.search(getattr(f, "object", "") or "")]
             if _jf_we:
                 facts = _jf_we

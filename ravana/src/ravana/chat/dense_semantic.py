@@ -283,11 +283,42 @@ def spacy_wh_project(question: str, ans_text: str) -> str:
                             return span
 
     # 2. If question has a lexical verb, project its `dobj`/`attr`/`pobj`
+    def _verb_matches(lemma: str) -> bool:
+        if lemma in q_verbs:
+            return True
+        try:
+            from ravana.chat.participant_recall import _wn_related_terms
+            return any(_wn_related_terms(qv, {lemma}) for qv in q_verbs)
+        except Exception:
+            return False
+
+    def _minimal_np(tok):
+        """Content noun phrase: compound modifiers + head, indefinite article.
+
+        Formulator-level NP realization (Levelt 1989; Bock & Levelt 1994):
+        keep the head noun and its nominal compound modifiers, drop evaluative
+        adjectives and trailing PPs; realize a singular count noun with the
+        indefinite article. Applied only when the NP has a compound modifier,
+        so simple objects are left unchanged.
+        """
+        comps = [c for c in tok.children
+                 if c.dep_ in ("compound", "nmod") and c.pos_ in ("NOUN", "PROPN")]
+        if not comps:
+            return ""
+        parts = sorted(comps + [tok], key=lambda t: t.i)
+        phrase = " ".join(t.text for t in parts).strip(" .!?,;:")
+        if tok.tag_ == "NN":
+            phrase = "a " + phrase
+        return phrase if 1 <= len(phrase.split()) <= 6 else ""
+
     if q_verbs:
         for tok in a_doc:
-            if tok.pos_ == "VERB" and tok.lemma_.lower() in q_verbs:
+            if tok.pos_ == "VERB" and _verb_matches(tok.lemma_.lower()):
                 for ch in tok.children:
                     if ch.dep_ in ("dobj", "attr", "oprd") and ch.pos_ in ("NOUN", "PROPN"):
+                        _mnp = _minimal_np(ch)
+                        if _mnp:
+                            return _mnp
                         # Keep compact NP without trailing relative/adverbial clauses
                         end_i = ch.right_edge.i + 1
                         for sub in ch.subtree:
@@ -299,6 +330,9 @@ def spacy_wh_project(question: str, ans_text: str) -> str:
                     if ch.dep_ == "prep" and ch.text.lower() in {"of", "to", "across", "into", "about"}:
                         for pobj in ch.children:
                             if pobj.dep_ == "pobj" and pobj.pos_ in ("NOUN", "PROPN"):
+                                _mnp = _minimal_np(pobj)
+                                if _mnp:
+                                    return _mnp
                                 end_i = pobj.right_edge.i + 1
                                 for sub in pobj.subtree:
                                     if sub.i > pobj.i and sub.dep_ in ("relcl", "advcl"):

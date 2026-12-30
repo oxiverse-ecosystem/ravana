@@ -601,3 +601,53 @@ it. Artifact-head/classifier questions keep the full caption.
 and q139 ("what painting / what kind of painting") must retain full captions;
 if a creation question genuinely asks for the medium/artifact, projection must
 not strip it.
+
+## Temporal Grain and Joint-Event Year Anchoring (q6, q50)
+
+**Mechanism.** Event time is encoded at the granularity used in the original
+episode, and retrieval should preserve that grain rather than overwrite it with
+a nearby session anchor (Friedman 1993, *Psychological Review* 100:43-57).
+Two consequences: (a) a weekend-day expression is realized as a weekday name
+(the Sunday endpoint of that closed weekend), while a source that only says
+"last weekend" keeps the weekend label; (b) a joint action ("together") that a
+speaker reports as "last year" anchors to the resolved event year, not to a
+later solo event with a week-level date (Johnson 1993 source monitoring,
+*Psychological Bulletin* 114:3-28).
+
+**Computation.** In `_format_temporal_anchor_answer`, for a 1-6 day gap where
+the resolved event falls on a weekend: if the source text names Saturday or
+Sunday but not the generic word "weekend", resolve Saturday to the next day
+(Sunday) and realize `<weekday> before <session date>`; otherwise keep
+"weekend before". In `_answer_temporal_recall`, when the question is a plain
+"when" question with a joint-action cue and at least two named participants,
+scan episodic sentences for a same-sentence collective subject (`we/us/
+together/both`) and a year-granularity phrase (`last/previous year`) matching
+at least one query event lemma; return `session_date.year - 1`.
+
+**Falsifier.** Any baseline-correct temporal answer that uses a Saturday/Sunday
+event with a source saying only "last weekend" must keep its weekend wording.
+Any joint "when" question whose matching event actually occurred in the cited
+session year (not the previous year) must fail this rule and be corrected.
+
+## Minimal NP Projection for What-Object Answers
+
+**Mechanism.** In the formulator, a WH-object answer should be the minimal
+noun phrase that satisfies the queried predicate and answer type, not the
+entire episodic clause (Levelt 1989, *Speaking: From Intention to
+Articulation*; Bock & Levelt 1994). Semantic verb access can cross a
+paraphrase (e.g. "find" -> "come across") through the lexical-semantic
+network; content-bearing nominal compounds are retained while evaluative
+adjectives and trailing PPs are dropped, and a singular count noun is realized
+with an indefinite article.
+
+**Computation.** In `dense_semantic.spacy_wh_project`, expand WH predicate
+matching with the existing WordNet relation (`_wn_related_terms`). When the
+matched verb's object (or prep object) has nominal compound modifiers, build
+`<article> <compound...> <head>` (indefinite for singular common nouns) and
+return it if it is at most 6 words; otherwise keep the existing clause-level
+projection.
+
+**Falsifier.** q129 should project to `a rainbow sidewalk` and improve F1;
+short or non-compound answers (q138 and other exact anchors) must remain
+unchanged. If a correct answer that needs its modifier or PP to satisfy the
+question is stripped, the compound-only restriction is too aggressive.

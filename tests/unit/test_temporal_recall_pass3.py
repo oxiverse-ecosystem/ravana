@@ -152,3 +152,46 @@ def test_explicit_event_time_beats_wordnet_neighbour_on_exact_tie():
         "caroline")
     assert out is not None
     assert "28 September 2023" in out
+
+
+def test_weekday_source_realizes_sunday_weekend_endpoint():
+    sess = datetime(2023, 5, 25, 13, 14)
+    f = _fact("I ran a charity race for mental health last Saturday.",
+              "melanie", datetime(2023, 5, 20), sess)
+    host = _Host([f])
+    host._current_session_date = sess
+    out = host._answer_temporal_recall(
+        "When did Melanie run a charity race?", "melanie")
+    assert out is not None
+    assert "sunday before 25 may 2023" in out.lower()
+
+
+def test_last_weekend_source_keeps_weekend_label():
+    sess = datetime(2023, 7, 17, 14, 31)
+    f = _fact("Last weekend I joined a mentorship program.",
+              "caroline", datetime(2023, 7, 15), sess)
+    host = _Host([f])
+    host._current_session_date = sess
+    out = host._answer_temporal_recall(
+        "When did Caroline join a mentorship program?", "caroline")
+    assert out is not None
+    assert "weekend before 17 july 2023" in out.lower()
+
+
+def test_joint_last_year_event_returns_event_year():
+    sess = datetime(2023, 7, 3, 13, 36)
+    fact = _fact("Last week I went to an LGBTQ+ pride parade.",
+                 "caroline", datetime(2023, 6, 26), sess)
+    other = _fact("I am Caroline's friend.", "melanie", None, sess)
+    ep = {
+        "text": "Caroline: We had a blast last year at the Pride fest.",
+        "said_by": "caroline",
+        "session_date": datetime(2023, 8, 17, 13, 50),
+        "event_date": datetime(2022, 8, 17, 13, 50),
+    }
+    host = _Host([fact, other], episodes=[ep])
+    host._current_session_date = sess
+    out = host._answer_temporal_recall(
+        "When did Caroline and Melanie go to a pride festival together?",
+        "caroline")
+    assert out == "2022"
