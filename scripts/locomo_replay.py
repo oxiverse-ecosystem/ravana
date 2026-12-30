@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import copy
 import json
 import os
 import pickle
@@ -78,8 +79,14 @@ def build_utterances(sample):
             spk = turn.get("speaker", "")
             txt = turn.get("text", "")
             cap = (turn.get("blip_caption") or "").strip()
+            query = (turn.get("query") or "").strip()
             if txt:
-                utter.append(f"{spk}: [image: {cap}] {txt}" if cap else f"{spk}: {txt}")
+                markers = ""
+                if cap:
+                    markers += f"[image: {cap}] "
+                if query:
+                    markers += f"[query: {query}] "
+                utter.append(f"{spk}: {markers}{txt}" if markers else f"{spk}: {txt}")
         n += 1
     return utter
 
@@ -249,6 +256,22 @@ def load_snapshot(data_dir: str):
     return snap
 
 
+def _reattach_index_vectors(engine, idx):
+    """Re-bind a (possibly deep-copied) participant index to the live engine's
+    GloVe callable and clear vector-keyed caches.  A deepcopy of a bound method
+    silently binds the copied engine instead of the query engine; __getstate__
+    strips the callable entirely.  Both failures leave dense semantics inactive."""
+    if idx is None:
+        return idx
+    vf = getattr(engine, "_glove_vector", None)
+    if vf is not None:
+        idx.vector_fn = vf
+    for attr in ("_dense_cache", "_sent_cache"):
+        if not isinstance(getattr(idx, attr, None), dict):
+            setattr(idx, attr, {})
+    return idx
+
+
 def load_engine(data_dir: str):
     snap = load_snapshot(data_dir)
     from scripts.evaluation_isolation import prepare_isolation
@@ -258,6 +281,10 @@ def load_engine(data_dir: str):
     engine.turn_count = st["turn_count"]
     if st.get("index") is not None:
         engine._participant_recall_idx = st["index"]
+        # __getstate__ strips the callable during pickling; the live engine
+        # contract attaches _glove_vector in _participant_recall_index().
+        # Without this, replay silently loses all distributional semantics.
+        _reattach_index_vectors(engine, engine._participant_recall_idx)
     if st.get("buffer") is not None and hasattr(engine, "hippocampal_buffer"):
         engine.hippocampal_buffer = st["buffer"]
     engine._episodic_transcript = list(st["transcript"])
@@ -348,16 +375,18 @@ def do_ask(data_dir: str, args) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     if any(p.exists() for p in (out, out.parent / "meta.json", out.parent / "summary.json")):
         raise FileExistsError(f"use a fresh trace directory: {out.parent}")
+    inproc = getattr(args, "inproc", False)
     metadata = {
         "bench": "locomo-replay", "argv": sys.argv, "seed": 42,
         "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=_ROOT, text=True).strip(),
         "git_status": subprocess.check_output(["git", "status", "--porcelain"], cwd=_ROOT, text=True),
         "env": {k: v for k, v in os.environ.items() if k.startswith("RAVANA_")},
-        "protocol": "local-legacy-conv0-v1", "query_isolation": "fresh-process-and-store-per-case"}
+        "protocol": "local-legacy-conv0-v1",
+        "query_isolation": "in-process-deepcopy-per-case" if inproc else "fresh-process-and-store-per-case"}
     _write_json(out.parent / "meta.json", metadata)
     worker = getattr(args, "worker", False)
     try:
-        if worker:
+        if worker or inproc:
             engine, snap = load_engine(data_dir)
         else:
             snap = load_snapshot(data_dir)
@@ -379,7 +408,33 @@ def do_ask(data_dir: str, args) -> int:
         _write_json(out.parent / "summary.json", {**summarize(rows), "status": "running"})
         try:
             for cid, qa in cases:
-                row = _ask_row(engine, cid, qa) if worker else isolated_row(data_dir, cid)
+                if inproc:
+                    st = snap["stores"]
+                    engine.turn_count = st["turn_count"]
+                    if st.get("index") is not None:
+                        # Detach any bound vector callable before copying so
+                        # deepcopy never clones the engine through a method;
+                        # bind the live callable afterwards.
+                        _src_idx = st["index"]
+                        _saved_vf = getattr(_src_idx, "vector_fn", None)
+                        try:
+                            if hasattr(_src_idx, "vector_fn"):
+                                _src_idx.vector_fn = None
+                            _idx_copy = copy.deepcopy(_src_idx)
+                        finally:
+                            if hasattr(_src_idx, "vector_fn"):
+                                _src_idx.vector_fn = _saved_vf
+                        engine._participant_recall_idx = _reattach_index_vectors(engine, _idx_copy)
+                    if st.get("buffer") is not None and hasattr(engine, "hippocampal_buffer"):
+                        engine.hippocampal_buffer = copy.deepcopy(st["buffer"])
+                    engine._episodic_transcript = list(st["transcript"])
+                    if st.get("episodic_indexer") is not None:
+                        engine._episodic_indexer = copy.deepcopy(st["episodic_indexer"])
+                    row = _ask_row(engine, cid, qa)
+                elif worker:
+                    row = _ask_row(engine, cid, qa)
+                else:
+                    row = isolated_row(data_dir, cid)
                 fh.write(json.dumps(row, ensure_ascii=False) + "\n")
                 fh.flush()
                 os.fsync(fh.fileno())
@@ -446,6 +501,7 @@ def main() -> int:
     ap.add_argument("--low-f1", type=float, default=0.5)
     ap.add_argument("--case-id", default="", help="single-case worker selection")
     ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--inproc", action="store_true", help="fast single-process replay with deepcopy per-case store isolation")
     ap.add_argument("--resource-manifest", default="", help="JSON list of semantic-resource paths used at ingest")
     ap.add_argument("--freeze-to", default="", help="copy freshly ingested stores before direct-reference queries")
     ap.add_argument("--reference-out", default="", help="trace for one first query on the actual ingestion engine")

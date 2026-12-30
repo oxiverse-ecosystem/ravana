@@ -91,8 +91,17 @@ def ensure_record_embeddings(
     texts = []
     for r in missing:
         cap = (r.get("caption") or "").strip()
+        query = (r.get("query") or "").strip()
         txt = (r.get("text") or "").strip()
-        texts.append(f"[image: {cap}] {txt}" if cap else txt)
+        # Bind image caption and Gemma visual query into the same multimodal
+        # situation-model proposition as the spoken turn (Zwaan & Radvansky
+        # 1998; Clark 1996).
+        marks = ""
+        if cap:
+            marks += f"[image: {cap}] "
+        if query:
+            marks += f"[query: {query}] "
+        texts.append(f"{marks}{txt}" if marks else txt)
     vecs = encode_texts(texts)
     if vecs is None:
         return None
@@ -346,11 +355,18 @@ def rerank_records_by_sentence(
             continue
         txt = (rec.get("text") or "").strip()
         cap = (rec.get("caption") or "").strip()
+        query = (rec.get("query") or "").strip()
         ctx = [t.strip() for _, t in (rec.get("ctx_texts") or ()) if t and t.strip()]
         is_qud = bool(rec.get("ctx_qud")) and bool(ctx)
         ow_w = 0.70 if (owner and rec.get("owner") != owner) else 1.0
+        _vis = ""
         if cap:
-            probes.append(cap)
+            _vis += f"[image: {cap}] "
+        if query:
+            _vis += f"[query: {query}] "
+        _vis = _vis.strip()
+        if _vis:
+            probes.append(_vis)
             probe_meta.append((idx, ow_w))
         sents = [c.strip() for c in split_fn(txt) if c and c.strip() and not is_q_fn(c)]
         if not sents and txt:
@@ -358,6 +374,9 @@ def rerank_records_by_sentence(
         for s_txt in sents:
             probes.append(s_txt)
             probe_meta.append((idx, ow_w))
+            if _vis:
+                probes.append(f"{_vis} {s_txt}")
+                probe_meta.append((idx, 0.95 * ow_w))
             if is_qud:
                 probes.append(f"{ctx[-1]} {s_txt}")
                 probe_meta.append((idx, 0.90 * ow_w))
@@ -383,6 +402,67 @@ def rerank_records_by_sentence(
     reranked.sort(key=lambda x: (-x[0], x[2]))
     out = [(sc, tlen, rec) for _, sc, tlen, rec in reranked] + tail
     return out
+
+
+_DISC_ANAPHOR_SUBJ_RE = re.compile(
+    r"^\s*(?:(?:thanks|thank you|yeah|yes|well|oh|actually|so|and|but),?\s+(?:[A-Z][a-z]+,?\s+)?)?"
+    r"(it|that|this|those|these|they)\b",
+    re.I,
+)
+_DISC_ANAPHOR_OBJ_RE = re.compile(
+    r"\b(?:with|about|from|for|of|on|in|by)\s+(it|that|this|those|these|them)\b",
+    re.I,
+)
+_QUOTED_TITLE_RE = re.compile(r'["“]([^"”]{2,60})["”]')
+_QUD_NP_RE = re.compile(
+    r"\b(?:for|about|with|of|on)\s+((?:all\s+(?:the\s+)?|the\s+|a\s+|an\s+|your\s+|their\s+|my\s+)?"
+    r"[a-z][a-z\s,'-]{2,45}?)(?:\s*[?!.]|\s+(?:to|that|which|who|when|where|in|on|at)\b|$)",
+    re.I,
+)
+_PRON_ONLY = frozenset({"it", "its", "that", "this", "those", "these", "them", "they", "you", "me", "us"})
+
+
+def resolve_qud_anaphor_clause(clause: str, ctx_texts: Sequence[str]) -> str:
+    """Resolve a leading/prepositional discourse anaphor from 1-2 turn QUD context.
+
+    Grounded in Centering Theory (Grosz et al. 1995) and QUD (Roberts 2012):
+    when an answer clause relies on a closed-class anaphor (`it`, `those`, `that`),
+    bind it to the salient quoted title or prepositional NP in the immediately
+    preceding 1-2 context turns. Returns ``""`` if no resolution applies.
+    """
+    cl = (clause or "").strip()
+    if not cl or not ctx_texts:
+        return ""
+    m_obj = _DISC_ANAPHOR_OBJ_RE.search(cl)
+    m_subj = _DISC_ANAPHOR_SUBJ_RE.match(cl)
+    if not m_obj and not m_subj:
+        return ""
+    ant = ""
+    for turn in reversed(ctx_texts[-2:]):
+        t = (turn or "").strip()
+        if not t:
+            continue
+        qm = _QUOTED_TITLE_RE.search(t)
+        if qm:
+            ant = qm.group(1).strip()
+            break
+        for nm in _QUD_NP_RE.finditer(t):
+            cand = nm.group(1).strip(" ,.!?")
+            words = [w.lower() for w in cand.split()]
+            if words and words[-1] not in _PRON_ONLY and len(words) <= 6:
+                ant = cand
+                break
+        if ant:
+            break
+    if not ant:
+        return ""
+    if m_obj:
+        pron = m_obj.group(1)
+        start, end = m_obj.span(1)
+        return cl[:start] + ant + cl[end:]
+    pron = m_subj.group(1)
+    start, end = m_subj.span(1)
+    return cl[:start] + ant + cl[end:]
 
 
 def sentence_pool_search(
@@ -420,32 +500,41 @@ def sentence_pool_search(
     missing_recs = [r for r in pool if id(r) not in cache]
     if missing_recs:
         all_probes: List[str] = []
-        meta: List[tuple] = []  # (rec_id, display_clause, is_ctx_probe, is_cap)
+        meta: List[tuple] = []  # (rec_id, display_clause, probe_text, is_ctx_probe, is_cap)
         for r in missing_recs:
             rid = id(r)
             cache[rid] = []
             txt = (r.get("text") or "").strip()
             cap = (r.get("caption") or "").strip()
+            query = (r.get("query") or "").strip()
             ctx = [t.strip() for _, t in (r.get("ctx_texts") or ()) if t and t.strip()]
             prev_q = ctx[-1] if (r.get("ctx_qud") and ctx) else ""
-            if cap:
+            if cap or query:
                 cap_probe = _cap_lead_re.sub("", cap).strip() or cap
+                if query:
+                    cap_probe = f"{cap_probe} [query: {query}]".strip()
                 all_probes.append(cap_probe)
-                meta.append((rid, cap, False, True))
+                meta.append((rid, cap, cap_probe, False, True))
             sents = [c.strip() for c in split_fn(txt) if c and c.strip() and not is_q_fn(c) and not ack_fn(c)]
             if not sents and txt and not ack_fn(txt):
                 sents = [txt]
             for cl in sents:
                 all_probes.append(cl)
-                meta.append((rid, cl, False, False))
-                if prev_q:
-                    all_probes.append(f"{prev_q} {cl}")
-                    meta.append((rid, cl, True, False))
+                meta.append((rid, cl, cl, False, False))
+                resolved_cl = resolve_qud_anaphor_clause(cl, ctx) if prev_q else ""
+                if resolved_cl:
+                    q_probe = f"{prev_q} {resolved_cl}" if len(prev_q) <= 140 else resolved_cl
+                    all_probes.append(q_probe)
+                    meta.append((rid, cl, q_probe, True, False))
+                elif prev_q:
+                    q_probe = f"{prev_q} {cl}"
+                    all_probes.append(q_probe)
+                    meta.append((rid, cl, q_probe, True, False))
         if all_probes:
             vecs = encode_texts(all_probes)
             if vecs is not None:
-                for (rid, disp, is_qud, is_cap), vec in zip(meta, vecs):
-                    cache[rid].append((disp, is_qud, is_cap, vec))
+                for (rid, disp, probe_txt, is_qud, is_cap), vec in zip(meta, vecs):
+                    cache[rid].append((disp, probe_txt, is_qud, is_cap, vec))
 
     qv_arr = encode_texts([question])
     if qv_arr is None or len(qv_arr) == 0:
@@ -462,11 +551,11 @@ def sentence_pool_search(
         if not entries:
             continue
         ow_w = 0.70 if (owner and r.get("owner") != owner) else 1.0
-        for disp, is_qud, is_cap, vec in entries:
+        for disp, probe_txt, is_qud, is_cap, vec in entries:
             dsim = float(np.dot(qv, vec)) * ow_w * (0.98 if is_qud else 1.0)
             if dsim < min_dsim:
                 continue
-            d_toks = toks_fn(disp)
+            d_toks = toks_fn(probe_txt if is_qud else disp)
             d_stems = {stem_fn(w) for w in d_toks}
             # Compound join check (`road trip` <-> `roadtrip`)
             for a, b in zip(d_toks, d_toks[1:]):

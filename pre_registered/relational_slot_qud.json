@@ -1,0 +1,29 @@
+{
+  "name": "relational_slot_qud",
+  "hypothesis": "If LoCoMo answers are encoded as typed (owner, frame, value) relational slots plus QUD-adjacent question->reply pairs and retrieved by question-to-question cueing with distributional answer-type agreement, then Cat-1 and Cat-4 exact accuracy will increase without regressing Cat-2 or Cat-5.",
+  "primary_metric": "locomo_exact_154",
+  "threshold": {"operator": ">=", "value": 0.610},
+  "secondary_thresholds": {
+    "cat1_exact": {"operator": ">=", "value": 0.500},
+    "cat4_exact": {"operator": ">=", "value": 0.571},
+    "cat2_exact": {"operator": ">=", "value": 0.892},
+    "cat5_exact": {"operator": ">=", "value": 1.000}
+  },
+  "baseline": {
+    "run_dir": "reports/traces/20261228_v9_full_inproc",
+    "exact": 84,
+    "n": 154,
+    "f1": 0.4345103135601071,
+    "repro": "RAVANA_OFFLINE=1 uv run python scripts/locomo_replay.py --ingest --data-dir <fresh> && RAVANA_OFFLINE=1 uv run python scripts/locomo_replay.py --ask --data-dir <fresh> --trace reports/traces/<run>"
+  },
+  "test_type": "behavioral",
+  "negative_controls": [
+    "qud_links_disabled_ablation (F2: must lose >=8 exact, 0 spurious pair regressions)",
+    "distributional_type_gate_disabled (F4: argument spans >=60% of newly correct)",
+    "source_monitoring_unit_tests (F5)"
+  ],
+  "falsifiers": "docs/RESEARCH_RELATIONAL_SLOT_QUD.md section 4 (F1-F5)",
+  "min_seeds": 1,
+  "analysis_plan": "Run the 154-case full LoCoMo replay on a fresh isolated RAVANA_DATA_DIR with --ingest then --ask, compare per-category exact/F1 against the 84/154 baseline, run the QUD-disabled ablation, and inspect the per-case trace for the 17 all-in-evidence misses. Reject if F1-F5 fail even when the headline score rises.",
+  "created": "2026-12-28T10:00IST"
+}

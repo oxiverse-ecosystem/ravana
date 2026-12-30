@@ -10811,9 +10811,10 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             except Exception:
                 _ds = str(_d)
         _cap = getattr(self, "_pending_turn_caption", "") or ""
+        _q = getattr(self, "_pending_turn_query", "") or ""
         _sess = int(getattr(self, "_current_session_num", 0) or 0)
         self._participant_recall_index().add_turn(
-            spk, body, date=_ds, caption=_cap, session=_sess)
+            spk, body, date=_ds, caption=_cap, query=_q, session=_sess)
 
     def _ingest_participant_turn(self, user_input: str) -> None:
         """Register a `Speaker: text` turn in the participant-scoped index.
@@ -10846,7 +10847,9 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
             from ravana.chat.participant_recall import ParticipantRecall
             idx = ParticipantRecall()
             self._participant_recall_idx = idx
-        if getattr(idx, "vector_fn", None) is None and getattr(self, "_glove_vector", None) is not None:
+        _vf = getattr(idx, "vector_fn", None)
+        if getattr(self, "_glove_vector", None) is not None and (
+                _vf is None or getattr(_vf, "__self__", self) is not self):
             idx.vector_fn = self._glove_vector
         return idx
 
@@ -10985,17 +10988,20 @@ class CognitiveChatEngine(WebLearningMixin, GraphMixin, ReasoningMixin, MemoryMi
         # Clark 1996).  Non-visual turns leave this empty.
         if not _compound_sub:
             self._pending_turn_caption = ""
-            # A transcript line may arrive as `Speaker: [image: ...] text`; detect
-            # the marker both at the start and immediately after the speaker label,
-            # then put the speaker label back so downstream ingestion still sees a
-            # clean `Speaker: text` turn (caption is structured metadata, not text).
-            _cap_m = re.match(
-                r"^(?P<prefix>\s*[A-Z][a-z]{1,20}:\s+)?\[image:\s*(?P<cap>.+?)\]\s*(?P<rest>.*)$",
-                user_input or "", re.DOTALL | re.IGNORECASE)
-            if _cap_m:
-                self._pending_turn_caption = _cap_m.group("cap").strip()
-                _prefix = _cap_m.group("prefix") or ""
-                user_input = (_prefix + _cap_m.group("rest").lstrip()).strip()
+            self._pending_turn_query = ""
+            # A transcript line may arrive as `Speaker: [image: ...] [query: ...] text`;
+            # strip both multimodal markers before routers parse the turn, retaining
+            # caption and visual query metadata for the episodic situation model
+            # (Zwaan & Radvansky 1998; Clark 1996).
+            for _mk, _attr in (("image", "_pending_turn_caption"),
+                               ("query", "_pending_turn_query")):
+                _mm = re.match(
+                    rf"^(?P<prefix>\s*[A-Z][a-z]{{1,20}}:\s+)?\[{_mk}:\s*(?P<val>.+?)\]\s*(?P<rest>.*)$",
+                    user_input or "", re.DOTALL | re.IGNORECASE)
+                if _mm:
+                    setattr(self, _attr, _mm.group("val").strip())
+                    _prefix = _mm.group("prefix") or ""
+                    user_input = (_prefix + _mm.group("rest").lstrip()).strip()
             # Reset per-turn participant-record flag (set by wrapper ingestion).
             self._participant_turn_recorded = False
         # Per-turn appraisal flag: cleared here, set by the correction detector.

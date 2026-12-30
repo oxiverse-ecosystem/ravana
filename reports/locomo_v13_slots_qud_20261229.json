@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-29",
+  "benchmark": "LoCoMo (ACL 2024, conv0, n=154, seed=42, RAVANA_OFFLINE=1)",
+  "baseline_trace": "reports/traces/20261228_v10f_full_inproc/cases.jsonl",
+  "intermediate_trace": "reports/traces/20261229_v12_slots_inproc/cases.jsonl",
+  "final_trace": "reports/traces/20261229_v13_full_inproc/cases.jsonl",
+  "snapshot_dir": "scratch/locomo_snap_v13_fresh",
+  "research_docs": [
+    "docs/RESEARCH_RELATIONAL_SLOT_QUD.md",
+    "docs/RESEARCH_SEM_CONSOLIDATION_AND_PCHAIN.md",
+    "docs/PLAN_LOCOMO_GAP.md"
+  ],
+  "pre_registered": "pre_registered/relational_slot_qud.json",
+  "overall": {
+    "n": 154,
+    "baseline_exact": 0.5519,
+    "final_exact": 0.5584,
+    "baseline_exact_count": 85,
+    "final_exact_count": 86,
+    "delta_exact_count": 1,
+    "baseline_strict": 0.5260,
+    "final_strict": 0.5325,
+    "baseline_normalized": 0.5390,
+    "final_normalized": 0.5455,
+    "baseline_f1": 0.4281,
+    "final_f1": 0.4767,
+    "delta_f1": 0.0486,
+    "baseline_set_item_recall": 0.4363,
+    "final_set_item_recall": 0.5294,
+    "delta_set_item_recall": 0.0931,
+    "set_item_recall_n": 17,
+    "exact_ci95_wilson_baseline": [0.4731, 0.6283],
+    "exact_ci95_wilson_final": [0.4795, 0.6345],
+    "recovered_exact": ["conv0_q95"],
+    "lost_exact": [],
+    "f1_decreases": [],
+    "pre_registered_primary_bar": 0.610,
+    "pre_registered_primary_met": false
+  },
+  "by_category": {
+    "1": {"n": 32, "baseline_exact": 0.3125, "final_exact": 0.3125, "baseline_f1": 0.3681, "final_f1": 0.4371},
+    "2": {"n": 37, "baseline_exact": 0.8919, "final_exact": 0.8919, "baseline_f1": 0.5581, "final_f1": 0.5581},
+    "3": {"n": 13, "baseline_exact": 0.4615, "final_exact": 0.4615, "baseline_f1": 0.2708, "final_f1": 0.2708},
+    "4": {"n": 70, "baseline_exact": 0.4857, "final_exact": 0.5000, "baseline_f1": 0.3998, "final_f1": 0.4751},
+    "5": {"n": 2, "baseline_exact": 1.0000, "final_exact": 1.0000, "baseline_f1": 1.0000, "final_f1": 1.0000}
+  },
+  "branch_usage": {
+    "dialogue_slot_fired": 9,
+    "dialogue_slot_exact": 1,
+    "dialogue_slot_mean_f1": 0.6235
+  },
+  "notable_f1_gains": {
+    "conv0_q112": {"old": 0.0952, "new": 1.0000, "exact": true},
+    "conv0_q104": {"old": 0.2500, "new": 1.0000, "exact": false},
+    "conv0_q114": {"old": 0.0000, "new": 0.7368, "exact": false},
+    "conv0_q85": {"old": 0.0000, "new": 0.7097, "exact": false},
+    "conv0_q71": {"old": 0.0000, "new": 0.6667, "exact": false},
+    "conv0_q19": {"old": 0.4444, "new": 1.0000, "exact": false},
+    "conv0_q95": {"old": 0.0000, "new": 0.5455, "exact": true},
+    "conv0_q106": {"old": 0.0000, "new": 0.5455, "exact": false},
+    "conv0_q97": {"old": 0.3922, "new": 0.7407, "exact": false},
+    "conv0_q20": {"old": 0.3333, "new": 0.6667, "exact": false},
+    "conv0_q118": {"old": 0.2143, "new": 0.5455, "exact": false},
+    "conv0_q89": {"old": 0.4211, "new": 0.6667, "exact": false},
+    "conv0_q61": {"old": 0.8000, "new": 1.0000, "exact": false},
+    "conv0_q16": {"old": 0.2857, "new": 0.4444, "exact": false}
+  },
+  "remaining_misses": {
+    "total": 68,
+    "by_category": {
+      "1": 22,
+      "2": 4,
+      "3": 7,
+      "4": 35
+    },
+    "note": "Cat-1 multi-value slot retrieval now fills relevant values (F1 0.3681 -> 0.4371) but exact still fails on set completeness, ordering/conjunction, and extra values; Cat-4 misses need multi-evidence joins, reason/why, attribution, and set cardinality; Cat-3 is hypothetical projection/reasoning; remaining Cat-2 misses are temporal formatting/anchoring."
+  },
+  "repro": [
+    "RAVANA_OFFLINE=1 uv run python scripts/locomo_replay.py --ingest --data-dir scratch/locomo_snap_v13_fresh --resource-manifest reports/locomo_resources_v2.manifest.json",
+    "RAVANA_OFFLINE=1 RAVANA_SILENT=1 uv run python scripts/locomo_replay.py --ask --all --inproc --data-dir scratch/locomo_snap_v13_fresh --out reports/traces/20261229_v13_full_inproc/cases.jsonl --regression-from reports/traces/20261228_v10f_full_inproc/cases.jsonl"
+  ]
+}

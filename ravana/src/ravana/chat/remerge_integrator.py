@@ -39,6 +39,10 @@ def is_multi_episode_query(question: str, klass: Optional[str] = None) -> bool:
     low = (question or "").strip().lower()
     if not low:
         return False
+    # "What kind/type/sort of <plural> ..." asks for a single category; the
+    # plural noun is inside the `of`-complement, not the WH head.
+    if re.match(r"^\s*(?:what|which)\s+(?:kind|type|sort)\s+of\b", low):
+        return False
     m = _PLURAL_WH_RE.match(low)
     if m:
         last_word = m.group(0).split()[-1]
@@ -224,6 +228,8 @@ def extract_predicate_values(
     is_visual = bool(re.search(r"\b(?:paint|painted|draw|drew|sketch|sketched)\b", lowq))
     is_book_q = bool(re.search(r"\b(?:books?|read|reading)\b", lowq))
     is_music_q = bool(re.search(r"\b(?:bands?|artists?|singers?|musicians?|concerts?|seen)\b", lowq))
+    is_music_person_q = bool(re.search(
+        r"\b(?:bands?|artists?|singers?|musicians?)\b", lowq))
     is_title_like = is_book_q or is_music_q
 
     vals: List[str] = []
@@ -261,9 +267,22 @@ def extract_predicate_values(
             for qm in _QUOTED_TITLE_RE.finditer(txt):
                 if is_music_q and re.search(r"\b(?:read|reading|book)\b", txt[max(0, qm.start() - 25):qm.start()], re.I):
                     continue
+                # Possessive artist + quoted work ("Ed Sheeran's 'Perfect'")
+                # names the artist's work, not the queried artist/band entity.
+                if is_music_person_q and re.search(r"['’]s\s*$", txt[:qm.start()]):
+                    continue
                 if is_book_q and not re.search(r"\b(?:read|reading|book|love|loved|recommend)\b", txt, re.I):
                     continue
                 _add(qm.group(1))
+            if is_music_person_q:
+                # Identificational copular answer to a prior WH question:
+                # "It was Matt Patterson." (person/group entity binding).
+                for pm in re.finditer(
+                    r"\b(?:it|that|this)\s+(?:was|were|is|are)\s+"
+                    r"((?:[A-Z][a-z'\-]+\s+){0,2}[A-Z][a-z'\-]+)\b",
+                    txt,
+                ):
+                    _add(pm.group(1))
         if is_visual and cap:
             for im in _IMG_OF_RE.finditer(cap):
                 _add(im.group(1))

@@ -33,8 +33,14 @@ def is_interlocutor_qud_prompt(
     A turn is a QUD prompt for `owner` when:
     1. It was spoken by someone OTHER than `owner`, and
     2. It is structurally interrogative (marked `question`, ends with `?`, or
-       starts with a closed-class interrogative) OR echoes a high fraction of
-       the query's content stems (`echo_ratio >= echo_threshold` with >= 2 stems).
+       starts with a closed-class interrogative) AND raises a question whose
+       content overlaps the current query (`overlap >= 2 or echo_ratio >=
+       echo_threshold`).
+    A declarative turn that merely echoes query stems is NOT a QUD prompt: it is
+    an assertion by its speaker (e.g. a first-person answer about their own
+    possession), so propagating its activation to the next speaker's turn would
+    mistake a statement for an information request (Roberts 2012, QUD is
+    interrogative).
     """
     if not owner or rec.get("owner") == owner:
         return False, 0.0
@@ -54,8 +60,6 @@ def is_interlocutor_qud_prompt(
         or _INTERROGATIVE_START.match(text)
     )
     if is_q and (overlap >= 2 or echo_ratio >= echo_threshold):
-        return True, echo_ratio
-    if overlap >= 2 and echo_ratio >= echo_threshold:
         return True, echo_ratio
     return False, echo_ratio
 

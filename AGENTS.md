@@ -36,6 +36,135 @@ Every change must pass the deciding test:
    - Re-run `scripts/chat_probe.py` and `scripts/template_audit.py` to confirm templates did not regress.
    - Isolate probes with `RAVANA_DATA_DIR` pointing to a temp directory so test/probe runs never pollute the live knowledge store.
 
+### 2.1 LoCoMo / Participant-Recall Debugging Playbook
+
+Learned from the 2026-12-28 slot-QUD investigation (`v10f` baseline `85/154` exact,
+F1 `0.4281`; misses concentrated in Cat-1 `10/32`, Cat-3 `6/13`, Cat-4 `34/70`):
+
+1. **Start from the trace, not a fresh run.** Read
+   `reports/traces/<run>/summary.json` (per-category exact/F1, strategies) and
+   `cases.jsonl` (`question`, `gold`, `reply`, `exact`, `f1`, handler/strategy,
+   `evidence`). Re-running LoCoMo to inspect one miss is a ~30-minute waste.
+2. **Check answerability before blaming retrieval.** Locate the gold turn IDs
+   in `data/benchmarks/locomo/locomo10.json` and compare with the trace's
+   evidence/source turn IDs. Separate: (a) gold absent from memory, (b) gold
+   present but wrong turn selected, (c) right turn selected but answer span is
+   a whole turn/noisy list/wrong owner, (d) mechanism deliberately abstained.
+   Fix (b) with retrieval/binding, (c) with clause/argument projection, never
+   by widening a keyword match.
+3. **Snapshot replay is the fast loop.** Ingesting LoCoMo once takes ~20-34
+   minutes; asking a subset takes seconds. Use an isolated scratch dir:
+   ```powershell
+   $env:RAVANA_OFFLINE='1'; $env:RAVANA_SILENT='1'
+   uv run python scripts/locomo_replay.py --ingest --data-dir scratch\locomo_snap_<tag> --resource-manifest reports\locomo_resources_v2.manifest.json
+   uv run python scripts/locomo_replay.py --ask --all --inproc --data-dir scratch\locomo_snap_<tag> `
+     --out reports\traces\<run>\cases.jsonl --regression-from reports\traces\<baseline>\cases.jsonl
+   # subset only (diagnosis): --failed-from reports\traces\<run>\cases.jsonl
+   ```
+   **Snapshot guard:** the snapshot signature hashes package source, dataset,
+   config and declared resources. Never edit `ravana/`, `ravana-v2/`,
+   `ravana_ml/` source while an ingest is running; the snapshot will refuse to
+   publish after ~30 minutes of work. Freeze code, then ingest.
+4. **Equivalence before subset claims.** A snapshot subset must reproduce
+   the prior full run on shared cases (`--all` with `--compare`); wrapper-only
+   probes that call one handler directly (e.g.
+   `engine._participant_recall_answer(q)`) skip the engine's top-level routes
+   and rewrite passes. They are valid for diagnosing a mechanism, **not** for
+   reporting a full-suite score. Confirm every claimed gain in a full `--all`
+   replay against `--regression-from`.
+5. **Measure route precision before wiring it.** For a new answer route,
+   compute on all 154 in isolation: fired count, fired exact/F1 vs baseline on
+   the same fired rows, gains, and **baseline-correct regressions**. Require
+   zero baseline-correct regressions before wiring; if it fires on
+   baseline-correct rows, add a structural gate or fall through, do not loosen
+   its threshold to chase recall.
+6. **Common failure shapes in this codebase** (re-check these first):
+   - QUD/adjacency matching over a *mixed* turn matches acknowledgements or
+     tag questions (`"... right?"`); match only the interrogative clause and
+     require interrogative-clause stem overlap.
+   - Topic/restrictor stems matching the whole source turn instead of the
+     candidate *value phrase* pulls in unrelated values.
+   - WordNet all-POS closures or late polysemous senses make `cat`/`violin`
+     "activity"; check first non-`Tops` noun sense and primary sense only.
+   - Slot answers need owner + question-type + frame agreement + answer-type
+     gate; dependency slots alone produce confident-but-wrong arrays
+     (activity/topic/plural questions are the usual false-positive zone).
+   - Paths in `scratch/` snapshots are stale-state guarded; never bypass the
+     guard in a benchmark, only in throwaway diagnosis.
+7. **Leave clean evidence.** Remove all debug prints before tests; run
+   `tests/unit/test_no_silent_dead_code.py` plus targeted tests **serially**;
+   record the trace dir, exact command, baseline delta, and per-category
+   numbers in `README.md` and `reports/*.json`/`*.md` per §3. Report flat or
+   negative mechanism results honestly (e.g. a slot route that fires 8/154
+   with 0 exact gains is not a win even if it improves F1 on 6 cases).
+
+### 2.2 Fast Per-Case Debugging Loop (use this before touching code)
+
+1. **Make a per-case wrapper probe in the temp directory** (not in the repo).
+   Load the latest snapshot, bypass the signature only inside the probe so you
+   can edit code without waiting ~30 min for re-ingest, then call the real
+   handler with a subset of `case_id`s:
+   ```python
+   import json, os, pickle, sys
+   from pathlib import Path
+   from types import SimpleNamespace
+   ROOT = Path(r"C:\Users\Likhith\Documents\projects\ravana")
+   for p in (ROOT, ROOT / "ravana" / "src", ROOT / "scripts"):
+       sys.path.insert(0, str(p))
+   os.environ["RAVANA_OFFLINE"] = "1"
+   os.environ["RAVANA_SILENT"] = "1"
+   import scripts.locomo_replay as lr
+   work = ROOT / "scratch" / "locomo_snap_v13_fresh"
+   os.environ["RAVANA_DATA_DIR"] = str(work)
+   snap = pickle.load(open(work / lr.SNAP_NAME, "rb"))
+   lr._sig = lambda: snap["sig"]
+   lr.snapshot_context = lambda m: snap["context"]
+   engine, snap = lr.load_engine(str(work))
+   pr = engine._participant_recall_index()
+   # Optional mechanism ablations: monkeypatch one function on `pr`.
+   sample = json.load(open(lr.DATA, encoding="utf-8"))[0]
+   cases = lr.select_cases(sample, SimpleNamespace(
+       failed_from="", low_f1_from="", limit=0, case_id=""))
+   for cid, qa in cases:
+       if cid not in {"conv0_q116", "conv0_q123"}:
+           continue
+       resp = engine._participant_recall_answer(qa["question"])
+       print(cid, qa["answer"], resp, getattr(engine, "_last_recall", {}))
+   ```
+   This wrapper bypasses top-level engine routes / rewrites; use it for
+   mechanism diagnosis only, then confirm on a full `--ask --all --inproc`
+   replay (or subset replay with `--compare` equivalence).
+2. **Diff a new trace against the baseline** without re-running:
+   ```powershell
+   uv run python -c "import json; \
+   b={x['case_id']:x for x in map(json.loads,open(r'reports\traces\<base>\cases.jsonl',encoding='utf-8'))}; \
+   n={x['case_id']:x for x in map(json.loads,open(r'reports\traces\<new>\cases.jsonl',encoding='utf-8'))}; \
+   print([(k,b[k]['exact'],n[k]['exact'],round(b[k]['f1'],2),round(n[k]['f1'],2)) for k in b if (b[k]['exact'],round(b[k]['f1'],2))!=(n[k]['exact'],round(n[k]['f1'],2))])"
+   ```
+   Inspect `question`, `gold`, `response`, `strategy`, `gold_evidence` side by
+   side; always check both gains and **baseline-correct regressions**.
+3. **Pinpoint branch and evidence per case.** Set `RAVANA_TOP_DEBUG=1` (top
+   scoring), `RAVANA_FOCUS_DEBUG=1`, `RAVANA_SET_DEBUG=1`, or
+   `RAVANA_DENSE_DEBUG=1` only for diagnosis. `engine._last_recall` exposes
+   `branch`, `slot`, `owner`, `winner`, `reply`, `ev`; read the gold evidence
+   turns from `data/benchmarks/locomo/locomo10.json` and print the exact
+   `dia_id`, speaker, text, caption and nearby turns (`D<session>:<turn>`).
+4. **Run targeted tests individually, never concurrently**, and isolate data:
+   ```powershell
+   $env:RAVANA_DATA_DIR="$env:TEMP\ravana_test_$$"
+   uv run python -m pytest tests/unit/test_relational_slot_qud.py -q
+   uv run python -m pytest tests/unit/test_no_silent_dead_code.py -q
+   ```
+   Never run pytest while an ingest/replay job is active. Background long jobs
+   via the shell tool are fine, but check their log tail and exit code before
+   trusting a trace.
+5. **Validate a new gate/mechanism before wiring it globally.** Compute on all
+   154 cases in the snapshot: fired count, fired exact/F1, baseline-correct
+   rows it changes, and whether chosen evidence/session contains
+   `gold_evidence`. Require zero baseline-correct exact regressions before
+   keeping it; otherwise add a structural gate or fall through. A mechanism
+   that only helps after hand-tuning a threshold is not a mechanism.
+
 ---
 
 ## 3. Commit Doctrine: Benchmarks Travel With the Commit

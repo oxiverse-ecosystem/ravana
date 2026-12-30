@@ -1,0 +1,410 @@
+{
+  "date": "2026-12-30",
+  "benchmark": "LoCoMo (ACL 2024, conv0, n=154, seed=42, RAVANA_OFFLINE=1)",
+  "snapshot_dir": "scratch/locomo_snap_v17_fresh",
+  "final_trace": "reports/traces/20261230_v17_full_inproc/cases.jsonl",
+  "dense_off_trace": "reports/traces/20261230_v17_dense_off/cases.jsonl",
+  "comparison_trace": "reports/traces/20261229_v16_full_inproc/cases.jsonl",
+  "baseline_trace": "reports/traces/20261229_v13_full_inproc/cases.jsonl",
+  "baseline_v10f_trace": "reports/traces/20261228_v10f_full_inproc/cases.jsonl",
+  "research_docs": [
+    "docs/RESEARCH_RELATIONAL_SLOT_QUD.md",
+    "docs/RESEARCH_SEM_CONSOLIDATION_AND_PCHAIN.md",
+    "docs/RESEARCH_EVENT_REASON_BINDING.md",
+    "docs/PLAN_LOCOMO_GAP.md"
+  ],
+  "pre_registered": "pre_registered/relational_slot_qud.json",
+  "overall": {
+    "n": 154,
+    "exact_count": 89,
+    "exact": 0.5779,
+    "strict": 0.5519,
+    "normalized": 0.5714,
+    "f1": 0.513,
+    "set_item_recall": 0.4265,
+    "set_item_recall_n": 17,
+    "exact_ci95_wilson": [
+      0.499,
+      0.6531
+    ],
+    "v16_exact_count": 88,
+    "v16_exact": 0.5714,
+    "v16_f1": 0.5252,
+    "v16_set_item_recall": 0.5882,
+    "v13_exact_count": 86,
+    "v13_exact": 0.5584,
+    "v13_f1": 0.4767,
+    "v13_set_item_recall": 0.5294,
+    "v10f_exact_count": 85,
+    "v10f_exact": 0.5519,
+    "v10f_f1": 0.4281,
+    "v10f_set_item_recall": 0.4363,
+    "dense_off": {
+      "n": 154,
+      "exact_count": 88,
+      "exact": 0.5714,
+      "strict": 0.5519,
+      "normalized": 0.5714,
+      "f1": 0.4997,
+      "set_item_recall": 0.3775,
+      "set_item_recall_n": 17,
+      "exact_ci95_wilson": [
+        0.4925,
+        0.6469
+      ]
+    },
+    "dense_on_minus_dense_off": {
+      "exact": 0.0065,
+      "exact_count": 1,
+      "f1": 0.0133,
+      "set_item_recall": 0.049
+    },
+    "pre_registered_primary_bar": 0.61,
+    "pre_registered_primary_met": false
+  },
+  "by_category": {
+    "1": {
+      "v17": {
+        "n": 32,
+        "exact": 0.375,
+        "f1": 0.4355
+      },
+      "v17_dense_off": {
+        "n": 32,
+        "exact": 0.375,
+        "f1": 0.4152
+      },
+      "v16": {
+        "n": 32,
+        "exact": 0.3125,
+        "f1": 0.4475
+      },
+      "v13": {
+        "n": 32,
+        "exact": 0.3125,
+        "f1": 0.4371
+      },
+      "v10f": {
+        "n": 32,
+        "exact": 0.3125,
+        "f1": 0.3681
+      }
+    },
+    "2": {
+      "v17": {
+        "n": 37,
+        "exact": 0.9459,
+        "f1": 0.5788
+      },
+      "v17_dense_off": {
+        "n": 37,
+        "exact": 0.9459,
+        "f1": 0.5788
+      },
+      "v16": {
+        "n": 37,
+        "exact": 0.9459,
+        "f1": 0.5788
+      },
+      "v13": {
+        "n": 37,
+        "exact": 0.8919,
+        "f1": 0.5581
+      },
+      "v10f": {
+        "n": 37,
+        "exact": 0.8919,
+        "f1": 0.5581
+      }
+    },
+    "3": {
+      "v17": {
+        "n": 13,
+        "exact": 0.4615,
+        "f1": 0.2708
+      },
+      "v17_dense_off": {
+        "n": 13,
+        "exact": 0.3846,
+        "f1": 0.2656
+      },
+      "v16": {
+        "n": 13,
+        "exact": 0.4615,
+        "f1": 0.2708
+      },
+      "v13": {
+        "n": 13,
+        "exact": 0.4615,
+        "f1": 0.2708
+      },
+      "v10f": {
+        "n": 13,
+        "exact": 0.4615,
+        "f1": 0.2708
+      }
+    },
+    "4": {
+      "v17": {
+        "n": 70,
+        "exact": 0.4857,
+        "f1": 0.5447
+      },
+      "v17_dense_off": {
+        "n": 70,
+        "exact": 0.4857,
+        "f1": 0.5257
+      },
+      "v16": {
+        "n": 70,
+        "exact": 0.5,
+        "f1": 0.566
+      },
+      "v13": {
+        "n": 70,
+        "exact": 0.5,
+        "f1": 0.4751
+      },
+      "v10f": {
+        "n": 70,
+        "exact": 0.4857,
+        "f1": 0.3998
+      }
+    },
+    "5": {
+      "v17": {
+        "n": 2,
+        "exact": 1.0,
+        "f1": 1.0
+      },
+      "v17_dense_off": {
+        "n": 2,
+        "exact": 1.0,
+        "f1": 1.0
+      },
+      "v16": {
+        "n": 2,
+        "exact": 1.0,
+        "f1": 1.0
+      },
+      "v13": {
+        "n": 2,
+        "exact": 1.0,
+        "f1": 1.0
+      },
+      "v10f": {
+        "n": 2,
+        "exact": 1.0,
+        "f1": 1.0
+      }
+    }
+  },
+  "vs_v16": {
+    "gained_exact": [
+      "conv0_q49",
+      "conv0_q57",
+      "conv0_q138"
+    ],
+    "lost_exact": [
+      "conv0_q95",
+      "conv0_q110"
+    ],
+    "f1_increases": [
+      {
+        "case_id": "conv0_q33",
+        "old": 0.0526,
+        "new": 0.1333
+      },
+      {
+        "case_id": "conv0_q49",
+        "old": 0.0,
+        "new": 1.0
+      },
+      {
+        "case_id": "conv0_q52",
+        "old": 0.5714,
+        "new": 0.6667
+      },
+      {
+        "case_id": "conv0_q57",
+        "old": 0.0,
+        "new": 1.0
+      },
+      {
+        "case_id": "conv0_q100",
+        "old": 0.5333,
+        "new": 0.7059
+      },
+      {
+        "case_id": "conv0_q108",
+        "old": 0.4444,
+        "new": 0.8889
+      },
+      {
+        "case_id": "conv0_q123",
+        "old": 0.9091,
+        "new": 0.9231
+      },
+      {
+        "case_id": "conv0_q127",
+        "old": 0.2667,
+        "new": 0.2857
+      },
+      {
+        "case_id": "conv0_q138",
+        "old": 0.6667,
+        "new": 1.0
+      }
+    ],
+    "f1_decreases": [
+      {
+        "case_id": "conv0_q16",
+        "old": 0.4211,
+        "new": 0.25
+      },
+      {
+        "case_id": "conv0_q19",
+        "old": 1.0,
+        "new": 0.4444
+      },
+      {
+        "case_id": "conv0_q20",
+        "old": 0.6667,
+        "new": 0.3333
+      },
+      {
+        "case_id": "conv0_q38",
+        "old": 0.4,
+        "new": 0.0
+      },
+      {
+        "case_id": "conv0_q39",
+        "old": 0.1667,
+        "new": 0.0
+      },
+      {
+        "case_id": "conv0_q61",
+        "old": 1.0,
+        "new": 0.4
+      },
+      {
+        "case_id": "conv0_q71",
+        "old": 0.6667,
+        "new": 0.3333
+      },
+      {
+        "case_id": "conv0_q95",
+        "old": 0.5455,
+        "new": 0.0
+      },
+      {
+        "case_id": "conv0_q96",
+        "old": 0.8,
+        "new": 0.1667
+      },
+      {
+        "case_id": "conv0_q110",
+        "old": 0.6667,
+        "new": 0.0
+      },
+      {
+        "case_id": "conv0_q135",
+        "old": 0.625,
+        "new": 0.0
+      }
+    ]
+  },
+  "vs_dense_off": {
+    "gained_exact": [
+      "conv0_q43",
+      "conv0_q130"
+    ],
+    "lost_exact": [
+      "conv0_q95"
+    ],
+    "f1_increases": [
+      {
+        "case_id": "conv0_q19",
+        "old": 0.4,
+        "new": 0.4444
+      },
+      {
+        "case_id": "conv0_q20",
+        "old": 0.0,
+        "new": 0.3333
+      },
+      {
+        "case_id": "conv0_q40",
+        "old": 0.0,
+        "new": 0.1818
+      },
+      {
+        "case_id": "conv0_q43",
+        "old": 0.1818,
+        "new": 0.25
+      },
+      {
+        "case_id": "conv0_q52",
+        "old": 0.4,
+        "new": 0.6667
+      },
+      {
+        "case_id": "conv0_q66",
+        "old": 0.1143,
+        "new": 0.16
+      },
+      {
+        "case_id": "conv0_q85",
+        "old": 0.0,
+        "new": 0.7097
+      },
+      {
+        "case_id": "conv0_q90",
+        "old": 0.0,
+        "new": 0.1667
+      },
+      {
+        "case_id": "conv0_q130",
+        "old": 0.0,
+        "new": 1.0
+      }
+    ],
+    "f1_decreases": [
+      {
+        "case_id": "conv0_q39",
+        "old": 0.2222,
+        "new": 0.0
+      },
+      {
+        "case_id": "conv0_q95",
+        "old": 0.5455,
+        "new": 0.0
+      }
+    ]
+  },
+  "mechanisms": [
+    "In-process snapshot reattachment (`scripts/locomo_replay.py::_reattach_index_vectors`) rebinds engine._glove_vector and dense caches in load_engine and per-case inproc deepcopy; measured full dense effect via dense-off ablation.",
+    "Multimodal query/caption binding into episodic proposition: build_utterances emits [image]/[query] markers, engine passes caption/query to ParticipantRecall.add_turn, query tokens stored in query/query_tk/cap_tk, dense record embeddings include caption+query, `_visual_set_values` restricts grounding to current turn/caption/query.",
+    "Structured why-answer (`ParticipantRecall.why_answer`): holder-bound QUD motivation frames fuse adjacent warrant/purpose units with factive complement; volitional why frames attach holder subject; anaphoric/causal projection retained.",
+    "Formulator-level realization (`_recenter_first_person`): spaCy person/number/tense/aspect rewrite with contraction expansion, 3sg/plural agreement, negation auxiliary merging, and regex fallback; applied to candidate, structured-why, set and visual answers.",
+    "Dense-off ablation: RAVANA_DISABLE_DENSE=1 set after load_engine in wrapper because snapshot guard requires exact context env."
+  ],
+  "verification": {
+    "pytest": "37 passed in 63.73s (tests/unit/test_relational_slot_qud.py test_entity_sem.py test_no_silent_dead_code.py test_why_answer.py test_reconstructive_episodic_recall.py test_dense_semantic.py test_locomo_replay_integrity.py)",
+    "pytest_post_audit": "37 passed in 42.79s (test_relational_slot_qud, test_entity_sem, test_no_silent_dead_code, test_bench_evidence_and_cause_gate; isolated RAVANA_DATA_DIR)",
+    "chat_probe": "template 3, repeat_shape 0, speech_rep_avg 0.000, thread_cont 0.950, leak 0",
+    "template_audit": "authored prose 614/60540 literals = 1.0%",
+    "post_v17_targeted_probes": {
+      "full_rerun": false,
+      "snapshot": "scratch/locomo_snap_v17_fresh",
+      "cases": ["conv0_q49", "conv0_q57", "conv0_q61", "conv0_q62", "conv0_q138"],
+      "all_exact_1_0": true,
+      "random_sample": {"n": 6, "seed": 20261230, "case_ids": ["conv0_q43", "conv0_q50", "conv0_q64", "conv0_q118", "conv0_q144", "conv0_q146"], "exact": 0.5, "unchanged_vs_v17": true}
+    }
+  },
+  "repro": {
+    "ingest": "RAVANA_OFFLINE=1 uv run python scripts/locomo_replay.py --ingest --data-dir scratch/locomo_snap_v17_fresh --resource-manifest reports/locomo_resources_v2.manifest.json",
+    "ask": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 uv run python scripts/locomo_replay.py --ask --all --inproc --data-dir scratch/locomo_snap_v17_fresh --out reports/traces/20261230_v17_full_inproc/cases.jsonl --regression-from reports/traces/20261229_v16_full_inproc/cases.jsonl",
+    "dense_off": "RAVANA_OFFLINE=1 RAVANA_SILENT=1 wrapper importing scripts.locomo_replay, monkeypatching load_engine to set os.environ['RAVANA_DISABLE_DENSE']='1' after load, then main() with --ask --all --inproc --data-dir scratch/locomo_snap_v17_fresh --out reports/traces/20261230_v17_dense_off/cases.jsonl --regression-from reports/traces/20261230_v17_full_inproc/cases.jsonl"
+  }
+}

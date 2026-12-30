@@ -2422,6 +2422,110 @@ class ReasoningMixin:
                             break
             except Exception:
                 pass
+        # Temporal reconsolidation across re-mentions (Johnson 1993 source
+        # monitoring; Friedman 1993 mental time): an event retold later may
+        # carry a more precise deictic ("last week", "yesterday") than the
+        # vague mention ("recently", "a few weeks ago") selected first.
+        # Upgrade to the co-referring precise mention anchored to its session.
+        if _plain_when:
+            try:
+                from ..core.event_time import content_lemmas as _cl_t
+                from datetime import timedelta as _td
+
+                def _tprec(txt):
+                    t = (txt or "").lower()
+                    if re.search(r"\byesterday\b", t) and not re.search(
+                            r"\b(?:like|as\s+if)\s+(?:just\s+)?yesterday\b", t):
+                        return 4, "yesterday"
+                    if re.search(r"\blast\s+week\b", t):
+                        return 3, "last_week"
+                    if re.search(r"\blast\s+year\b", t):
+                        return 3, "last_year"
+                    if re.search(r"\blast\s+(?:monday|tuesday|wednesday|thursday|"
+                                 r"friday|saturday|sunday|weekend)\b", t):
+                        return 3, "last_specific"
+                    if re.search(r"\b(?:last|this\s+past)\s+weekend\b", t):
+                        return 2, "weekend"
+                    if re.search(r"\b(?:a\s+few|couple\s+of|several)\s+weeks?\s+ago\b"
+                                 r"|\brecently\b", t):
+                        return 1, "vague"
+                    return 0, ""
+
+                _cur_p, _ = _tprec(_src_text)
+                _recs_t = locals().get("_records") or []
+                _speaker_low = {n.lower() for n in (_speaker_names or ())}
+                _speaker_lem = set(_speaker_low)
+                for _sn in (_speaker_names or ()):
+                    _speaker_lem.update(_cl_t(_sn))
+                _cur_lem = set(_cl_t(_src_text or "")) - _speaker_lem
+                # Event-identity gate: reconsolidation is only licensed when
+                # the candidate mention names the SAME queried event, not just
+                # the same topic or speaker (a conference must not collapse
+                # into a later school event that merely shares a broad topic;
+                # Johnson 1993 source monitoring, Tversky 1977 feature
+                # overlap). Require >=2
+                # question event cues, excluding light verbs and temporal
+                # question words, in addition to the rare-lemma overlap below.
+                _ts_stop = set(_cl_t(
+                    "go come have do make get take give put say tell look want "
+                    "need be going did does doing during after before when where "
+                    "what who why how summer winter spring fall ago recently "
+                    "week month year day today yesterday tomorrow last next time"))
+                _event_q_lemmas = set(_ep_cues) - _ts_stop - _speaker_lem
+                _src_spk = {n for n in _speaker_low
+                            if re.search(r"\b" + re.escape(n) + r"\b",
+                                         (_src_text or "").lower())}
+                _rec_lem_sets = [set(_cl_t(str(_r.get("text") or "")))
+                                 for _r in _recs_t]
+                _lem_freq = {}
+                for _ls in _rec_lem_sets:
+                    for _l in _ls:
+                        _lem_freq[_l] = _lem_freq.get(_l, 0) + 1
+                _rare_cut = max(3, int(0.02 * max(1, len(_recs_t))))
+                _best_up = None
+                if _cur_p < 3:
+                    for _r, _olem in zip(_recs_t, _rec_lem_sets):
+                        _rsd = _r.get("session_date")
+                        _rtxt = _r.get("text") or ""
+                        if _rsd is None or not _rtxt:
+                            continue
+                        _p, _kind = _tprec(_rtxt)
+                        if _p < 3 or _p <= _cur_p:
+                            continue
+                        if _kind not in ("yesterday", "last_week", "last_year"):
+                            continue
+                        _rspk = str(_r.get("said_by") or "").strip().lower()
+                        if _q_speakers and _rspk and _rspk not in _q_speakers:
+                            continue
+                        if _src_spk and _rspk and _rspk not in _src_spk:
+                            continue
+                        _common = _cur_lem & _olem
+                        _q_ov = len(_event_q_lemmas & _olem)
+                        if _q_ov < min(2, len(_event_q_lemmas)):
+                            continue
+                        _ov = len(_common)
+                        _rare_ov = sum(1 for _l in _common
+                                       if _lem_freq.get(_l, 99) <= _rare_cut)
+                        if _rare_ov < 1 or (_ov < 2 and not (_src_spk and _rspk in _src_spk)):
+                            continue
+                        if _best_up is None or (_p, _rare_ov, _ov) > (
+                                _best_up[0], _best_up[1], _best_up[2]):
+                            _best_up = (_p, _rare_ov, _ov, _kind, _rsd, _rtxt)
+                if _best_up is not None:
+                    _p, _rare_ov, _ov, _kind, _rsd, _rtxt = _best_up
+                    if _kind == "yesterday":
+                        _ndt = _rsd - _td(days=1)
+                    elif _kind == "last_week":
+                        _ndt = _rsd - _td(days=7)
+                    else:
+                        try:
+                            _ndt = _rsd.replace(year=_rsd.year - 1)
+                        except Exception:
+                            _ndt = None
+                    if _ndt is not None:
+                        dt, sdt, _src_text = _ndt, _rsd, _rtxt
+            except Exception:
+                pass
         return self._format_temporal_anchor_answer(dt, sdt, _src_text)
 
     # ── Tier 1.5: "which X happened first/last" sequence handler ──────────
