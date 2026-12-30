@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-30",
+  "kind": "targeted_probe_subset_not_full_trace",
+  "snapshot": "scratch/locomo_snap_v17_fresh",
+  "baseline_trace": "reports/traces/20261230_v17_full_inproc/cases.jsonl",
+  "note": "Post-v17 encoding-specificity dense promotion gate and visual-content projection fixes. Full n=154 fresh-ingest trace was not rerun after these edits; results below are targeted probe rows against the v17 snapshot plus a deterministic random engine sample.",
+  "changes": [
+    "Encoding-specificity gate blocks dense sentence promotion when sparse winner covers >=0.75 of query frame and dense candidate covers <=0.5 of sparse frame",
+    "Visual-content projection for creation questions asks for depicted content head noun, preserving full captions for artifact-kind questions"
+  ],
+  "targeted_probes": {
+    "conv0_q95": {"before": {"exact": 0, "f1": 0.0}, "after": {"exact": 1, "f1": 0.545}},
+    "conv0_q38": {"before": {"exact": 1, "f1": 0.0}, "after": {"exact": 1, "f1": 1.0}},
+    "conv0_q110": {"before": {"exact": 0, "f1": 0.667}, "after": {"exact": 1, "f1": 0.667}},
+    "conv0_q61": {"before": {"exact": 0, "f1": 0.4}, "after": {"exact": 1, "f1": 1.0}},
+    "conv0_q135": {"before": {"exact": 0, "f1": 0.625}, "after": {"exact": 0, "f1": 0.625}},
+    "conv0_q138": {"before": {"exact": 1, "f1": 1.0}, "after": {"exact": 1, "f1": 1.0}},
+    "conv0_q139": {"before": {"exact": 0, "f1": 0.8}, "after": {"exact": 0, "f1": 0.8}}
+  },
+  "random_engine_sample": {
+    "seed": 7,
+    "case_ids": ["conv0_q1", "conv0_q21", "conv0_q33", "conv0_q49", "conv0_q61", "conv0_q100", "conv0_q121", "conv0_q140"],
+    "results": {
+      "conv0_q49": {"exact": 1, "f1": 1.0},
+      "conv0_q61": {"exact": 1, "f1": 1.0},
+      "conv0_q100": {"exact": 0, "f1": 0.706},
+      "conv0_q121": {"exact": 1, "f1": 0.154},
+      "conv0_q140": {"exact": 1, "f1": 0.923},
+      "conv0_q33": {"exact": 0, "f1": 0.133},
+      "conv0_q1": {"note": "handled by engine temporal route outside direct participant_recall probe"},
+      "conv0_q21": {"note": "handled by engine temporal route outside direct participant_recall probe"}
+    }
+  },
+  "tests": "RAVANA_DATA_DIR=... uv run python -m pytest tests/unit/test_relational_slot_qud.py tests/unit/test_entity_sem.py tests/unit/test_no_silent_dead_code.py -q -> 15 passed in 104.42s"
+}

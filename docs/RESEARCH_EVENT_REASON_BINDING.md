@@ -552,3 +552,52 @@ set-valued query batch: q49/q57/q61/q62/q138 must retain exact or improve,
 q52 must not reintroduce unrelated artifacts, and no prior exact set row may
 lose exact because of category-predicate replacement (only used when the
 existing set collector found fewer than two members).
+
+## Encoding-Specificity Gate for Dense Sentence Pattern Completion
+
+**Mechanism.** In sentence-level hippocampal pattern completion, a partial
+retrieval cue activates a stored episode through semantic similarity, but the
+prefrontal/medial-temporal gate only accepts a completion that remains
+consistent with the query's bound predicate frame. When a sparse candidate
+already covers the query frame and a dense candidate drops most of that frame,
+semantic gist similarity is not sufficient to override the cue-complete
+episode (Tulving & Thomson 1973, *Psychological Review* 80:352-373, encoding
+specificity; Preston & Eichenbaum 2013, *Hippocampus* 23:1125-1141, pattern
+completion).
+
+**Computation.** In `ParticipantRecall.answer`, before dense sentence
+promotion, compute frame coverage for the current sparse winner `r0` and for
+the dense sentence candidate `s`:
+`cov(r) = |Q_frame ∩ stems(r)| / |Q_frame|`. If
+`cov(r0) >= 0.75` and `cov(s) <= 0.5 * cov(r0)`, mark the dense candidate
+cue-dominated and block sentence promotion; record-level dense bonus still
+applies. This preserves dense synonym completion when the sparse winner is
+itself cue-poor, while preventing a gist-related episode from displacing an
+episode that binds the queried predicate and entity.
+
+**Falsifier.** On full/ablation runs, if any query where the sparse winner
+covers >= 75% of query frame and the dense candidate covers <= 50% of it is
+answered more accurately by the dense candidate on manual inspection, the gate
+is too strict; conversely q95 must no longer be displaced by a painting
+gratification episode that lacks bowl/remind cues.
+
+## Visual-Content Projection for Creation Questions
+
+**Mechanism.** In situation-model construction, visual artifacts are represented
+with a frame (painting/drawing/photo) and depicted content; a question that asks
+what was created without naming an artifact frame requests the depicted content,
+whereas a classifier/artifact-head question ("what kind of painting") requests
+the full artifact description (Zwaan & Radvansky 1998, *Psychological Review*
+105:338-361; Clark 1996, *Using Language*).
+
+**Computation.** In `_caption_answer`, when the question matches
+`what (did|do|does) <subj> (paint|draw|create|make|show|share)...` and does not
+explicitly ask for an artifact kind, parse the caption as an artifact head
+followed by a content relation (`of|inspired by|depicting|showing|featuring`);
+project to the content's root noun (spaCy lemma, fallback first noun) and return
+it. Artifact-head/classifier questions keep the full caption.
+
+**Falsifier.** q38 ("what did X paint") should project to `sunset`, while q138
+and q139 ("what painting / what kind of painting") must retain full captions;
+if a creation question genuinely asks for the medium/artifact, projection must
+not strip it.

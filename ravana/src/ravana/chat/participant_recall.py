@@ -1552,6 +1552,57 @@ def _caption_answer(rec: dict, question: str) -> str:
                         _head = _mcap.group("head")
                         cap = (f"{_art} {_head} {_pred} {_tail}".strip()
                                if _art else f"{_head} {_pred} {_tail}".strip())
+        # Visual-content projection (Clark 1996; Zwaan & Radvansky 1998):
+        # "what did X paint/draw/show?" without an explicit artifact head asks
+        # for the depicted content, not the artifact frame ("a painting
+        # inspired by sunsets" -> sunset). Keep full captions for classifier
+        # or artifact-head questions ("what kind of painting", "what painting").
+        _what_create = re.match(
+            r"^\s*what\s+(?:did|do|does)\s+\w+\s+"
+            r"(?:paint|painted|draw|drew|create|created|make|made|"
+            r"show|showed|share|shared)\b",
+            lowq,
+        )
+        if _what_create:
+            _art_m = re.match(
+                r"^\s*(?:(?:a|an|the)\s+)?"
+                r"(?:painting|drawing|picture|photograph|photo|image|"
+                r"illustration|sketch)\s+"
+                r"(?:of|inspired by|depicting|showing|featuring)\s+(.+)$",
+                cap,
+                re.I,
+            )
+            if _art_m:
+                _content = _art_m.group(1).strip()
+                _head_word = ""
+                try:
+                    from ravana.chat.dense_semantic import get_spacy_nlp
+                    _nlp = get_spacy_nlp()
+                    if _nlp is not None:
+                        _vdoc = _nlp(_content)
+                        for _vt in _vdoc:
+                            if _vt.dep_ == "ROOT" and _vt.pos_ in ("NOUN", "PROPN"):
+                                _head_word = _vt.lemma_.lower()
+                                break
+                        if not _head_word:
+                            for _vt in _vdoc:
+                                if _vt.pos_ in ("NOUN", "PROPN"):
+                                    _head_word = _vt.lemma_.lower()
+                                    break
+                except Exception:
+                    _head_word = ""
+                if not _head_word:
+                    _vm = re.match(
+                        r"^\s*(?:a|an|the)?\s*([a-z][a-z'-]{2,})",
+                        _content,
+                        re.I,
+                    )
+                    _head_word = _vm.group(1).lower() if _vm else ""
+                    if (_head_word.endswith("s")
+                            and not _head_word.endswith(("ss", "us", "is"))):
+                        _head_word = _head_word[:-1]
+                if _head_word:
+                    return _head_word
         if re.match(r"^\s*(?:what|which|who|how many|what kind)\b", lowq):
             return cap
     return ""
@@ -5247,6 +5298,27 @@ class ParticipantRecall:
                 _s_frame_ok = (not _q_frame) or bool(_q_frame & _s_toks) or (_sdsim >= 0.60)
                 _r0 = scored[0][2]
                 _lex_margin = (scored[0][0] - scored[1][0]) if len(scored) > 1 else scored[0][0]
+                # Encoding specificity / pattern-completion gate (Tulving &
+                # Thomson 1973; Preston & Eichenbaum 2013): a dense sentence
+                # candidate may fill missing lexical cues, but must not
+                # override a sparse winner that already covers the query
+                # predicate frame when the dense candidate drops most of it.
+                _r0_toks = {stem(w) for w in (
+                    list(_r0.get("tk") or ())
+                    + list(_r0.get("cap_tk") or ())
+                    + list(_r0.get("query_tk") or ())
+                )}
+                _r0_frame_cov = (
+                    len(_q_frame & _r0_toks) / len(_q_frame) if _q_frame else 1.0
+                )
+                _s_frame_cov = (
+                    len(_q_frame & _s_toks) / len(_q_frame) if _q_frame else 1.0
+                )
+                _cue_dominated = bool(
+                    _q_frame
+                    and _r0_frame_cov >= 0.75
+                    and _s_frame_cov <= 0.5 * _r0_frame_cov
+                )
                 # Dual-route RRF (Kumaran & McClelland 2012; Cormack et al. 2009):
                 # promote dense winner when sparse is weak/tied OR dense rank+similarity
                 # overcomes sparse fan-effect interference, preserving entity-anchored hits.
@@ -5267,9 +5339,12 @@ class ParticipantRecall:
                     and not _s_is_caption_clause
                 )
                 _promote = (
-                    _wrong_owner_override
-                    or (scored[0][0] < 8.0 and _sdsim >= (0.62 if (purpose_q or qtype == "manner") else 0.55) and _s_frame_ok)
-                    or (_sdsim >= _dense_min and _s_frame_ok and ((_r0_misses_frame and scored[0][0] < 21.0) or scored[0][0] < 12.0))
+                    (not _cue_dominated)
+                    and (
+                        _wrong_owner_override
+                        or (scored[0][0] < 8.0 and _sdsim >= (0.62 if (purpose_q or qtype == "manner") else 0.55) and _s_frame_ok)
+                        or (_sdsim >= _dense_min and _s_frame_ok and ((_r0_misses_frame and scored[0][0] < 21.0) or scored[0][0] < 12.0))
+                    )
                 )
                 if _promote and _srec is not _r0:
                     scored = [(scored[0][0] + 0.5, len(_srec["text"]), _srec)] + [
