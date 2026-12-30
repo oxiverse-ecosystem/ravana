@@ -415,6 +415,18 @@ class EntitySEM:
             else:
                 clause_out = sent
                 target_out = sent
+                # Structural argument projection (no dependency parser):
+                # for a first-person declarative, bind the post-verbal complement
+                # as the proposition target rather than the whole clause.
+                if m_first_subj and words:
+                    _vm = re.search(
+                        r"\b" + re.escape(words[0]) + r"\b[,.!?;:]*\s*(.*)$",
+                        sent, flags=re.I,
+                    )
+                    if _vm:
+                        _obj = _vm.group(1).strip(" .!?,;:")
+                        if _obj:
+                            target_out = _obj
             results.append((ent, rel, target_out, clause_out))
             # Update salient NP from trailing noun-like phrase in structural fallback
             m_np = re.search(r"\b(?:a|an|the|my|our)\s+([a-z][a-z\s-]{2,32}?)(?:[.!?,;]|$)", low)
